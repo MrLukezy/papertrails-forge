@@ -5,10 +5,34 @@
 
 ## 游玩地址
 
+- 线上：http://43.143.254.153:8090/
 - 内网：http://10.1.21.247:8806/
 - 本机：http://127.0.0.1:8806/
 
 页面底部固定标注「模型 + 模型用时」。
+
+## 线上部署（腾讯云）
+
+| 项 | 值 |
+|---|---|
+| 主机 | `ubuntu@43.143.254.153`（Ubuntu 24.04，腾讯云） |
+| 站点根 | `/var/www/papertrails-forge` |
+| 入口 | nginx `sites-available/papertrails`，监听 **8090** |
+| 缓存 | `index.html` 不缓存；`js/`、`vendor/` 缓存 7 天；开 gzip |
+
+一键发布（打包 → scp → sha256 校验 → 解包 → `nginx -t` + reload → 线上 200 自检）：
+
+```powershell
+pwsh -NoProfile -File tools/deploy.ps1
+```
+
+改了前端文件后重跑这一条就行，不用登服务器。服务器上换端口 / 换目录：
+
+```powershell
+pwsh -NoProfile -File tools/deploy.ps1 -Port 8091 -WebRoot /var/www/other
+```
+
+> 部署脚本存成 **UTF-8 带 BOM**，Windows PowerShell 5.1 才不会把中文读成乱码。
 
 ## 这一版做了什么
 
@@ -71,6 +95,7 @@ tools/rogue-test.mjs  肉鸽流程自检（自动攻击 / 升级 / 纸门 / 换�
 tools/zones-test.mjs  五折通关自检（五只 Boss + 通关 + 下一周目）
 tools/mobile-test.mjs 手机竖屏自检（真实触摸摇杆 / HUD 不叠 / 点选升级卡 / 截图）
 tools/verify.mjs      一键跑上面三组
+tools/deploy.ps1     一键发布到腾讯云 43.143.254.153:8090
 tools/pixstat.mjs     截图像素统计
 logs/                 服务日志、截图（不入库）
 ```

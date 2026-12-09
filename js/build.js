@@ -2,5 +2,5 @@
 export const BUILD = {
   model: "zwcm-deepseek-v4.1-flash-1017",
   startedAt: 1796802348000, // 模型开始时间（Unix 毫秒）
-  usedMs: 7871000, // 模型用时（毫秒）
+  usedMs: 9097621, // 模型用时（毫秒）
 };
