@@ -561,6 +561,7 @@ class Game {
     this.gateMesh && (this.gateMesh.visible = false);
     this.pendingUp = 0;
     $('upgrade').classList.remove('on');
+    document.body.classList.remove('picking');
     this.rogue.reset();
     this.player.x = 0;
     this.player.z = 0;
@@ -759,8 +760,9 @@ class Game {
       b.addEventListener('click', () => this.chooseUpgrade(Number(b.dataset.i)));
     });
     const info = $('upgrade-level');
-    if (info) info.textContent = `第 ${this.rogue.level} 级 · 选一张带走`;
+    if (info) info.textContent = `第 ${this.rogue.level} 级 · 已拿 ${Object.keys(this.rogue.taken).length} 项`;
     $('upgrade').classList.add('on');
+    document.body.classList.add('picking');
     this.sfx('pickup');
   }
 
@@ -770,6 +772,7 @@ class Game {
     if (!u) return;
     this.rogue.pick(u);
     $('upgrade').classList.remove('on');
+    document.body.classList.remove('picking');
     this.state = 'play';
     this.stateT = 0;
     this.syncHearts();
@@ -1359,6 +1362,8 @@ function boot() {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
+
+
 
 
 

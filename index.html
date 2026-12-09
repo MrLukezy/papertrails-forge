@@ -135,7 +135,7 @@
       #banner-sub { font-size: clamp(12px, 1.6vw, 16px); letter-spacing: 0.28em; margin: 0; color: #ffe6b8; }
 
       #prompt {
-        bottom: 14vh;
+        bottom: calc(20vh + var(--safe-b));
         left: 0;
         right: 0;
         text-align: center;
@@ -162,6 +162,8 @@
         padding: 0 16px;
       }
       #hint.on { opacity: 1; }
+      /* 选卡时不显示提示语，免得和卡片叠字 */
+      body.picking #hint, body.picking #prompt, body.picking #stickHint { opacity: 0 !important; }
 
       /* 底部固定标识：模型 + 用时 */
       #build {
@@ -226,7 +228,8 @@
       #upgrade { z-index: 9; width: min(720px, 94vw); }
       #upgrade-level { font-size: 12px; letter-spacing: 0.16em; color: #8a6a4a; margin: 0 0 12px; }
       #upgrade-list { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-      .up-card {
+      /* 选择卡：必须是纸卡，不是红色主按钮，所以用 #upgrade 提权压过 .card button */
+      #upgrade .up-card {
         pointer-events: auto;
         cursor: none;
         flex: 1 1 170px;
@@ -236,7 +239,10 @@
         align-items: center;
         gap: 6px;
         padding: 16px 12px 12px;
+        margin: 0;
         font-family: var(--serif);
+        font-size: 14px;
+        letter-spacing: 0.06em;
         background: var(--paper-hi);
         color: var(--ink);
         border: 0;
@@ -244,7 +250,8 @@
         box-shadow: inset 0 0 0 1px #5a3a2833, 0 4px 10px #1e0f0544;
         transition: transform 0.12s, box-shadow 0.2s;
       }
-      .up-card:hover { transform: translateY(-3px) rotate(-0.5deg); box-shadow: inset 0 0 0 1px #c8552a88, 0 8px 18px #1e0f0555; }
+      #upgrade .up-card:hover { transform: translateY(-3px) rotate(-0.5deg); box-shadow: inset 0 0 0 1px #c8552a88, 0 8px 18px #1e0f0555; }
+      #upgrade .up-card:active { transform: translateY(1px); }
       .up-ico { font-size: 26px; color: var(--red); line-height: 1; }
       .up-card b { font-size: 16px; letter-spacing: 0.12em; }
       .up-card i { font-style: normal; font-size: 12px; line-height: 1.5; opacity: 0.8; }
@@ -305,12 +312,12 @@
         position: absolute;
         left: 30%;
         top: 68%;
-        margin: 78px 0 0 -62px;
+        margin: 26px 0 0 -62px;
         width: 124px;
         text-align: center;
-        font-size: 11px;
-        letter-spacing: 0.16em;
-        color: #fff0d6c4;
+        font-size: 10.5px;
+        letter-spacing: 0.14em;
+        color: #fff0d6dd;
         text-shadow: 0 1px 5px #140a00aa;
         pointer-events: none;
         transition: opacity 0.5s;
@@ -348,11 +355,11 @@
         #banner-title { font-size: clamp(24px, 9vw, 40px); letter-spacing: 0.14em; }
         #banner-sub { font-size: 11.5px; letter-spacing: 0.18em; }
         #upgrade-list { flex-direction: column; gap: 8px; }
-        .up-card { flex: 1 1 auto; flex-direction: row; text-align: left; padding: 10px 12px; gap: 10px; }
-        .up-ico { font-size: 22px; }
-        .up-card b { font-size: 15px; min-width: 52px; }
-        .up-card i { flex: 1; font-size: 11.5px; }
-        .up-card em { font-size: 10px; }
+        #upgrade .up-card { flex: 1 1 auto; flex-direction: row; text-align: left; padding: 10px 12px; gap: 10px; font-size: 13px; letter-spacing: 0.04em; margin: 0; }
+        #upgrade .up-ico { font-size: 22px; }
+        #upgrade .up-card b { font-size: 15px; min-width: 52px; }
+        #upgrade .up-card i { flex: 1; font-size: 11.5px; }
+        #upgrade .up-card em { font-size: 10px; }
         #build { font-size: 10.5px; letter-spacing: 0.02em; padding: 4px 8px 3px; max-width: 96vw; overflow: hidden; text-overflow: ellipsis; }
         .card { padding: 20px 18px 16px; }
       }
@@ -446,4 +453,9 @@
     <script type="module" src="./js/game.js"></script>
   </body>
 </html>
+
+
+
+
+
 
