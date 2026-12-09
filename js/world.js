@@ -161,8 +161,8 @@ const GEO = {
     ]),
 };
 const KIND_NAMES = Object.keys(GEO);
-const KIND_CAP = { flower: 220, flower2: 220, tuft: 220 };
-const CAP = 170;
+const KIND_CAP = { flower: 420, flower2: 420, tuft: 420 };
+const CAP = 320;
 const COLLIDE = { house: 0.95, windmill: 0.7, tree: 0.3, blossom: 0.3, pine: 0.3, snowpine: 0.3, rock: 0.42, cactus: 0.3, snowman: 0.36, log: 0.45, lantern: 0.14, sign: 0.14 };
 
 const TABLE = [
@@ -286,8 +286,30 @@ export class World {
     return (tx + 32768) * 65536 + (tz + 32768);
   }
 
-  /** 群系判定：气候噪声 + 河流 / 小径噪声带 */
+  /** 切到一个区域：锁定群系、清掉旧纸片，让新群系从当前位置重新长出来。 */
+  setZone(zone) {
+    this.forceBiome = zone && zone.biome !== undefined ? zone.biome : null;
+    this.clear();
+    if (zone && zone.fog) {
+      this.scene.fog.color.set(zone.fog);
+      if (this.scene.background && this.scene.background.isColor) this.scene.background.set(zone.bg || zone.fog);
+    }
+    this.lastTileKey = null;
+    this.scanTimer = 0;
+  }
+
+  clear() {
+    this.tiles.clear();
+    this.list.length = 0;
+    this.explored.clear();
+    this.exploredCount = 0;
+    for (const im of this.tileMesh) im.count = 0;
+    for (const k of KIND_NAMES) this.propMesh[k].count = 0;
+  }
+
+  /** 群系判定：气候噪声 + 河流 / 小径噪声带；进入肉鸽模式后由区域强制指定 */
   biomeAt(tx, tz) {
+    if (this.forceBiome !== null && this.forceBiome !== undefined) return this.forceBiome;
     const d = Math.hypot(tx, tz);
     if (d > 3.2) {
       const r = fbm(tx * 0.05, tz * 0.05, SEED + 11, 2);
@@ -535,3 +557,4 @@ export class World {
 }
 
 export { clamp };
+

@@ -1,21 +1,33 @@
 // 写入 js/build.js：模型名 + 开始时间 + 模型用时
-// 用法: node tools/stamp.mjs [开始时间ISO] [模型名] [结束时间ISO]
+// 用法:
+//   node tools/stamp.mjs [开始时间ISO] [模型名] [结束时间ISO]        // 连续工作：结束-开始
+//   node tools/stamp.mjs [开始时间ISO] [模型名] --used [毫秒数]      // 有中途离开：直接给有效工作时长
 // 不给结束时间就按「现在」算；补戳历史构建时把结束时间一起传进来。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const startIso = process.argv[2] || '2026-12-09T15:49:26+08:00';
-const model = process.argv[3] || 'zwcm-deepseek-v4.1-flash-1017';
-const endIso = process.argv[4];
+const argv = process.argv.slice(2);
+const usedIdx = argv.indexOf('--used');
+const startIso = argv[0] || '2026-12-09T15:45:48+08:00';
+const model = argv[1] && !argv[1].startsWith('--') ? argv[1] : 'zwcm-deepseek-v4.1-flash-1017';
+const endIso = argv[2] && !argv[2].startsWith('--') ? argv[2] : undefined;
 const startedAt = new Date(startIso).getTime();
-const endedAt = endIso ? new Date(endIso).getTime() : Date.now();
-if (!Number.isFinite(startedAt) || !Number.isFinite(endedAt) || endedAt <= startedAt) {
-  console.error('stamp: 时间参数不对，需要 开始 < 结束');
+
+let usedMs;
+let endedAt = 0;
+if (usedIdx >= 0) {
+  usedMs = Number(argv[usedIdx + 1]);
+  endedAt = startedAt + usedMs;
+} else {
+  endedAt = endIso ? new Date(endIso).getTime() : Date.now();
+  usedMs = endedAt - startedAt;
+}
+if (!Number.isFinite(startedAt) || !Number.isFinite(usedMs) || usedMs <= 0) {
+  console.error('stamp: 参数不对，需要 开始 < 结束，或 --used 给正毫秒数');
   process.exit(1);
 }
-const usedMs = endedAt - startedAt;
 const body = `// 构建信息（由 tools/stamp.mjs 写入，勿手改）
 export const BUILD = {
   model: ${JSON.stringify(model)},

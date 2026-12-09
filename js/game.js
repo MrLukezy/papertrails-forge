@@ -1,10 +1,14 @@
-// 主循环：输入、战斗、波次导演、Boss 战、HUD、音效
+// 主循环：摇杆走位、自动攻击、区域推进、肉鸽升级、HUD、音效
 import * as THREE from 'three';
-import { TILE, PLAYER, WAVES, BOSS_NAME, C, R_REVEAL } from './config.js';
+import { TILE, PLAYER, C, R_REVEAL } from './config.js';
 import { clamp, lerp, damp, angleDamp, TAU, rng, fmtTime } from './util.js';
 import { World, BIOMES } from './world.js';
 import { makePlayer, Enemy, Confetti, Bullets, Slashes, Pickups, ENEMY } from './actors.js';
-import { paperMat, makeGlowTexture } from './geo.js';
+import { paperMat, makeGlowTexture, P, part, merge } from './geo.js';
+import { Shots } from './shots.js';
+import { Joystick } from './joystick.js';
+import { Rogue } from './rogue.js';
+import { UPGRADES } from './upgrades.js';
 import { BUILD } from './build.js';
 
 const $ = (id) => document.getElementById(id);
@@ -12,6 +16,51 @@ const params = new URLSearchParams(location.search);
 const NUM = (k, d) => (params.has(k) ? Number(params.get(k)) : d);
 
 export { BUILD };
+
+/** 地上的墨迹毒圈：踩上去持续掉血 */
+class Pools {
+  constructor(scene) {
+    this.scene = scene;
+    this.geo = new THREE.CircleGeometry(1, 22).rotateX(-Math.PI / 2);
+    this.list = [];
+  }
+
+  spawn(x, z, r, life = 3.2) {
+    const m = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: '#3a3152', transparent: true, opacity: 0.42, depthWrite: false }));
+    m.position.set(x, 0.06, z);
+    m.scale.setScalar(r);
+    m.renderOrder = 3;
+    this.scene.add(m);
+    this.list.push({ mesh: m, x, z, r, life, max: life, tick: 0 });
+  }
+
+  update(dt, game) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const p = this.list[i];
+      p.life -= dt;
+      p.mesh.material.opacity = 0.18 + 0.26 * Math.max(0, p.life / p.max);
+      p.mesh.scale.setScalar(p.r * (0.6 + 0.4 * Math.min(1, (p.max - p.life) * 3)));
+      const pl = game.player;
+      if (Math.hypot(pl.x - p.x, pl.z - p.z) < p.r) {
+        p.tick -= dt;
+        if (p.tick <= 0) { p.tick = 0.6; game.hurtPlayer(1, 'pool'); }
+      }
+      if (p.life <= 0) {
+        this.scene.remove(p.mesh);
+        p.mesh.material.dispose();
+        this.list.splice(i, 1);
+      }
+    }
+  }
+
+  clear() {
+    for (const p of this.list) {
+      this.scene.remove(p.mesh);
+      p.mesh.material.dispose();
+    }
+    this.list.length = 0;
+  }
+}
 
 class Game {
   constructor() {
@@ -126,8 +175,16 @@ class Game {
     this.world.update(0.016, 0, 0);
     for (let i = 0; i < 40; i++) this.world.update(0.03, 0, 0);
 
+    // 肉鸽层：纸钉、毒圈、摇杆、区域推进（要先于 HUD 建立，HUD 会读等级和血量上限）
+    this.shots = new Shots(this.scene);
+    this.pools = new Pools(this.scene);
+    this.stick = new Joystick($('stick'), $('knob'));
+    this.autofireT = 0;
+    this.offer = [];
+    this.pendingUp = 0;
+    this.rogue = new Rogue(this);
     this.buildHud();
-    this.setHint('WASD / 点击地面行走 · Shift 奔跑 · C 慢走 · 鼠标左键 / 空格 挥扇 · E 挂灯 · N 夜晚 · M 音乐 · V 视角 · Tab 地图');
+    this.setHint('拖动摇杆走位 · 自动攻击 · 打完区域 Boss 走进纸门进入下一折');
     this.showTitle();
 
     this.last = performance.now();
@@ -138,10 +195,8 @@ class Game {
   buildHud() {
     const bar = $('hp');
     bar.innerHTML = '';
-    for (let i = 0; i < PLAYER.maxHp; i++) {
-      const s = document.createElement('i');
-      bar.appendChild(s);
-    }
+    const max = this.rogue ? this.rogue.stats.maxHp : PLAYER.maxHp;
+    for (let i = 0; i < max; i++) bar.appendChild(document.createElement('i'));
     $('build').textContent = `模型：${BUILD.model} · 模型用时：${fmtTime(BUILD.usedMs / 1000)}`;
     if (BUILD.startedAt) {
       const d = new Date(BUILD.startedAt);
@@ -151,28 +206,44 @@ class Game {
   }
 
   updateHud() {
+    if (!this.rogue) return; // 构造函数里 Rogue 还没挂上
+    const st = this.rogue.stats;
     const hearts = $('hp').children;
     for (let i = 0; i < hearts.length; i++) hearts[i].className = i < this.player.hp ? 'on' : '';
-    $('hp').setAttribute('aria-label', `生命 ${this.player.hp}/${PLAYER.maxHp}`);
-    $('wave').textContent =
-      this.mode === 'boss' ? `Boss · ${BOSS_NAME}` : this.mode === 'wave' ? `第 ${this.wave} / 3 波` : this.wave >= 3 && this.mode === 'explore' ? 'Boss 来袭' : '自由探索';
-    const alive = this.enemies.filter((e) => !e.dead && e.kind !== 'boss').length;
-    $('left').textContent = this.mode === 'explore' ? `已展开 ${this.world.exploredCount} 片` : `剩余 ${alive + this.pendingSpawns.length}`;
-    $('biome').textContent = this.world.biomeNameAt(this.player.x, this.player.z);
-    $('coords').textContent = `X ${Math.round(this.player.x / TILE)} · Z ${Math.round(this.player.z / TILE)}`;
-    $('kills').textContent = `击败 ${this.kills} · 第 ${this.loop} 周目`;
-    $('lanterns').textContent = this.lanterns.length ? `灯 ${this.lanterns.length}` : '';
-    $('lanterns').classList.toggle('carry', this.lanterns.length > 0);
+    $('hp').setAttribute('aria-label', `生命 ${this.player.hp}/${st.maxHp}`);
+
+    const z = this.rogue.zone;
+    const zi = $('zone');
+    if (zi) {
+      zi.textContent = `${this.rogue.zoneIndex + 1}/${5} · ${z.name}`;
+      zi.style.setProperty('--zc', z.accent || '#d9a441');
+    }
+    const prog = $('wave');
+    if (prog) prog.textContent = this.rogue.stage === 'gate' ? '纸门已开 · 走进去' : this.rogue.progress;
+    const lv = $('level');
+    if (lv) lv.textContent = `Lv.${this.rogue.level}`;
+    const xp = $('xpfill');
+    if (xp) xp.style.width = `${clamp(this.rogue.xp / this.rogue.xpMax, 0, 1) * 100}%`;
+    const info = $('kills');
+    if (info) info.textContent = `击败 ${this.kills} · 第 ${this.loop} 周目`;
+    const bi = $('biome');
+    if (bi) bi.textContent = z.name;
+    const co = $('coords');
+    if (co) co.textContent = `X ${Math.round(this.player.x / TILE)} · Z ${Math.round(this.player.z / TILE)}`;
+
+    const ups = $('upgrade-chips');
+    if (ups) {
+      const entries = Object.entries(this.rogue.taken).filter(([, n]) => n > 0);
+      ups.innerHTML = entries.map(([id, n]) => {
+        const u = UPGRADES.find((x) => x.id === id);
+        return u ? `<span class="chip" title="${u.name}：${u.desc}">${u.icon}${n > 1 ? `<b>${n}</b>` : ''}</span>` : '';
+      }).join('');
+    }
+
     $('bossbar').classList.toggle('on', !!this.boss && !this.boss.dead);
     if (this.boss) {
       $('bossfill').style.width = `${clamp(this.boss.hp / this.boss.maxHp, 0, 1) * 100}%`;
-      $('bossname').textContent = `${BOSS_NAME} · 阶段 ${Math.max(1, this.boss.phase)}/3`;
-    }
-    if (this.input.slow) {
-      $('map').classList.add('on');
-    } else {
-      $('map').classList.remove('on');
-      if (this.mapOn) this.drawMap();
+      $('bossname').textContent = `${z.bossName} · 阶段 ${Math.max(1, this.boss.phase)}/3`;
     }
   }
 
@@ -229,6 +300,11 @@ class Game {
         else if (k === 'r') this.restart();
         return;
       }
+      if (this.state === 'pick') {
+        const i = ['1', '2', '3'].indexOf(k);
+        if (i >= 0) this.chooseUpgrade(i);
+        return;
+      }
       if (k === ' ') {
         e.preventDefault();
         this.tryAttack();
@@ -244,89 +320,18 @@ class Game {
     window.addEventListener('keyup', ku);
     window.addEventListener('blur', () => this.keys.clear());
 
-    const pick = (e) => {
-      const r = cv.getBoundingClientRect();
-      const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
-      const ny = -(((e.clientY - r.top) / r.height) * 2 - 1);
-      const v = new THREE.Vector3(nx, ny, 0.5).unproject(this.camera);
-      const dir = v.sub(this.camera.position).normalize();
-      const t = -this.camera.position.y / dir.y;
-      if (t <= 0) return null;
-      return { x: this.camera.position.x + dir.x * t, z: this.camera.position.z + dir.z * t };
-    };
-    this.pick = pick;
-
-    cv.addEventListener('pointerdown', (e) => {
-      if (this.state !== 'play') return;
-      cv.focus?.();
-      if (e.button === 0) {
-        const hit = pick(e);
-        if (hit) {
-          this.input.target = hit;
-          this.faceTo(hit.x, hit.z);
-          this.tryAttack(true);
-        }
-      } else if (e.button === 2) {
-        this.input.target = null;
-      }
-    });
-    cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    // 摇杆负责走位（Joystick 自己处理 pointer/touch），这里只保留鼠标光标与缩放
     window.addEventListener('pointermove', (e) => {
       const c = $('cursor');
-      c.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
-      if (this.input.target && e.buttons === 1) {
-        const hit = pick(e);
-        if (hit) this.input.target = hit;
-      }
+      if (c) c.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
     });
-    window.addEventListener('pointerup', () => {});
     window.addEventListener('wheel', (e) => {
       this.zoomTarget = clamp(this.zoomTarget + Math.sign(e.deltaY) * 0.08, 0.7, 1.45);
     }, { passive: true });
 
-    // 触屏：左下摇杆 + 右下攻击
-    const stick = $('stick');
-    const knob = $('knob');
-    let sid = null;
-    const setKnob = (x, y) => {
-      knob.style.transform = `translate(${x}px, ${y}px)`;
-      const l = Math.hypot(x, y) || 1;
-      this.input.ax = clamp(x / 44, -1, 1);
-      this.input.az = clamp(y / 44, -1, 1);
-      if (l > 8) this.input.target = null;
-    };
-    stick.addEventListener('pointerdown', (e) => {
-      sid = e.pointerId;
-      stick.setPointerCapture(sid);
-      const r = stick.getBoundingClientRect();
-      setKnob(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2);
-    });
-    stick.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== sid) return;
-      const r = stick.getBoundingClientRect();
-      let x = e.clientX - r.left - r.width / 2;
-      let y = e.clientY - r.top - r.height / 2;
-      const l = Math.hypot(x, y);
-      if (l > 44) {
-        x = (x / l) * 44;
-        y = (y / l) * 44;
-      }
-      setKnob(x, y);
-    });
-    const end = (e) => {
-      if (e.pointerId !== sid) return;
-      sid = null;
-      setKnob(0, 0);
-    };
-    stick.addEventListener('pointerup', end);
-    stick.addEventListener('pointercancel', end);
-    $('atk').addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      if (this.state === 'play') this.tryAttack();
-    });
     $('start-btn').addEventListener('click', () => this.start());
     $('retry-btn').addEventListener('click', () => this.restart());
-    $('again-btn').addEventListener('click', () => this.restart());
+    $('again-btn').addEventListener('click', () => this.nextLoop());
     $('again2-btn').addEventListener('click', () => this.restart());
   }
 
@@ -510,9 +515,10 @@ class Game {
     this.ensureAudio();
     if (this.actx?.state === 'suspended') this.actx.resume();
     this.startMusic();
-    this.waveGap = 2.6;
-    this.setHint('在附近走一走 · 三波小怪正在靠近', false);
-    this.banner('纸径 · 墨潮', '三波小怪之后，巨兽将至', 3.2);
+    this.rogue.reset();
+    this.syncHearts();
+    this.setHint('拖动摇杆走位 · 攻击是自动的 · 打完区域 Boss 走进纸门', false);
+    this.banner('纸径 · 墨潮', '五折纸页 · 五只区域 Boss', 3.0);
     this.sfx('wave');
     this.updateHud();
   }
@@ -538,109 +544,36 @@ class Game {
     this.clearLater();
     for (const e of this.enemies) this.scene.remove(e.group);
     this.enemies.length = 0;
-    this.pendingSpawns.length = 0;
     this.bullets.clearInk();
     this.bullets.planes.length = 0;
     this.pickups.clear();
+    this.shots.clear();
+    this.pools.clear();
     this.boss = null;
     this.mode = 'explore';
     this.wave = 0;
     this.loop = 1;
     this.kills = 0;
     this.score = 0;
-    this.player.hp = PLAYER.maxHp;
-    this.player.inv = 0;
     this.player.dead = false;
+    this.player.inv = 0;
+    this.telegraph.visible = false;
+    this.gateMesh && (this.gateMesh.visible = false);
+    this.pendingUp = 0;
+    $('upgrade').classList.remove('on');
+    this.rogue.reset();
     this.player.x = 0;
     this.player.z = 0;
-    this.input.target = null;
-    this.telegraph.visible = false;
-    this.world.explored.clear();
-    this.world.exploredCount = 0;
+    this.player.hp = this.rogue.stats.maxHp;
+    this.syncHearts();
     this.state = 'play';
     this.stateT = 0;
-    this.waveGap = 2.2;
     $('death').classList.remove('on');
     $('win').classList.remove('on');
     $('title').classList.remove('on');
-    this.banner('重新启程', '三波小怪之后，巨兽将至', 2.6);
+    this.banner('重新启程', '回到第一折 · 草甸', 2.6);
     this.ensureAudio();
     this.startMusic();
-    this.updateHud();
-  }
-
-  /** 导演：推进波次 → Boss → 胜利 → 下一周目 */
-  director(dt) {
-    if (this.mode === 'explore') {
-      this.waveGap -= dt;
-      if (this.waveGap <= 0) {
-        if (this.wave < 3) this.beginWave(this.wave + 1);
-        else this.beginBoss();
-      }
-      return;
-    }
-    // 逐个刷怪
-    if (this.pendingSpawns.length) {
-      this.spawnT -= dt;
-      if (this.spawnT <= 0) {
-        this.spawnT = 0.28;
-        this.spawnEnemy(this.pendingSpawns.shift());
-      }
-      return;
-    }
-    if (this.mode === 'wave') {
-      const alive = this.enemies.some((e) => !e.dead);
-      if (!alive) {
-        this.mode = 'explore';
-        this.waveGap = this.wave < 3 ? 2.4 : 3.4;
-        this.bullets.clearInk();
-        if (this.wave < 3) this.toast(`第 ${this.wave} 波清除`);
-        this.updateHud();
-      }
-    } else if (this.mode === 'boss') {
-      if (this.boss && this.boss.dead) {
-        const minions = this.enemies.some((e) => !e.dead);
-        if (!minions) {
-          this.mode = 'explore';
-          this.boss = null;
-          this.bullets.clearInk();
-          this.waveGap = 6.5;
-          this.updateHud();
-        }
-      }
-    }
-  }
-
-  beginWave(n) {
-    this.wave = n;
-    this.mode = 'wave';
-    const cfg = WAVES[n - 1];
-    this.pendingSpawns.length = 0;
-    for (const [kind, count] of Object.entries(cfg.list)) {
-      const c = Math.round(count * (1 + (this.loop - 1) * 0.35));
-      for (let i = 0; i < c; i++) this.pendingSpawns.push(kind);
-    }
-    // 洗牌
-    for (let i = this.pendingSpawns.length - 1; i > 0; i--) {
-      const j = (Math.random() * (i + 1)) | 0;
-      [this.pendingSpawns[i], this.pendingSpawns[j]] = [this.pendingSpawns[j], this.pendingSpawns[i]];
-    }
-    this.spawnT = 0.5;
-    this.banner(`第 ${n} 波`, `${cfg.sub} · ${this.pendingSpawns.length} 只`, 2.4);
-    this.sfx('wave');
-    this.log.push({ t: this.time, ev: 'wave', n });
-    this.updateHud();
-  }
-
-  beginBoss() {
-    this.mode = 'boss';
-    const a = Math.random() * TAU;
-    const b = this.spawnEnemy('boss', this.player.x + Math.sin(a) * 9, this.player.z + Math.cos(a) * 9, true);
-    this.boss = b;
-    this.banner(BOSS_NAME, '三段变化 · 看清预警再闪避', 3.2);
-    this.sfx('roar');
-    this.shake(0.5);
-    this.log.push({ t: this.time, ev: 'boss' });
     this.updateHud();
   }
 
@@ -670,51 +603,215 @@ class Game {
     return e;
   }
 
-  // ------------------------------------------------------------------ 战斗
-  tryAttack(fromClick = false) {
+  // ------------------------------------------------------------------ 肉鸽
+  /** 把玩家/敌人限制在当前区域内 */
+  clampArena(pos) {
+    const A = this.rogue && this.rogue.arena;
+    if (!A) return;
+    const dx = pos.x - A.x;
+    const dz = pos.z - A.z;
+    const d = Math.hypot(dx, dz);
+    const max = A.r - 0.45;
+    if (d > max && d > 1e-4) {
+      pos.x = A.x + (dx / d) * max;
+      pos.z = A.z + (dz / d) * max;
+    }
+  }
+
+  spawnPool(x, z, r, life) {
+    this.pools.spawn(x, z, r, life);
+  }
+
+  /** 当前区域的纸边围墙：一圈立起来的折页，玩家被限制在里面 */
+  buildArena() {
+    if (this.wall) {
+      this.scene.remove(this.wall);
+      this.wall.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+      this.wall = null;
+    }
+    const A = this.rogue && this.rogue.arena;
+    if (!A) return;
+    const grp = new THREE.Group();
+    grp.name = 'arenaWall';
+
+    // 一圈折起的纸边：用带顶点色的几何，才能被纸材质正常染色
+    const n = 64;
+    const w = (TAU * A.r) / n * 1.03;
+    const seg = merge([
+      part(P.box, '#efe0c2', { sy: 0.34, sx: w, sz: 0.1 }),
+      part(P.box, '#c9a97e', { y: 0.19, sx: w, sz: 0.12 }),
+      part(P.box, '#b98a5e', { y: 0.2, z: 0.02, sx: w * 0.98, sy: 0.03, sz: 0.14 }),
+    ]);
+    const im = new THREE.InstancedMesh(seg, paperMat(true), n);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.castShadow = true;
+    im.receiveShadow = true;
+    const m4 = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const v = new THREE.Vector3();
+    const one = new THREE.Vector3(1, 1, 1);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU;
+      v.set(A.x + Math.sin(a) * A.r, 0.17 + Math.sin(i * 2.3) * 0.02, A.z + Math.cos(a) * A.r);
+      e.set(Math.sin(i * 1.7) * 0.04, a + Math.PI / 2, Math.cos(i * 2.9) * 0.035);
+      q.setFromEuler(e);
+      m4.compose(v, q, one);
+      im.setMatrixAt(i, m4);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    grp.add(im);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(A.r - 0.62, A.r + 0.06, 72).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: '#2a1a12', transparent: true, opacity: 0.2, depthWrite: false })
+    );
+    ring.position.set(A.x, 0.045, A.z);
+    grp.add(ring);
+    this.scene.add(grp);
+    this.wall = grp;
+  }
+
+  /** 自动攻击：朝范围内最近的墨怪发纸钉，玩家只管走位 */
+  autoAttack(dt) {
     const p = this.player;
-    if (this.state !== 'play' || p.attackT > 0) return false;
-    p.attackT = 0.34;
-    p.swing = 0;
-    this.sfx('swing');
-    // 攻击方向：朝向最近的敌人（自动瞄准范围内）
+    const st = this.rogue.stats;
+    this.autofireT -= dt;
     let best = null;
     let bd = 1e9;
     for (const e of this.enemies) {
       if (e.dead) continue;
       const d = Math.hypot(e.x - p.x, e.z - p.z);
-      if (d < 4.4 && d < bd) {
-        bd = d;
-        best = e;
-      }
+      if (d < bd && d <= st.range) { bd = d; best = e; }
     }
-    if (best && !fromClick) this.faceTo(best.x, best.z);
-    if (best && fromClick && bd < 3.2) this.faceTo(best.x, best.z);
-    const fx = Math.sin(p.rot);
-    const fz = Math.cos(p.rot);
-    let hit = 0;
+    if (!best) return;
+    p.rot = angleDamp(p.rot, Math.atan2(best.x - p.x, best.z - p.z), 11, dt);
+    if (this.autofireT > 0) return;
+    this.autofireT = st.cd;
+    const inv = 1 / (bd || 1);
+    this.shots.fire(p.x + (best.x - p.x) * inv * 0.5, p.z + (best.z - p.z) * inv * 0.5, (best.x - p.x) * inv, (best.z - p.z) * inv, st, this);
+    p.attackT = 0.3;
+    this.sfx('swing');
+  }
+
+  /** Boss 倒下后出现的纸门：走进去进入下一折 */
+  updateGate(dt) {
+    const g = this.rogue && this.rogue.gate;
+    if (!g) {
+      if (this.gateMesh) this.gateMesh.visible = false;
+      return;
+    }
+    if (!this.gateMesh) {
+      const grp = new THREE.Group();
+      // 门框同样要用带顶点色的几何，否则纸材质会渲染成黑块
+      const frame = new THREE.Mesh(
+        merge([
+          part(P.box, '#efe0c2', { x: -0.78, y: 1.1, sx: 0.2, sy: 2.2, sz: 0.2 }),
+          part(P.box, '#efe0c2', { x: 0.78, y: 1.1, sx: 0.2, sy: 2.2, sz: 0.2 }),
+          part(P.box, '#c9a97e', { y: 2.24, sx: 1.92, sy: 0.2, sz: 0.22 }),
+          part(P.box, '#b98a5e', { x: -0.78, y: 0.06, sx: 0.34, sy: 0.12, sz: 0.34 }),
+          part(P.box, '#b98a5e', { x: 0.78, y: 0.06, sx: 0.34, sy: 0.12, sz: 0.34 }),
+        ]),
+        paperMat(true)
+      );
+      frame.castShadow = true;
+      frame.receiveShadow = true;
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.86, 0.07, 8, 28),
+        new THREE.MeshBasicMaterial({ color: '#ffc45a', transparent: true, opacity: 0.85 })
+      );
+      ring.position.set(0, 1.15, 0);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowTexture(), color: '#ffc45a', transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending }));
+      glow.scale.set(4, 4, 1);
+      glow.position.set(0, 1.2, 0);
+      grp.add(frame, ring, glow);
+      grp.userData.ring = ring;
+      grp.userData.glow = glow;
+      this.scene.add(grp);
+      this.gateMesh = grp;
+    }
+    this.gateMesh.visible = true;
+    this.gateMesh.position.set(g.x, 0, g.z);
+    this.gateMesh.rotation.y = Math.atan2(-g.x, -g.z);
+    this.gateMesh.userData.ring.rotation.z += dt * 1.8;
+    this.gateMesh.userData.glow.material.opacity = 0.55 + 0.25 * Math.sin(this.time * 4);
+  }
+
+  /** 升级三选一 */
+  offerUpgrade() {
+    if (this.state !== 'play') {
+      // 连着升两级时先记下来，选完这一张再补
+      this.pendingUp = (this.pendingUp || 0) + 1;
+      return;
+    }
+    this.offer = this.rogue.rollOffer(3);
+    this.state = 'pick';
+    this.stateT = 0;
+    const box = $('upgrade-list');
+    box.innerHTML = this.offer.map((u, i) => `
+      <button class="up-card" data-i="${i}" type="button">
+        <span class="up-ico">${u.icon}</span>
+        <b>${u.name}</b>
+        <i>${u.desc}</i>
+        <em>按 ${i + 1}</em>
+      </button>`).join('');
+    box.querySelectorAll('.up-card').forEach((b) => {
+      b.addEventListener('click', () => this.chooseUpgrade(Number(b.dataset.i)));
+    });
+    const info = $('upgrade-level');
+    if (info) info.textContent = `第 ${this.rogue.level} 级 · 选一张带走`;
+    $('upgrade').classList.add('on');
+    this.sfx('pickup');
+  }
+
+  chooseUpgrade(i) {
+    if (this.state !== 'pick') return;
+    const u = this.offer[i];
+    if (!u) return;
+    this.rogue.pick(u);
+    $('upgrade').classList.remove('on');
+    this.state = 'play';
+    this.stateT = 0;
+    this.syncHearts();
+    this.sfx('win');
+    this.updateHud();
+    if (this.pendingUp > 0) {
+      this.pendingUp--;
+      this.later(80, () => this.offerUpgrade());
+    }
+  }
+
+  /** 心数随生命上限变化 */
+  syncHearts() {
+    const hp = $('hp');
+    const max = this.rogue ? this.rogue.stats.maxHp : PLAYER.maxHp;
+    while (hp.children.length > max) hp.removeChild(hp.lastChild);
+    while (hp.children.length < max) {
+      const i = document.createElement('i');
+      hp.appendChild(i);
+    }
+  }
+
+  // ------------------------------------------------------------------ 战斗
+  /** 手动补一发（桌面空格 / 右下按钮）：自动攻击之外的小加成，不改变主节奏 */
+  tryAttack() {
+    const p = this.player;
+    if (this.state !== 'play') return false;
+    const st = this.rogue.stats;
+    let best = null;
+    let bd = 1e9;
     for (const e of this.enemies) {
       if (e.dead) continue;
-      const dx = e.x - p.x;
-      const dz = e.z - p.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 2.5 + e.r) continue;
-      const dot = d > 0.001 ? (dx * fx + dz * fz) / d : 1;
-      if (dot < 0.15 && d > 1.0) continue;
-      const nx = d > 0.001 ? dx / d : fx;
-      const nz = d > 0.001 ? dz / d : fz;
-      e.damage(1, nx, nz, this);
-      hit++;
-      this.confetti.burst(e.x, 0.5 + e.y, e.z, 5, ['#fbf6ea', '#efe0c2', '#2a2740'], 4);
+      const d = Math.hypot(e.x - p.x, e.z - p.z);
+      if (d < bd) { bd = d; best = e; }
     }
-    // 纸飞机：飞出去贯穿一条线
-    this.bullets.firePlane(p.x + fx * 0.7, 0.62, p.z + fz * 0.7, fx, fz);
-    this.slashes.fire(p.x, 0.5, p.z, p.rot, 1);
-    if (hit) {
-      this.hitStop = 0.035;
-      this.sfx('hit');
-      this.shake(0.12);
-    }
+    if (!best) return false;
+    const dx = (best.x - p.x) / (bd || 1);
+    const dz = (best.z - p.z) / (bd || 1);
+    p.rot = Math.atan2(dx, dz);
+    this.shots.fire(p.x + dx * 0.5, p.z + dz * 0.5, dx, dz, st, this);
+    p.attackT = 0.3;
+    this.sfx('swing');
     return true;
   }
 
@@ -734,7 +831,7 @@ class Game {
       this.stateT = 0;
       this.stopMusic();
       this.sfx('lose');
-      $('death-info').textContent = `倒在${this.mode === 'boss' ? 'Boss 战中' : `第 ${Math.max(1, this.wave)} 波`} · 击败 ${this.kills} · 用时 ${fmtTime(this.time)}`;
+      $('death-info').textContent = `倒在「${this.rogue.zone.name}」${this.rogue.stage === 'boss' ? ' · 区域 Boss 战中' : ''} · 击败 ${this.kills} · 等级 ${this.rogue.level} · 用时 ${fmtTime(this.time)}`;
       this.later(650, () => $('death').classList.add('on'));
     }
   }
@@ -751,10 +848,21 @@ class Game {
       this.sfx('bossdie');
       for (const m of this.enemies) if (m !== e && !m.dead) m.kill(this);
       this.bullets.clearInk();
+      this.pools.clear();
       this.telegraph.visible = false;
-      this.banner('巨兽倒下', '纸页重见天光', 3.4);
-      this.later(1500, () => this.victory());
-    } else if (Math.random() < 0.14 && this.player.hp < PLAYER.maxHp) {
+      this.boss = null;
+      this.gateMesh && (this.gateMesh.visible = false);
+      this.rogue.bossDefeated();
+      this.later(1200, () => this.rogue && this.rogue.offerBossReward && this.rogue.offerBossReward());
+      this.updateHud();
+      return;
+    }
+    this.rogue.addXp(1);
+    if (this.rogue.stats.lifesteal && this.kills % 5 === 0 && this.player.hp < this.rogue.stats.maxHp) {
+      this.player.hp = Math.min(this.rogue.stats.maxHp, this.player.hp + 1);
+      this.updateHud();
+    }
+    if (Math.random() < 0.14 + (this.rogue.stats.luck || 0) && this.player.hp < this.rogue.stats.maxHp) {
       this.pickups.spawn(e.x, e.z);
     }
     this.log.push({ t: this.time, ev: 'kill', kind: e.kind });
@@ -784,7 +892,7 @@ class Game {
     this.stopMusic();
     this.sfx('win');
     $('death').classList.remove('on');
-    $('win-info').textContent = `击败 ${this.kills} · 用时 ${fmtTime(this.time)} · 得分 ${this.score}`;
+    $('win-info').textContent = `五折通关 · 击败 ${this.kills} · 等级 ${this.rogue.level} · 用时 ${fmtTime(this.time)}`;
     $('win').classList.add('on');
     this.log.push({ t: this.time, ev: 'win' });
   }
@@ -796,11 +904,13 @@ class Game {
     this.wave = 0;
     this.state = 'play';
     this.stateT = 0;
-    this.player.hp = PLAYER.maxHp;
-    this.waveGap = 3;
+    this.rogue.zoneIndex = 0;
+    this.rogue.applyZone();
+    this.player.hp = this.rogue.stats.maxHp;
+    this.syncHearts();
     $('win').classList.remove('on');
     $('death').classList.remove('on');
-    this.banner(`第 ${this.loop} 周目`, '敌人更强，再来一次', 2.6);
+    this.banner(`第 ${this.loop} 周目`, '区域更强，再来一次', 2.6);
     this.startMusic();
     this.updateHud();
   }
@@ -858,6 +968,8 @@ class Game {
     const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
+    // 竖屏横向视野更窄，稍微开一点 fov，别把左右两侧的怪裁掉
+    this.camera.fov = w / h < 0.8 ? 52 : 40;
     this.camera.updateProjectionMatrix();
   }
 
@@ -910,29 +1022,23 @@ class Game {
     this.stateT += dt;
     const p = this.player;
 
-    // ---- 玩家移动 ----
-    let mx = this.input.ax;
-    let mz = this.input.az;
+    // ---- 玩家移动：摇杆为主，WASD 仅作桌面兜底 ----
     const K = this.keys;
-    const kx = (K.has('d') || K.has('arrowright') ? 1 : 0) - (K.has('a') || K.has('arrowleft') ? 1 : 0);
-    const kz = (K.has('s') || K.has('arrowdown') ? 1 : 0) - (K.has('w') || K.has('arrowup') ? 1 : 0);
-    if (kx || kz) {
-      mx = kx;
-      mz = kz;
-      this.input.target = null;
+    let mx = this.stick.vec.x;
+    let mz = this.stick.vec.z;
+    if (!mx && !mz) {
+      const kx = (K.has('d') || K.has('arrowright') ? 1 : 0) - (K.has('a') || K.has('arrowleft') ? 1 : 0);
+      const kz = (K.has('s') || K.has('arrowdown') ? 1 : 0) - (K.has('w') || K.has('arrowup') ? 1 : 0);
+      if (kx || kz) { mx = kx; mz = kz; }
     }
-    const len = Math.hypot(mx, mz);
-    if (len > 1) {
-      mx /= len;
-      mz /= len;
-    }
+    let len = Math.hypot(mx, mz);
+    if (len > 1) { mx /= len; mz /= len; len = 1; }
     let speed = 0;
     if (this.state === 'play') {
-      this.input.slow = K.has('c');
-      this.input.run = K.has('shift');
-      const want = len > 0.05 ? len : 0;
-      if (want > 0) {
-        speed = (this.input.run ? PLAYER.run : PLAYER.walk) * Math.min(1, want) * (this.input.slow ? 0.35 : 1);
+      this.input.run = K.has('shift') || len > 0.86;
+      if (len > 0.06) {
+        const mods = this.rogue.stats;
+        speed = PLAYER.walk * mods.move * Math.min(1, len) * (K.has('shift') ? 1.5 : 1);
         const camYaw = this.viewYaw || 0;
         const c = Math.cos(camYaw);
         const s = Math.sin(camYaw);
@@ -949,26 +1055,14 @@ class Game {
           p.z += this._n.nx * side * speed * dt * 0.75;
           this.world.resolve(p, PLAYER.radius, this._n);
         }
+        this.clampArena(p);
         const moved = Math.hypot(p.x - bx, p.z - bz);
         speed = moved / Math.max(dt, 1e-4);
         p.rot = angleDamp(p.rot, Math.atan2(wx, wz), 14, dt);
-        this.input.target = null;
-      } else if (this.input.target) {
-        const dx = this.input.target.x - p.x;
-        const dz = this.input.target.z - p.z;
-        const d = Math.hypot(dx, dz);
-        if (d < 0.12) this.input.target = null;
-        else {
-          speed = this.input.run ? PLAYER.run : PLAYER.walk;
-          const st = Math.min(d, speed * dt);
-          p.x += (dx / d) * st;
-          p.z += (dz / d) * st;
-          this.world.resolve(p, PLAYER.radius, this._n);
-          p.rot = angleDamp(p.rot, Math.atan2(dx, dz), 14, dt);
-        }
       }
     }
     p.moving = speed > 0.2;
+    if (this.state === 'play') this.clampArena(p);
     p.bob += dt * (p.moving ? (this.input.run ? 15 : 11) : 0);
     if (p.inv > 0) p.inv -= dt;
     if (p.attackT > 0) p.attackT -= dt;
@@ -992,7 +1086,15 @@ class Game {
     this.world.setGlows(this.lanterns, this.time);
 
     // ---- 导演 / 敌人 ----
-    if (this.state === 'play') this.director(dt);
+    // ---- 纸钉 / 毒圈 / 区域推进 ----
+    this.shots.update(dt, this);
+    this.pools.update(dt, this);
+    if (this.state === 'play') this.mode = this.rogue.stage === 'boss' ? 'boss' : this.rogue.stage === 'gate' ? 'gate' : this.rogue.stage === 'waves' ? 'wave' : 'explore';
+    if (this.state === 'play') {
+      this.autoAttack(dt);
+      this.rogue.update(dt);
+      this.updateGate(dt);
+    }
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.dead) {
@@ -1070,7 +1172,8 @@ class Game {
 
     // ---- 补给 / 特效 ----
     this.pickups.update(dt, p.x, p.z, (x, z) => {
-      if (p.hp < PLAYER.maxHp) {
+      const maxHp = this.rogue ? this.rogue.stats.maxHp : PLAYER.maxHp;
+      if (p.hp < maxHp) {
         p.hp++;
         this.sfx('heal');
         this.toast('生命 +1');
@@ -1106,7 +1209,10 @@ class Game {
 
     // ---- 相机 ----
     const night = this.world.night;
-    const viewH = [13.5, 11, 8.2][this.view];
+    // 竖屏时横向视野会变窄，按比例拉远，保证左右两侧的怪都在画面里
+    const asp = this.camera.aspect || 1;
+    const aspectFix = asp >= 1 ? 1 : clamp(0.92 / asp, 1, 1.35);
+    const viewH = [13.5, 11, 8.2][this.view] * aspectFix;
     this.zoom = damp(this.zoom, this.zoomTarget, 8, dt);
     const dist = viewH * this.zoom;
     const pitch = [0.86, 0.72, 0.5][this.view];
@@ -1176,21 +1282,31 @@ function installDebug(game) {
     state: () => ({
       state: game.state,
       mode: game.mode,
-      wave: game.wave,
+      wave: game.rogue.wave,
       loop: game.loop,
       kills: game.kills,
       score: game.score,
       hp: game.player.hp,
+      maxHp: game.rogue.stats.maxHp,
       x: +game.player.x.toFixed(2),
       z: +game.player.z.toFixed(2),
       time: +game.time.toFixed(2),
       fps: +game.fps.toFixed(1),
       tiles: game.world.list.length,
-      explored: game.world.exploredCount,
-      enemies: game.enemies.map((e) => ({ id: e.id, kind: e.kind, hp: e.hp, maxHp: e.maxHp, state: e.state, phase: e.phase, x: +e.x.toFixed(2), z: +e.z.toFixed(2) })),
-      pending: game.pendingSpawns.length,
-      inks: game.bullets.inks.length,
-      boss: game.boss ? { hp: game.boss.hp, maxHp: game.boss.maxHp, phase: game.boss.phase, state: game.boss.state } : null,
+      arena: { x: game.rogue.arena.x, z: game.rogue.arena.z, r: game.rogue.arena.r },
+      arenaWall: !!game.wall,
+      zone: { index: game.rogue.zoneIndex, key: game.rogue.zone.key, name: game.rogue.zone.name, boss: game.rogue.zone.boss },
+      stage: game.rogue.stage,
+      level: game.rogue.level,
+      xp: game.rogue.xp,
+      xpMax: game.rogue.xpMax,
+      upgrades: { ...game.rogue.taken },
+      stats: { ...game.rogue.stats },
+      gate: game.rogue.gate ? { x: +game.rogue.gate.x.toFixed(2), z: +game.rogue.gate.z.toFixed(2) } : null,
+      darts: game.shots.list.length,
+      pools: game.pools.list.length,
+      enemies: game.enemies.map((e) => ({ id: e.id, kind: e.kind, sub: e.sub || null, hp: e.hp, maxHp: e.maxHp, state: e.state, phase: e.phase, x: +e.x.toFixed(2), z: +e.z.toFixed(2) })),
+      boss: game.boss ? { name: game.boss.name, sub: game.boss.sub, hp: game.boss.hp, maxHp: game.boss.maxHp, phase: game.boss.phase, state: game.boss.state } : null,
       night: +game.world.night.toFixed(2),
       quality: game.quality,
       log: game.log,
@@ -1204,12 +1320,22 @@ function installDebug(game) {
     attack: () => game.tryAttack(),
     killAll: () => {
       for (const e of [...game.enemies]) if (!e.dead) e.kill(game);
-      game.pendingSpawns.length = 0;
+      if (game.rogue) game.rogue.pending.length = 0;
     },
     hurtBoss: (n) => game.boss && game.boss.damage(n, 0, 1, game),
     hurtPlayer: (n) => game.hurtPlayer(n, 'debug'),
     setNight: (on) => game.toggleNight(),
+    move: (x, z) => { game.stick.vec.x = x; game.stick.vec.z = z; },
+    pickUpgrade: (i = 0) => game.chooseUpgrade(i),
+    goGate: () => {
+      const g = game.rogue.gate;
+      if (g) { game.player.x = g.x; game.player.z = g.z; }
+      return !!g;
+    },
+    nextZone: () => game.rogue.nextZone(),
+    bossNow: () => { game.rogue.pending.length = 0; for (const e of [...game.enemies]) if (!e.dead) e.kill(game); game.rogue.wave = game.rogue.zone.waves.length; game.rogue.spawnT = -9; return true; },
     build: BUILD,
+    game: () => game,
   };
   window.__pt = api;
   return api;
@@ -1233,3 +1359,6 @@ function boot() {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
+
+
+

@@ -2,12 +2,14 @@
   "name": "papertrails-forge",
   "private": true,
   "type": "module",
-  "version": "1.0.0",
-  "description": "纸径 · 墨潮 —— 立体书纸艺风格的无限地图动作游戏（three.js）",
+  "version": "1.1.0",
+  "description": "纸径 · 墨潮 —— 立体书纸艺风格的无限纸页肉鸽（摇杆走位 / 自动攻击 / 五折区域 Boss，three.js）",
   "scripts": {
     "serve": "node tools/server.mjs 8806",
     "stamp": "node tools/stamp.mjs",
-    "smoke": "node tools/smoke.mjs",
+    "test:rogue": "node tools/rogue-test.mjs",
+    "test:zones": "node tools/zones-test.mjs",
+    "test:mobile": "node tools/mobile-test.mjs",
     "verify": "node tools/verify.mjs"
   },
   "devDependencies": {

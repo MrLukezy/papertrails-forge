@@ -1,7 +1,7 @@
-# 纸径 · 墨潮（Papertrails 风格复刻）
+# 纸径 · 墨潮（纸页肉鸽版）
 
-立体书纸世界风格的网页游戏：无限地图 + 3 波小怪 + 1 场 Boss 战。
-纯静态文件，three.js 已本地化到 `vendor/`，内网访问不依赖任何 CDN。
+立体书纸艺风格的网页游戏：**摇杆走位 + 自动攻击 + 五块地形五种 Boss** 的肉鸽闯关。
+纯静态文件，three.js 已本地化到 `vendor/`，内网访问不依赖任何 CDN，手机竖屏可直接玩。
 
 ## 游玩地址
 
@@ -10,52 +10,69 @@
 
 页面底部固定标注「模型 + 模型用时」。
 
+## 这一版做了什么
+
+| 需求 | 实现 |
+|---|---|
+| 自动攻击，玩家只管走位 | 每 0.46s 朝索敌范围内（默认 11.5）最近的墨怪发纸钉，伤害 / 弹数 / 穿透 / 追踪 / 爆裂 / 暴击 / 减速全部由升级驱动（`js/shots.js`） |
+| 摇杆走位，不用 WASD | `js/joystick.js`：全屏按住即出现摇杆，按下的点就是摇杆中心；松手归零。WASD / 方向键只作桌面兜底 |
+| 适配手机竖屏 | 竖屏单独调 `fov 52` + 拉远镜头；HUD 收窄、Boss 条下移、升级卡改竖排；底部安全区留白 |
+| 肉鸽成长 | 击杀给经验，升级三选一（14 种：锋锐 / 疾射 / 双发 / 穿透 / 追踪 / 爆裂 / 暴击 / 凝墨 / 轻羽 / 厚纸 / 血墨 / 远目 / 拾荒 / 快箭），Boss 倒下额外再给一次 |
+| 限制游玩区域 | 每个区域是一个半径 10.5 的圆形场地，四周围一圈立起来的纸边；玩家和 Boss 都被夹在圈内 |
+| 打完 Boss 才能去下一个区域 | Boss 倒下 → 场地边缘开一道发光纸门 → 走进门进入下一折 |
+| 不同地形不同 Boss | 草甸 / 松林 / 沙丘 / 雪原 / 花林 五块群系，各一只专属 Boss |
+
+## 五折与五只 Boss
+
+| 折 | 群系 | Boss | 打法 |
+|---|---|---|---|
+| 1 | 草甸 | 墨团巨像 | 跳落震地 + 环形墨弹，血量 35% 会裂开召唤三只墨团 |
+| 2 | 松林 | 纸蛾母 | 空中盘旋，俯冲撕纸（地面红条预警）+ 鳞粉螺旋，半血召唤纸蛾 |
+| 3 | 沙丘 | 墨菇王 | 保持距离五连孢子齐射，半血后往脚下丢墨迹毒圈 |
+| 4 | 雪原 | 灯影 | 瞬闪贴脸 + 灯火环爆 + 冲撞，移动快、爱换位 |
+| 5 | 花林 | 墨染巨兽 | 三段变化：冲撞 / 环形弹幕 → 加旋转弹幕与召唤 → 连环冲撞 + 四臂螺旋 |
+
+每折三波小怪（墨团、纸蛾、墨菇自由组合），波次与数量随折数、周目提高。
+
 ## 操作
 
-| 按键 | 作用 |
+| 输入 | 作用 |
 |---|---|
-| W A S D / 方向键 / 点击地面 | 行走（点击同时挥扇） |
-| Shift | 奔跑 |
-| C | 慢走（同时显示小地图） |
-| 鼠标左键 / 空格 | 挥扇近战 + 纸飞机 |
-| E | 挂灯笼（最多 6 盏，夜晚照亮周围） |
+| 按住屏幕任意处拖动 | 走位（摇杆跟着手指出现） |
+| 鼠标按住拖动 | 同上（桌面） |
+| W A S D / 方向键 | 桌面兜底走位 |
+| 空格 | 手动补一发纸钉（自动攻击之外的小加成） |
 | Tab | 地图 |
-| N | 夜晚 / 白天 |
-| M | 音乐开关 |
-| V | 视角（远 / 中 / 近） |
-| 滚轮 | 缩放 |
+| N / M / V / 滚轮 | 夜晚、音乐、视角、缩放 |
 
-触屏：左下摇杆移动，右下按钮挥扇。
-
-## 玩法
-
-1. 自由探索：靠近的纸片会翻面展开、立牌弹起；走远的纸片折叠回收，地图无限。
-2. 三波小怪：墨团（跳跃追击）→ 墨团 + 纸蛾（飞行）→ 墨团 + 纸蛾 + 墨菇（远程吐墨）。
-3. Boss 战「墨染巨兽」：三阶段
-   - 阶段一：冲撞（地面红条预警）+ 环形弹幕
-   - 阶段二：加入旋转弹幕、召唤小怪
-   - 阶段三：连环冲撞 + 四臂旋转弹幕，速度更快
-4. 胜利后可进入更难的下一周目；倒下后可重试。
+升级卡：点卡片或按 `1` / `2` / `3`。开始 / 重来：点按钮或 `Enter`。
 
 ## 目录
 
 ```
-index.html            页面与 HUD 样式
-js/config.js          常量、配色、波次配置
+index.html            页面、HUD、摇杆、升级卡样式（含竖屏适配）
+js/config.js          常量、配色、纸片流式半径
 js/util.js            数学 / 噪声 / 随机
-js/geo.js             纸艺几何零件、纸纹材质
-js/world.js           无限地图：纸片生成、翻面弹起、折叠回收、群系、碰撞
-js/actors.js          小旅人、小怪、Boss、子弹、纸屑粒子、补给
-js/game.js            主循环、输入、战斗、波次导演、HUD、音效
+js/geo.js             纸艺几何零件、纸纹材质（顶点色，别用裸 BoxGeometry 配纸材质）
+js/world.js           无限纸片流式展开、群系、碰撞；setZone() 切地形清场
+js/zones.js           五折区域表：群系、雾色、小怪配比、Boss
+js/upgrades.js        升级池与玩家数值
+js/shots.js           玩家纸钉：弹数 / 穿透 / 追踪 / 爆裂 / 暴击 / 减速
+js/bosses.js          五只区域 Boss 的模型与打法
+js/rogue.js           肉鸽流程：波次 → Boss → 纸门 → 下一折
+js/joystick.js        摇杆输入（pointer + touch）
+js/actors.js          小旅人、小怪、墨弹、纸屑、补给
+js/game.js            主循环、自动攻击、场地边界、纸门、升级 UI、HUD、音效
 js/build.js           构建信息（模型名 + 模型用时，由 tools/stamp.mjs 写入）
 vendor/               three.js r187（three.module.js + three.core.js，两者都要）
 tools/server.mjs      零依赖静态服务器（0.0.0.0:8806）
 tools/stamp.mjs       写入模型名与用时
-tools/smoke.mjs       冒烟自检（加载 + 跑图 + 截图）
-tools/verify.mjs      全流程验收（1→2→3→Boss→胜利→下一周目→失败→重试→结算竞态）
-tools/boss-test.mjs   Boss 战时长与阶段验证
+tools/rogue-test.mjs  肉鸽流程自检（自动攻击 / 升级 / 纸门 / 换区 / 竖屏）
+tools/zones-test.mjs  五折通关自检（五只 Boss + 通关 + 下一周目）
+tools/mobile-test.mjs 手机竖屏自检（真实触摸摇杆 / HUD 不叠 / 点选升级卡 / 截图）
+tools/verify.mjs      一键跑上面三组
 tools/pixstat.mjs     截图像素统计
-logs/                 服务日志、验收 JSON、截图（不入库）
+logs/                 服务日志、截图（不入库）
 ```
 
 ## 跑起来
@@ -65,24 +82,25 @@ npm install                 # 只装自检用的 puppeteer-core
 node tools/server.mjs 8806  # 或 npm run serve
 ```
 
-`npm run serve` / `npm run verify` / `npm run smoke` 已经配好。
-
 ## 自检
 
 ```powershell
-node tools/smoke.mjs    # 加载 + 跑图 + 夜晚 / 地图 / 第一波截图，0 console 错误才算过
-node tools/verify.mjs   # 真实按键打通 三波→Boss→胜利→下一周目→死亡→重开，并跑结算竞态回归
-node tools/boss-test.mjs
+npm run verify        # 肉鸽流程 + 五折通关 + 手机竖屏，全绿才算过
+npm run test:rogue
+npm run test:zones
+npm run test:mobile
 ```
 
-`verify.mjs` 会写 `logs/verify.json`，退出码 0 = PASS。
+每组脚本退出码 0 = PASS；`test:mobile` 会顺手把 `logs/mobile-portrait.png`、`logs/desktop-landscape.png` 更新掉。
 
-## 已修问题
+## 踩过的坑（别再踩）
 
-1. **页面白屏（致命）**：`vendor/` 只有 `three.module.js`，而 r187 的模块内部还会 `import './three.core.js'`，少了这个文件页面直接起不来。已补进仓库，README 也标明两个文件都要。
-2. **结算竞态**：Boss 死亡后有 1.5s 的胜利延迟、死亡卡有 650ms 延迟，两者都是裸 `setTimeout`。若在这期间死亡并立刻重开，旧的胜利回调会落到新一局上，出现「胜利卡 + 死亡卡同时在场、击败 0 · 用时 2 秒」。改为 `later()` 记录本局定时器 + `runId` 校验，重开/下一局时 `clearLater()` 统一清掉。
-3. **底部模型用时是 0 秒**：`js/build.js` 没打戳。`tools/stamp.mjs` 增加结束时间参数，按真实构建区间补戳（64 分 49 秒）。
-4. **自检脚本跑不起来**：`smoke/verify/boss-test` 依赖 `playwright-core`，项目里既没有 `package.json` 也没装。已补 `package.json`（`puppeteer-core`）并把三个脚本改到 puppeteer，`npm install` 后即可运行。
+1. **纸材质必须配顶点色几何**：`paperMat()` 开了 `vertexColors: true`，直接用 `new THREE.BoxGeometry()` 建墙 / 建门会渲染成纯黑块。所有立体件都要走 `part() / merge()` 染上颜色。
+2. **远处纸片是翻面朝上的**：纸片未进入「展开半径」时是 180° 翻着的，露出牛皮色背面。视野范围内必须已展开，所以 `R_REVEAL` 要盖住镜头能看到的距离（现在 7.6 块），`MAX_TILES` 也要跟着放大。
+3. **Boss 要自己 `scene.add`**：`rogue.spawnBoss()` 直接 push 进 `enemies`，不像 `game.spawnEnemy()` 会加进场景，漏了就是「血条在、人不在」。
+4. **结算竞态**：Boss 死亡、死亡卡都有延迟回调，统一走 `later()` + `runId`，重开时 `clearLater()`。
+5. **`vendor/` 缺 `three.core.js` 会白屏**：r187 的 `three.module.js` 内部还会 `import './three.core.js'`。
+6. **竖屏镜头**：`fov` 和相机距离要单独调，否则左右两侧的怪全在画面外。
 
 ## 服务管理
 
@@ -104,8 +122,8 @@ New-NetFirewallRule -DisplayName "papertrails-forge 8806" -Direction Inbound -Pr
 ## 更新模型用时
 
 ```powershell
-# 不传结束时间：按「现在」算
-node tools/stamp.mjs "2026-12-09T15:49:26+08:00" "zwcm-deepseek-v4.1-flash-1017"
-# 补戳历史构建：显式给结束时间
-node tools/stamp.mjs "2026-12-09T15:49:26+08:00" "zwcm-deepseek-v4.1-flash-1017" "2026-12-09T16:54:15+08:00"
+# 有中途离开：直接给有效工作时长（毫秒）
+node tools/stamp.mjs "2026-12-09T15:45:48+08:00" "zwcm-deepseek-v4.1-flash-1017" --used 7871000
+# 连续工作：给结束时间
+node tools/stamp.mjs "2026-12-09T15:45:48+08:00" "zwcm-deepseek-v4.1-flash-1017" "2026-12-09T21:30:00+08:00"
 ```

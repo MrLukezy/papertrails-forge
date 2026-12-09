@@ -1,0 +1,91 @@
+// 五折通关自检：每块地形一只 Boss，打完开门，最后一折通关。
+import puppeteer from 'puppeteer-core';
+
+const URL = process.argv[2] || 'http://127.0.0.1:8806/?test=1';
+const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const EXPECT = [
+  ['meadow', '墨团巨像'],
+  ['forest', '纸蛾母'],
+  ['desert', '墨菇王'],
+  ['snow', '灯影'],
+  ['blossom', '墨染巨兽'],
+];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`);
+};
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: 'new',
+  args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-dev-shm-usage'],
+  defaultViewport: { width: 1280, height: 800 },
+});
+const page = await browser.newPage();
+const errors = [];
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('pageerror', (e) => errors.push(String(e)));
+
+try {
+  await page.goto(URL, { waitUntil: 'load', timeout: 30000 });
+  await page.waitForFunction('window.__ready === true', { timeout: 20000 });
+  await page.evaluate(() => { window.__pt.start(); window.__pt.god(true); });
+  await sleep(600);
+
+  for (let zi = 0; zi < EXPECT.length; zi++) {
+    const [key, bossName] = EXPECT[zi];
+    let s = await page.evaluate(() => window.__pt.state());
+    check(`第 ${zi + 1} 折地形`, s.zone.key === key && s.zone.index === zi, `${s.zone.name}（${s.zone.key}）`);
+
+    await page.evaluate(() => window.__pt.bossNow());
+    await page.waitForFunction("window.__pt.state().stage === 'boss'", { timeout: 20000 });
+    s = await page.evaluate(() => window.__pt.state());
+    check(`第 ${zi + 1} 折 Boss = ${bossName}`, s.boss && s.boss.name === bossName, s.boss && `${s.boss.name} hp=${s.boss.maxHp}`);
+
+    // 打一阵，确认 Boss 会出招（状态机在跑）
+    await sleep(1400);
+    s = await page.evaluate(() => window.__pt.state());
+    const acting = !!s.boss && s.boss.hp < s.boss.maxHp;
+    check(`第 ${zi + 1} 折 Boss 会动会打`, acting, `hp=${s.boss && Math.round(s.boss.hp)}/${s.boss && s.boss.maxHp} state=${s.boss && s.boss.state}`);
+
+    await page.evaluate(() => window.__pt.hurtBoss(999999));
+    await sleep(600);
+    s = await page.evaluate(() => window.__pt.state());
+    if (s.state === 'pick') {
+      await page.evaluate(() => window.__pt.pickUpgrade(0));
+      await sleep(300);
+      s = await page.evaluate(() => window.__pt.state());
+    }
+    check(`第 ${zi + 1} 折 Boss 倒下开纸门`, s.stage === 'gate' && !!s.gate, `stage=${s.stage}`);
+
+    await page.evaluate(() => window.__pt.goGate());
+    await sleep(700);
+    s = await page.evaluate(() => window.__pt.state());
+    if (zi < EXPECT.length - 1) {
+      check(`第 ${zi + 1} 折 → 第 ${zi + 2} 折`, s.zone.index === zi + 1 && s.stage === 'waves', `zone=${s.zone.index} ${s.zone.name}`);
+    } else {
+      check('终章通关', s.state === 'win', `state=${s.state}`);
+      const winInfo = await page.evaluate(() => document.getElementById('win-info').textContent);
+      check('胜利卡有内容', /五折通关/.test(winInfo), winInfo);
+    }
+  }
+
+  // 下一周目
+  await page.evaluate(() => document.getElementById('again-btn').click());
+  await sleep(800);
+  const s2 = await page.evaluate(() => window.__pt.state());
+  check('下一周目回到第一折', s2.state === 'play' && s2.zone.index === 0 && s2.loop === 2, `state=${s2.state} zone=${s2.zone.index} loop=${s2.loop}`);
+
+  check('全程无 console 错误', errors.length === 0, errors.slice(0, 3).join(' | '));
+} catch (e) {
+  check('测试执行', false, String(e && e.message ? e.message : e));
+} finally {
+  await browser.close();
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${failed.length ? 'ZONES TEST: FAIL' : 'ZONES TEST: PASS'}  (${results.length - failed.length}/${results.length})`);
+process.exit(failed.length ? 1 : 0);

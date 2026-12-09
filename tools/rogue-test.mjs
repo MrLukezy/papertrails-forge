@@ -1,0 +1,169 @@
+// 肉鸽流程自检：自动攻击 / 升级三选一 / 区域 Boss / 纸门换区 / 竖屏
+// 用法：node tools/rogue-test.mjs [url]
+import puppeteer from 'puppeteer-core';
+
+const URL = process.argv[2] || 'http://127.0.0.1:8806/?test=1';
+const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`);
+}
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: 'new',
+  args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-dev-shm-usage'],
+  defaultViewport: { width: 1280, height: 800 },
+});
+
+const page = await browser.newPage();
+const errors = [];
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('pageerror', (e) => errors.push(String(e)));
+
+try {
+  await page.goto(URL, { waitUntil: 'load', timeout: 30000 });
+  await page.waitForFunction('window.__ready === true', { timeout: 20000 });
+  const boot = await page.evaluate(() => ({ ready: window.__ready, err: window.__bootError || null }));
+  check('页面启动', boot.ready && !boot.err, boot.err || 'ready');
+
+  await page.evaluate(() => window.__pt.start());
+  await sleep(1200);
+  let s = await page.evaluate(() => window.__pt.state());
+  check('进入游戏', s.state === 'play', `state=${s.state}`);
+  check('起始区域 = 草甸', s.zone.key === 'meadow' && s.zone.index === 0, `${s.zone.name} boss=${s.zone.boss}`);
+  check('起始血量 = 6', s.maxHp === 6 && s.hp === 6, `hp=${s.hp}/${s.maxHp}`);
+
+  // 等第一波刷出来
+  await page.waitForFunction('window.__pt.state().enemies.length > 0', { timeout: 15000 });
+  s = await page.evaluate(() => window.__pt.state());
+  check('第一波刷怪', s.enemies.length > 0, `enemies=${s.enemies.length}`);
+
+  // 自动攻击：玩家不动，纸钉应该自己飞出去
+  await sleep(1500);
+  const fired = await page.evaluate(() => {
+    const st = window.__pt.state();
+    return { darts: st.darts, hitsHp: st.enemies.map((e) => e.hp) };
+  });
+  const damaged = fired.hitsHp.some((hp, i) => true) && (await page.evaluate(() => window.__pt.state().kills > 0 || window.__pt.state().enemies.some((e) => e.hp < e.maxHp)));
+  check('自动攻击生效', (fired.darts > 0 || damaged), `darts=${fired.darts} damaged=${damaged}`);
+
+  // 升级：连续清怪直到出现三选一
+  let picked = false;
+  let offerCount = 0;
+  for (let i = 0; i < 14; i++) {
+    const st = await page.evaluate(() => window.__pt.state());
+    if (st.state === 'pick') {
+      offerCount = await page.evaluate(() => document.querySelectorAll('#upgrade .up-card').length);
+      await page.evaluate(() => window.__pt.pickUpgrade(0));
+      await sleep(250);
+      picked = true;
+      break;
+    }
+    await page.evaluate(() => window.__pt.killAll());
+    await sleep(420);
+  }
+  s = await page.evaluate(() => window.__pt.state());
+  check('升级三选一', picked && offerCount === 3, `cards=${offerCount} level=${s.level}`);
+  check('升级写入数值', Object.keys(s.upgrades).length > 0, JSON.stringify(s.upgrades));
+  check('选卡后恢复游戏', s.state === 'play', `state=${s.state}`);
+
+  // 强制进 Boss
+  await page.evaluate(() => window.__pt.bossNow());
+  await page.waitForFunction("window.__pt.state().stage === 'boss'", { timeout: 15000 });
+  s = await page.evaluate(() => window.__pt.state());
+  check('区域 Boss 出场', !!s.boss && s.boss.name === '墨团巨像', `${s.boss && s.boss.name} hp=${s.boss && s.boss.maxHp}`);
+
+  // 打掉 70% 看阶段
+  await page.evaluate(() => window.__pt.hurtBoss(Math.round(window.__pt.state().boss.maxHp * 0.7)));
+  await sleep(600);
+  s = await page.evaluate(() => window.__pt.state());
+  check('Boss 分阶段', !s.boss || s.boss.phase >= 2, `phase=${s.boss && s.boss.phase}`);
+
+  // 击杀 → 纸门
+  await page.evaluate(() => window.__pt.hurtBoss(99999));
+  await sleep(700);
+  s = await page.evaluate(() => window.__pt.state());
+  check('Boss 倒下 → 纸门', s.stage === 'gate' && !!s.gate, `stage=${s.stage} gate=${JSON.stringify(s.gate)}`);
+
+  // 可能有 Boss 奖励卡
+  if (s.state === 'pick') {
+    await page.evaluate(() => window.__pt.pickUpgrade(0));
+    await sleep(300);
+  }
+  // 走进纸门
+  const walked = await page.evaluate(() => window.__pt.goGate());
+  await sleep(500);
+  s = await page.evaluate(() => window.__pt.state());
+  check('走进纸门换区', walked && s.zone.index === 1 && s.zone.key === 'forest', `${s.zone.index} ${s.zone.name} boss=${s.zone.boss}`);
+  check('换区后回到第一波', s.stage === 'waves' && s.wave === 1, `stage=${s.stage} wave=${s.wave}`);
+  check('换区后清场', s.enemies.length === 0 && s.darts === 0, `enemies=${s.enemies.length}`);
+
+  // 第二个区域能出另一只 Boss
+  await page.evaluate(() => window.__pt.bossNow());
+  await page.waitForFunction("window.__pt.state().stage === 'boss'", { timeout: 15000 });
+  s = await page.evaluate(() => window.__pt.state());
+  check('第二区是另一只 Boss', s.boss && s.boss.name === '纸蛾母', s.boss && s.boss.name);
+
+  // 场地边界：把玩家推到极远也拉回圈内
+  await page.evaluate(() => window.__pt.teleport(200, 200));
+  await sleep(200);
+  const clamped = await page.evaluate(() => {
+    const st = window.__pt.state();
+    return { x: st.x, z: st.z, r: st.arena.r };
+  });
+  check('场地边界生效', Math.hypot(clamped.x, clamped.z) <= clamped.r + 0.5, `pos=${clamped.x},${clamped.z} r=${clamped.r}`);
+
+  // 死亡与重开
+  await page.evaluate(() => { window.__pt.god(false); window.__pt.hurtPlayer(99); });
+  await sleep(500);
+  s = await page.evaluate(() => window.__pt.state());
+  check('会死', s.state === 'dead', `state=${s.state}`);
+  await page.evaluate(() => document.getElementById('retry-btn').click());
+  await sleep(600);
+  s = await page.evaluate(() => window.__pt.state());
+  check('重开回到第一区', s.state === 'play' && s.zone.index === 0 && s.level === 1 && s.hp === 6, `state=${s.state} zone=${s.zone.index} lv=${s.level} hp=${s.hp}`);
+
+  // 竖屏（切换移动端仿真会让页面重载，重载后重新开始）
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await page.waitForFunction('window.__ready === true', { timeout: 20000 });
+  await page.evaluate(() => window.__pt.start());
+  await sleep(800);
+  const port = await page.evaluate(() => {
+    const c = document.getElementById('atlas');
+    const stick = document.getElementById('stickZone');
+    const build = document.getElementById('build');
+    const r = stick.getBoundingClientRect();
+    return {
+      canvas: [c.clientWidth, c.clientHeight],
+      stick: [Math.round(r.width), Math.round(r.height)],
+      buildRight: Math.round(build.getBoundingClientRect().right),
+      vw: window.innerWidth,
+      aspect: +(window.innerWidth / window.innerHeight).toFixed(3),
+    };
+  });
+  check('竖屏画布铺满', port.canvas[0] === 390 && port.canvas[1] === 844, JSON.stringify(port.canvas));
+  check('竖屏摇杆区可用', port.stick[0] > 200 && port.stick[1] > 400, JSON.stringify(port.stick));
+  check('竖屏底部标识不溢出', port.buildRight <= port.vw, `right=${port.buildRight} vw=${port.vw}`);
+
+  // 竖屏下摇杆真的能推动角色
+  const before = await page.evaluate(() => ({ x: window.__pt.state().x, z: window.__pt.state().z }));
+  await page.evaluate(() => window.__pt.move(0.9, -0.6));
+  await sleep(700);
+  await page.evaluate(() => window.__pt.move(0, 0));
+  const after = await page.evaluate(() => ({ x: window.__pt.state().x, z: window.__pt.state().z }));
+  check('摇杆向量驱动走位', Math.hypot(after.x - before.x, after.z - before.z) > 0.4, `${before.x},${before.z} → ${after.x},${after.z}`);
+
+  check('无 console 错误', errors.length === 0, errors.slice(0, 3).join(' | '));
+} catch (e) {
+  check('测试执行', false, String(e && e.message ? e.message : e));
+} finally {
+  await browser.close();
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${failed.length ? 'ROGUE TEST: FAIL' : 'ROGUE TEST: PASS'}  (${results.length - failed.length}/${results.length})`);
+process.exit(failed.length ? 1 : 0);
