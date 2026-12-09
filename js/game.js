@@ -1,0 +1,1235 @@
+// 主循环：输入、战斗、波次导演、Boss 战、HUD、音效
+import * as THREE from 'three';
+import { TILE, PLAYER, WAVES, BOSS_NAME, C, R_REVEAL } from './config.js';
+import { clamp, lerp, damp, angleDamp, TAU, rng, fmtTime } from './util.js';
+import { World, BIOMES } from './world.js';
+import { makePlayer, Enemy, Confetti, Bullets, Slashes, Pickups, ENEMY } from './actors.js';
+import { paperMat, makeGlowTexture } from './geo.js';
+import { BUILD } from './build.js';
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const NUM = (k, d) => (params.has(k) ? Number(params.get(k)) : d);
+
+export { BUILD };
+
+class Game {
+  constructor() {
+    this.canvas = $('atlas');
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+
+    this.scene = new THREE.Scene();
+    this.bgDay = new THREE.Color('#1c130d');
+    this.bgNight = new THREE.Color('#0b0a1c');
+    this.scene.background = this.bgDay.clone();
+    this.scene.fog = new THREE.Fog('#1c130d', 20, 42);
+
+    this.camera = new THREE.PerspectiveCamera(40, 1, 0.5, 90);
+    this.camPos = new THREE.Vector3(0, 11, 11);
+    this.camLook = new THREE.Vector3();
+    this.zoom = 1;
+    this.zoomTarget = 1;
+    this.view = 0;
+
+    // 灯光
+    this.hemi = new THREE.HemisphereLight('#fff3dc', '#5a3a28', 1.9);
+    this.scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight('#ffe9cc', 2.6);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    const sc = this.sun.shadow.camera;
+    sc.left = -17;
+    sc.right = 17;
+    sc.top = 17;
+    sc.bottom = -17;
+    sc.near = 1;
+    sc.far = 60;
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.03;
+    this.scene.add(this.sun, this.sun.target);
+    this.lamp = new THREE.PointLight('#ffc45a', 0, 9, 1.6);
+    this.scene.add(this.lamp);
+
+    // 世界与实体
+    this.world = new World(this.scene);
+    this.world.onPop = (t) => this.onTilePop(t);
+    this.playerGroup = makePlayer();
+    this.scene.add(this.playerGroup);
+    this.confetti = new Confetti(this.scene);
+    this.bullets = new Bullets(this.scene);
+    this.slashes = new Slashes(this.scene);
+    this.pickups = new Pickups(this.scene);
+    this.enemies = [];
+    this.lanterns = [];
+    this.glowTex = makeGlowTexture();
+
+    // Boss 预警贴花
+    this.telegraph = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ color: '#c8552a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })
+    );
+    this.telegraph.rotation.x = -Math.PI / 2;
+    this.telegraph.visible = false;
+    this.telegraph.renderOrder = 5;
+    this.scene.add(this.telegraph);
+    this.teleT = 0;
+    this.teleDur = 0;
+    this.teleMode = '';
+
+    // 玩家状态
+    this.player = { x: 0, z: 0, rot: 0, hp: PLAYER.maxHp, inv: 0, attackT: 0, swing: 0, moving: false, run: false, bob: 0, dead: false };
+    this._n = { nx: 0, nz: 0 };
+    this.input = { up: 0, right: 0, run: false, slow: false, ax: 0, az: 0, target: null };
+    this.keys = new Set();
+
+    // 流程状态
+    this.state = 'title'; // title | play | dead | win
+    this.mode = 'explore'; // explore | wave | boss
+    this.wave = 0; // 0..3
+    this.loop = 1;
+    this.kills = 0;
+    this.score = 0;
+    this.time = 0;
+    this.stateT = 0;
+    this.waveGap = 0;
+    this.runId = 0; // 每一局一个编号：旧局的延时结算不能落到新局头上
+    this.timers = new Set(); // 本局挂起的延时回调，重开/下一局时统一清掉
+    this.pendingSpawns = [];
+    this.spawnT = 0;
+    this.bannerT = 0;
+    this.shakeT = 0;
+    this.shakeAmp = 0;
+    this.hitStop = 0;
+    this.boss = null;
+    this.god = false;
+    this.nightMode = false;
+    this.musicOn = true;
+    this.fps = 60;
+    this.frames = 0;
+    this.fpsT = 0;
+    this.quality = 2;
+    this.slow = 0;
+    this.log = [];
+    this.lastDamageSource = '';
+
+    this.initAudio();
+    this.bindInput();
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+
+    // 预热：先在原点生成一圈纸片
+    this.world.update(0.016, 0, 0);
+    for (let i = 0; i < 40; i++) this.world.update(0.03, 0, 0);
+
+    this.buildHud();
+    this.setHint('WASD / 点击地面行走 · Shift 奔跑 · C 慢走 · 鼠标左键 / 空格 挥扇 · E 挂灯 · N 夜晚 · M 音乐 · V 视角 · Tab 地图');
+    this.showTitle();
+
+    this.last = performance.now();
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+  }
+
+  // ------------------------------------------------------------------ HUD
+  buildHud() {
+    const bar = $('hp');
+    bar.innerHTML = '';
+    for (let i = 0; i < PLAYER.maxHp; i++) {
+      const s = document.createElement('i');
+      bar.appendChild(s);
+    }
+    $('build').textContent = `模型：${BUILD.model} · 模型用时：${fmtTime(BUILD.usedMs / 1000)}`;
+    if (BUILD.startedAt) {
+      const d = new Date(BUILD.startedAt);
+      $('build').title = `模型开始时间：${d.toLocaleString('zh-CN', { hour12: false })}`;
+    }
+    this.updateHud();
+  }
+
+  updateHud() {
+    const hearts = $('hp').children;
+    for (let i = 0; i < hearts.length; i++) hearts[i].className = i < this.player.hp ? 'on' : '';
+    $('hp').setAttribute('aria-label', `生命 ${this.player.hp}/${PLAYER.maxHp}`);
+    $('wave').textContent =
+      this.mode === 'boss' ? `Boss · ${BOSS_NAME}` : this.mode === 'wave' ? `第 ${this.wave} / 3 波` : this.wave >= 3 && this.mode === 'explore' ? 'Boss 来袭' : '自由探索';
+    const alive = this.enemies.filter((e) => !e.dead && e.kind !== 'boss').length;
+    $('left').textContent = this.mode === 'explore' ? `已展开 ${this.world.exploredCount} 片` : `剩余 ${alive + this.pendingSpawns.length}`;
+    $('biome').textContent = this.world.biomeNameAt(this.player.x, this.player.z);
+    $('coords').textContent = `X ${Math.round(this.player.x / TILE)} · Z ${Math.round(this.player.z / TILE)}`;
+    $('kills').textContent = `击败 ${this.kills} · 第 ${this.loop} 周目`;
+    $('lanterns').textContent = this.lanterns.length ? `灯 ${this.lanterns.length}` : '';
+    $('lanterns').classList.toggle('carry', this.lanterns.length > 0);
+    $('bossbar').classList.toggle('on', !!this.boss && !this.boss.dead);
+    if (this.boss) {
+      $('bossfill').style.width = `${clamp(this.boss.hp / this.boss.maxHp, 0, 1) * 100}%`;
+      $('bossname').textContent = `${BOSS_NAME} · 阶段 ${Math.max(1, this.boss.phase)}/3`;
+    }
+    if (this.input.slow) {
+      $('map').classList.add('on');
+    } else {
+      $('map').classList.remove('on');
+      if (this.mapOn) this.drawMap();
+    }
+  }
+
+  setHint(text, sticky = false) {
+    const h = $('hint');
+    h.innerHTML = text;
+    h.classList.add('on');
+    clearTimeout(this.hintTimer);
+    if (!sticky) this.hintTimer = setTimeout(() => h.classList.remove('on'), 9000);
+  }
+
+  banner(title, sub = '', dur = 2.4) {
+    $('banner-title').textContent = title;
+    $('banner-sub').textContent = sub;
+    $('banner').classList.add('on');
+    this.bannerT = dur;
+  }
+
+  toast(text) {
+    const p = $('prompt');
+    p.textContent = text;
+    p.classList.add('on');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => p.classList.remove('on'), 1800);
+  }
+
+  showTitle() {
+    $('title').classList.add('on');
+    $('death').classList.remove('on');
+    $('win').classList.remove('on');
+  }
+
+  // ------------------------------------------------------------------ 输入
+  bindInput() {
+    const cv = this.canvas;
+    const kd = (e) => {
+      if (e.repeat) return;
+      const k = e.key.toLowerCase();
+      this.keys.add(k);
+      if (k === 'tab') e.preventDefault();
+      if (this.state === 'title') {
+        if (k === 'enter' || k === ' ') {
+          e.preventDefault();
+          this.start();
+        }
+        return;
+      }
+      if (this.state === 'dead') {
+        if (k === 'enter' || k === 'r') this.restart();
+        return;
+      }
+      if (this.state === 'win') {
+        if (k === 'enter') this.nextLoop();
+        else if (k === 'r') this.restart();
+        return;
+      }
+      if (k === ' ') {
+        e.preventDefault();
+        this.tryAttack();
+      } else if (k === 'e') this.toggleLantern();
+      else if (k === 'n') this.toggleNight();
+      else if (k === 'm') this.toggleMusic();
+      else if (k === 'v') this.cycleView();
+      else if (k === 'tab') this.toggleMap();
+      else if (k === 'escape') this.toggleMap(false);
+    };
+    const ku = (e) => this.keys.delete(e.key.toLowerCase());
+    window.addEventListener('keydown', kd);
+    window.addEventListener('keyup', ku);
+    window.addEventListener('blur', () => this.keys.clear());
+
+    const pick = (e) => {
+      const r = cv.getBoundingClientRect();
+      const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
+      const ny = -(((e.clientY - r.top) / r.height) * 2 - 1);
+      const v = new THREE.Vector3(nx, ny, 0.5).unproject(this.camera);
+      const dir = v.sub(this.camera.position).normalize();
+      const t = -this.camera.position.y / dir.y;
+      if (t <= 0) return null;
+      return { x: this.camera.position.x + dir.x * t, z: this.camera.position.z + dir.z * t };
+    };
+    this.pick = pick;
+
+    cv.addEventListener('pointerdown', (e) => {
+      if (this.state !== 'play') return;
+      cv.focus?.();
+      if (e.button === 0) {
+        const hit = pick(e);
+        if (hit) {
+          this.input.target = hit;
+          this.faceTo(hit.x, hit.z);
+          this.tryAttack(true);
+        }
+      } else if (e.button === 2) {
+        this.input.target = null;
+      }
+    });
+    cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('pointermove', (e) => {
+      const c = $('cursor');
+      c.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+      if (this.input.target && e.buttons === 1) {
+        const hit = pick(e);
+        if (hit) this.input.target = hit;
+      }
+    });
+    window.addEventListener('pointerup', () => {});
+    window.addEventListener('wheel', (e) => {
+      this.zoomTarget = clamp(this.zoomTarget + Math.sign(e.deltaY) * 0.08, 0.7, 1.45);
+    }, { passive: true });
+
+    // 触屏：左下摇杆 + 右下攻击
+    const stick = $('stick');
+    const knob = $('knob');
+    let sid = null;
+    const setKnob = (x, y) => {
+      knob.style.transform = `translate(${x}px, ${y}px)`;
+      const l = Math.hypot(x, y) || 1;
+      this.input.ax = clamp(x / 44, -1, 1);
+      this.input.az = clamp(y / 44, -1, 1);
+      if (l > 8) this.input.target = null;
+    };
+    stick.addEventListener('pointerdown', (e) => {
+      sid = e.pointerId;
+      stick.setPointerCapture(sid);
+      const r = stick.getBoundingClientRect();
+      setKnob(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2);
+    });
+    stick.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== sid) return;
+      const r = stick.getBoundingClientRect();
+      let x = e.clientX - r.left - r.width / 2;
+      let y = e.clientY - r.top - r.height / 2;
+      const l = Math.hypot(x, y);
+      if (l > 44) {
+        x = (x / l) * 44;
+        y = (y / l) * 44;
+      }
+      setKnob(x, y);
+    });
+    const end = (e) => {
+      if (e.pointerId !== sid) return;
+      sid = null;
+      setKnob(0, 0);
+    };
+    stick.addEventListener('pointerup', end);
+    stick.addEventListener('pointercancel', end);
+    $('atk').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (this.state === 'play') this.tryAttack();
+    });
+    $('start-btn').addEventListener('click', () => this.start());
+    $('retry-btn').addEventListener('click', () => this.restart());
+    $('again-btn').addEventListener('click', () => this.restart());
+    $('again2-btn').addEventListener('click', () => this.restart());
+  }
+
+  toggleMap(on) {
+    this.mapOn = on === undefined ? !this.mapOn : on;
+    $('map').classList.toggle('on', this.mapOn);
+    if (this.mapOn) this.drawMap();
+  }
+
+  toggleNight() {
+    this.nightMode = !this.nightMode;
+    this.world.nightTarget = this.nightMode ? 1 : 0;
+    this.toast(this.nightMode ? '夜幕降临' : '天亮了');
+  }
+
+  toggleMusic() {
+    this.musicOn = !this.musicOn;
+    this.toast(this.musicOn ? '音乐：开' : '音乐：关');
+    if (!this.musicOn) this.stopMusic();
+    else if (this.state === 'play') this.startMusic();
+  }
+
+  cycleView() {
+    this.view = (this.view + 1) % 3;
+    this.toast(['视角：远', '视角：中', '视角：近'][this.view]);
+  }
+
+  toggleLantern() {
+    const p = this.player;
+    if (this.lanterns.length >= 6) {
+      this.lanterns.shift();
+    }
+    this.lanterns.push({ x: p.x + Math.sin(p.rot) * 0.9, z: p.z + Math.cos(p.rot) * 0.9 });
+    this.sfx('pop');
+    this.confetti.burst(p.x, 0.6, p.z, 6, ['#ffc45a', '#ffe6b8'], 2, 0.8);
+    this.toast(`挂上灯笼（${this.lanterns.length}/6）`);
+    this.updateHud();
+  }
+
+  faceTo(x, z) {
+    this.player.rot = Math.atan2(x - this.player.x, z - this.player.z);
+  }
+
+  // ------------------------------------------------------------------ 音频
+  initAudio() {
+    this.actx = null;
+    this.musicNodes = null;
+  }
+
+  ensureAudio() {
+    if (this.actx) return this.actx;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      this.actx = new AC();
+      this.master = this.actx.createGain();
+      this.master.gain.value = 0.5;
+      this.master.connect(this.actx.destination);
+    } catch (e) {
+      this.actx = null;
+    }
+    return this.actx;
+  }
+
+  tone(freq, dur, type = 'triangle', vol = 0.2, slide = 0, delay = 0) {
+    if (!this.actx) return;
+    const t = this.actx.currentTime + delay;
+    const o = this.actx.createOscillator();
+    const g = this.actx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+
+  noise(dur, vol = 0.2, freq = 1200, delay = 0) {
+    if (!this.actx) return;
+    const t = this.actx.currentTime + delay;
+    const len = Math.max(1, Math.floor(this.actx.sampleRate * dur));
+    const buf = this.actx.createBuffer(1, len, this.actx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.actx.createBufferSource();
+    src.buffer = buf;
+    const f = this.actx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = freq;
+    const g = this.actx.createGain();
+    g.gain.value = vol;
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t);
+  }
+
+  sfx(name) {
+    if (!this.actx) return;
+    switch (name) {
+      case 'swing':
+        this.noise(0.12, 0.16, 2400);
+        break;
+      case 'hit':
+        this.tone(210, 0.09, 'square', 0.12, -90);
+        this.noise(0.06, 0.12, 900);
+        break;
+      case 'kill':
+        this.tone(420, 0.08, 'triangle', 0.16, 260);
+        this.tone(640, 0.1, 'triangle', 0.12, 200, 0.05);
+        break;
+      case 'hurt':
+        this.tone(150, 0.22, 'sawtooth', 0.16, -70);
+        break;
+      case 'pop':
+        this.tone(520, 0.07, 'sine', 0.09, 240);
+        break;
+      case 'heal':
+        this.tone(523, 0.1, 'sine', 0.14);
+        this.tone(659, 0.1, 'sine', 0.14, 0, 0.09);
+        this.tone(784, 0.16, 'sine', 0.14, 0, 0.18);
+        break;
+      case 'spit':
+        this.tone(330, 0.1, 'sine', 0.07, -160);
+        break;
+      case 'wave':
+        this.tone(392, 0.16, 'triangle', 0.14);
+        this.tone(523, 0.16, 'triangle', 0.14, 0, 0.14);
+        this.tone(659, 0.3, 'triangle', 0.14, 0, 0.28);
+        break;
+      case 'roar':
+        this.tone(90, 0.6, 'sawtooth', 0.2, -30);
+        this.noise(0.5, 0.14, 300);
+        break;
+      case 'charge':
+        this.tone(140, 0.3, 'sawtooth', 0.14, 200);
+        break;
+      case 'ring':
+        this.tone(260, 0.25, 'square', 0.1, -120);
+        break;
+      case 'bossdie':
+        for (let i = 0; i < 6; i++) this.tone(180 - i * 18, 0.3, 'sawtooth', 0.14, -40, i * 0.16);
+        break;
+      case 'win':
+        [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.34, 'triangle', 0.16, 0, i * 0.15));
+        break;
+      case 'lose':
+        [392, 330, 262, 196].forEach((f, i) => this.tone(f, 0.34, 'triangle', 0.15, 0, i * 0.18));
+        break;
+    }
+  }
+
+  startMusic() {
+    if (!this.actx || this.musicNodes || !this.musicOn) return;
+    const seq = [261.6, 329.6, 392, 523.3, 392, 329.6, 293.7, 392];
+    const g = this.actx.createGain();
+    g.gain.value = 0.05;
+    g.connect(this.master);
+    const id = setInterval(() => {
+      if (!this.actx || !this.musicOn || this.state !== 'play') return;
+      this.musicI = ((this.musicI || 0) + 1) % seq.length;
+      this.tone(seq[this.musicI] * (this.mode === 'boss' ? 0.75 : 1), 0.5, 'sine', 0.07);
+    }, 420);
+    this.musicNodes = { g, id };
+  }
+
+  stopMusic() {
+    if (this.musicNodes) {
+      clearInterval(this.musicNodes.id);
+      this.musicNodes = null;
+    }
+  }
+
+  // ------------------------------------------------------------------ 流程
+  start() {
+    if (this.state !== 'title') return;
+    this.state = 'play';
+    this.stateT = 0;
+    $('title').classList.remove('on');
+    this.ensureAudio();
+    if (this.actx?.state === 'suspended') this.actx.resume();
+    this.startMusic();
+    this.waveGap = 2.6;
+    this.setHint('在附近走一走 · 三波小怪正在靠近', false);
+    this.banner('纸径 · 墨潮', '三波小怪之后，巨兽将至', 3.2);
+    this.sfx('wave');
+    this.updateHud();
+  }
+
+  /** 本局的延时回调；换局后不会再触发，避免「上一局赢了」盖到新一局上 */
+  later(ms, fn) {
+    const run = this.runId;
+    const id = setTimeout(() => {
+      this.timers.delete(id);
+      if (run === this.runId) fn();
+    }, ms);
+    this.timers.add(id);
+    return id;
+  }
+
+  clearLater() {
+    for (const id of this.timers) clearTimeout(id);
+    this.timers.clear();
+    this.runId++;
+  }
+
+  restart() {
+    this.clearLater();
+    for (const e of this.enemies) this.scene.remove(e.group);
+    this.enemies.length = 0;
+    this.pendingSpawns.length = 0;
+    this.bullets.clearInk();
+    this.bullets.planes.length = 0;
+    this.pickups.clear();
+    this.boss = null;
+    this.mode = 'explore';
+    this.wave = 0;
+    this.loop = 1;
+    this.kills = 0;
+    this.score = 0;
+    this.player.hp = PLAYER.maxHp;
+    this.player.inv = 0;
+    this.player.dead = false;
+    this.player.x = 0;
+    this.player.z = 0;
+    this.input.target = null;
+    this.telegraph.visible = false;
+    this.world.explored.clear();
+    this.world.exploredCount = 0;
+    this.state = 'play';
+    this.stateT = 0;
+    this.waveGap = 2.2;
+    $('death').classList.remove('on');
+    $('win').classList.remove('on');
+    $('title').classList.remove('on');
+    this.banner('重新启程', '三波小怪之后，巨兽将至', 2.6);
+    this.ensureAudio();
+    this.startMusic();
+    this.updateHud();
+  }
+
+  /** 导演：推进波次 → Boss → 胜利 → 下一周目 */
+  director(dt) {
+    if (this.mode === 'explore') {
+      this.waveGap -= dt;
+      if (this.waveGap <= 0) {
+        if (this.wave < 3) this.beginWave(this.wave + 1);
+        else this.beginBoss();
+      }
+      return;
+    }
+    // 逐个刷怪
+    if (this.pendingSpawns.length) {
+      this.spawnT -= dt;
+      if (this.spawnT <= 0) {
+        this.spawnT = 0.28;
+        this.spawnEnemy(this.pendingSpawns.shift());
+      }
+      return;
+    }
+    if (this.mode === 'wave') {
+      const alive = this.enemies.some((e) => !e.dead);
+      if (!alive) {
+        this.mode = 'explore';
+        this.waveGap = this.wave < 3 ? 2.4 : 3.4;
+        this.bullets.clearInk();
+        if (this.wave < 3) this.toast(`第 ${this.wave} 波清除`);
+        this.updateHud();
+      }
+    } else if (this.mode === 'boss') {
+      if (this.boss && this.boss.dead) {
+        const minions = this.enemies.some((e) => !e.dead);
+        if (!minions) {
+          this.mode = 'explore';
+          this.boss = null;
+          this.bullets.clearInk();
+          this.waveGap = 6.5;
+          this.updateHud();
+        }
+      }
+    }
+  }
+
+  beginWave(n) {
+    this.wave = n;
+    this.mode = 'wave';
+    const cfg = WAVES[n - 1];
+    this.pendingSpawns.length = 0;
+    for (const [kind, count] of Object.entries(cfg.list)) {
+      const c = Math.round(count * (1 + (this.loop - 1) * 0.35));
+      for (let i = 0; i < c; i++) this.pendingSpawns.push(kind);
+    }
+    // 洗牌
+    for (let i = this.pendingSpawns.length - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      [this.pendingSpawns[i], this.pendingSpawns[j]] = [this.pendingSpawns[j], this.pendingSpawns[i]];
+    }
+    this.spawnT = 0.5;
+    this.banner(`第 ${n} 波`, `${cfg.sub} · ${this.pendingSpawns.length} 只`, 2.4);
+    this.sfx('wave');
+    this.log.push({ t: this.time, ev: 'wave', n });
+    this.updateHud();
+  }
+
+  beginBoss() {
+    this.mode = 'boss';
+    const a = Math.random() * TAU;
+    const b = this.spawnEnemy('boss', this.player.x + Math.sin(a) * 9, this.player.z + Math.cos(a) * 9, true);
+    this.boss = b;
+    this.banner(BOSS_NAME, '三段变化 · 看清预警再闪避', 3.2);
+    this.sfx('roar');
+    this.shake(0.5);
+    this.log.push({ t: this.time, ev: 'boss' });
+    this.updateHud();
+  }
+
+  spawnEnemy(kind, x, z, exact = false) {
+    let ex = x;
+    let ez = z;
+    if (!exact) {
+      for (let tries = 0; tries < 12; tries++) {
+        const a = Math.random() * TAU;
+        const r = 7 + Math.random() * 3.2;
+        const cx = this.player.x + Math.sin(a) * r;
+        const cz = this.player.z + Math.cos(a) * r;
+        if (this.world.isRevealed(cx, cz)) {
+          ex = cx;
+          ez = cz;
+          break;
+        }
+        ex = cx;
+        ez = cz;
+      }
+    }
+    const e = new Enemy(kind, ex, ez, this.loop);
+    this.scene.add(e.group);
+    this.enemies.push(e);
+    this.confetti.burst(ex, 0.3, ez, kind === 'boss' ? 40 : 8, ['#2a2740', '#4a4470', '#efe0c2'], kind === 'boss' ? 7 : 3.5);
+    this.updateHud();
+    return e;
+  }
+
+  // ------------------------------------------------------------------ 战斗
+  tryAttack(fromClick = false) {
+    const p = this.player;
+    if (this.state !== 'play' || p.attackT > 0) return false;
+    p.attackT = 0.34;
+    p.swing = 0;
+    this.sfx('swing');
+    // 攻击方向：朝向最近的敌人（自动瞄准范围内）
+    let best = null;
+    let bd = 1e9;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const d = Math.hypot(e.x - p.x, e.z - p.z);
+      if (d < 4.4 && d < bd) {
+        bd = d;
+        best = e;
+      }
+    }
+    if (best && !fromClick) this.faceTo(best.x, best.z);
+    if (best && fromClick && bd < 3.2) this.faceTo(best.x, best.z);
+    const fx = Math.sin(p.rot);
+    const fz = Math.cos(p.rot);
+    let hit = 0;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const dx = e.x - p.x;
+      const dz = e.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 2.5 + e.r) continue;
+      const dot = d > 0.001 ? (dx * fx + dz * fz) / d : 1;
+      if (dot < 0.15 && d > 1.0) continue;
+      const nx = d > 0.001 ? dx / d : fx;
+      const nz = d > 0.001 ? dz / d : fz;
+      e.damage(1, nx, nz, this);
+      hit++;
+      this.confetti.burst(e.x, 0.5 + e.y, e.z, 5, ['#fbf6ea', '#efe0c2', '#2a2740'], 4);
+    }
+    // 纸飞机：飞出去贯穿一条线
+    this.bullets.firePlane(p.x + fx * 0.7, 0.62, p.z + fz * 0.7, fx, fz);
+    this.slashes.fire(p.x, 0.5, p.z, p.rot, 1);
+    if (hit) {
+      this.hitStop = 0.035;
+      this.sfx('hit');
+      this.shake(0.12);
+    }
+    return true;
+  }
+
+  hurtPlayer(n, src = '') {
+    const p = this.player;
+    if (p.inv > 0 || this.state !== 'play' || this.god) return;
+    p.hp = Math.max(0, p.hp - n);
+    p.inv = 1.0;
+    this.lastDamageSource = src;
+    this.sfx('hurt');
+    this.shake(0.35);
+    this.confetti.burst(p.x, 0.6, p.z, 10, ['#c8552a', '#fbf6ea'], 4.5);
+    this.updateHud();
+    if (p.hp <= 0) {
+      p.dead = true;
+      this.state = 'dead';
+      this.stateT = 0;
+      this.stopMusic();
+      this.sfx('lose');
+      $('death-info').textContent = `倒在${this.mode === 'boss' ? 'Boss 战中' : `第 ${Math.max(1, this.wave)} 波`} · 击败 ${this.kills} · 用时 ${fmtTime(this.time)}`;
+      this.later(650, () => $('death').classList.add('on'));
+    }
+  }
+
+  onEnemyKilled(e) {
+    this.kills++;
+    this.score += e.def.score;
+    this.sfx('kill');
+    const big = e.kind === 'boss';
+    this.confetti.burst(e.x, 0.6 + e.y, e.z, big ? 160 : 22, big ? ['#2a2740', '#4a4470', '#c8552a', '#d9a441', '#fbf6ea'] : ['#2a2740', '#4a4470', '#fbf6ea'], big ? 10 : 5.5, big ? 1.4 : 1);
+    this.shake(big ? 0.9 : 0.16);
+    if (big) {
+      this.hitStop = 0.12;
+      this.sfx('bossdie');
+      for (const m of this.enemies) if (m !== e && !m.dead) m.kill(this);
+      this.bullets.clearInk();
+      this.telegraph.visible = false;
+      this.banner('巨兽倒下', '纸页重见天光', 3.4);
+      this.later(1500, () => this.victory());
+    } else if (Math.random() < 0.14 && this.player.hp < PLAYER.maxHp) {
+      this.pickups.spawn(e.x, e.z);
+    }
+    this.log.push({ t: this.time, ev: 'kill', kind: e.kind });
+    this.updateHud();
+  }
+
+  onBossPhase(phase) {
+    this.banner(phase === 2 ? '巨兽暴怒' : '巨兽狂乱', phase === 2 ? '弹幕加密 · 小怪增援' : '连环冲撞 · 旋转弹幕', 2.2);
+    this.sfx('roar');
+    this.shake(0.45);
+    this.confetti.burst(this.boss.x, 1.4, this.boss.z, 40, ['#2a2740', '#4a4470', '#c8552a'], 8, 1.2);
+    this.bullets.clearInk();
+    this.log.push({ t: this.time, ev: 'phase', phase });
+  }
+
+  setTelegraph(boss, mode) {
+    this.teleMode = mode;
+    this.teleT = 0;
+    this.teleDur = mode === 'charge' ? (boss.state === 'aim' ? 0.8 : 0.45) : 0.55;
+    this.telegraph.visible = mode === 'charge';
+  }
+
+  victory() {
+    if (this.state !== 'play') return;
+    this.state = 'win';
+    this.stateT = 0;
+    this.stopMusic();
+    this.sfx('win');
+    $('death').classList.remove('on');
+    $('win-info').textContent = `击败 ${this.kills} · 用时 ${fmtTime(this.time)} · 得分 ${this.score}`;
+    $('win').classList.add('on');
+    this.log.push({ t: this.time, ev: 'win' });
+  }
+
+  nextLoop() {
+    if (this.state !== 'win') return;
+    this.clearLater();
+    this.loop++;
+    this.wave = 0;
+    this.state = 'play';
+    this.stateT = 0;
+    this.player.hp = PLAYER.maxHp;
+    this.waveGap = 3;
+    $('win').classList.remove('on');
+    $('death').classList.remove('on');
+    this.banner(`第 ${this.loop} 周目`, '敌人更强，再来一次', 2.6);
+    this.startMusic();
+    this.updateHud();
+  }
+
+  shake(amp) {
+    this.shakeAmp = Math.max(this.shakeAmp, amp);
+    this.shakeT = 0.28;
+  }
+
+  onTilePop(t) {
+    if (!this.input.slow) this.sfx('pop');
+  }
+
+  // ------------------------------------------------------------------ 小地图
+  drawMap() {
+    const cv = $('mapcv');
+    const ctx = cv.getContext('2d');
+    const W = cv.width;
+    const H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    const scale = 5;
+    const cx = Math.round(this.player.x / TILE);
+    const cz = Math.round(this.player.z / TILE);
+    for (const [k, biome] of this.world.explored) {
+      const tx = Math.floor(k / 65536) - 32768;
+      const tz = (k % 65536) - 32768;
+      const sx = W / 2 + (tx - cx) * scale;
+      const sz = H / 2 + (tz - cz) * scale;
+      if (sx < -6 || sz < -6 || sx > W + 6 || sz > H + 6) continue;
+      ctx.fillStyle = BIOMES[biome].map;
+      ctx.fillRect(sx - scale / 2, sz - scale / 2, scale - 0.5, scale - 0.5);
+    }
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const sx = W / 2 + (e.x / TILE - cx) * scale;
+      const sz = H / 2 + (e.z / TILE - cz) * scale;
+      ctx.fillStyle = e.kind === 'boss' ? '#c8552a' : '#2a2740';
+      const r = e.kind === 'boss' ? 5 : 2.5;
+      ctx.beginPath();
+      ctx.arc(sx, sz, r, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#ffc45a';
+    ctx.beginPath();
+    ctx.arc(W / 2, H / 2, 4, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#5a3a28';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  // ------------------------------------------------------------------ 帧
+  resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  frame(now) {
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+    let dt = (now - this.last) / 1000;
+    this.last = now;
+    if (dt > 0.1) dt = 0.1;
+    this.frames++;
+    this.fpsT += dt;
+    if (this.fpsT >= 0.5) {
+      this.fps = this.frames / this.fpsT;
+      this.frames = 0;
+      this.fpsT = 0;
+      this.adaptQuality();
+    }
+    this.step(dt);
+  }
+
+  /** 自适应画质：帧率持续偏低时逐级降低阴影与像素比 */
+  adaptQuality() {
+    if (this.state !== 'play' || this.fps > 34 || this.time < 2) return;
+    this.slow = (this.slow || 0) + 1;
+    if (this.slow < 3) return;
+    this.slow = 0;
+    if (this.quality === 2) {
+      this.quality = 1;
+      this.renderer.setPixelRatio(1);
+      this.renderer.shadowMap.type = THREE.PCFShadowMap;
+      this.sun.shadow.mapSize.set(1024, 1024);
+      if (this.sun.shadow.map) {
+        this.sun.shadow.map.dispose();
+        this.sun.shadow.map = null;
+      }
+      this.resize();
+    } else if (this.quality === 1) {
+      this.quality = 0;
+      this.renderer.shadowMap.enabled = false;
+      this.sun.castShadow = false;
+      this.resize();
+    }
+  }
+
+  step(dt) {
+    if (this.hitStop > 0) {
+      this.hitStop -= dt;
+      dt *= 0.15;
+    }
+    this.time += dt;
+    this.stateT += dt;
+    const p = this.player;
+
+    // ---- 玩家移动 ----
+    let mx = this.input.ax;
+    let mz = this.input.az;
+    const K = this.keys;
+    const kx = (K.has('d') || K.has('arrowright') ? 1 : 0) - (K.has('a') || K.has('arrowleft') ? 1 : 0);
+    const kz = (K.has('s') || K.has('arrowdown') ? 1 : 0) - (K.has('w') || K.has('arrowup') ? 1 : 0);
+    if (kx || kz) {
+      mx = kx;
+      mz = kz;
+      this.input.target = null;
+    }
+    const len = Math.hypot(mx, mz);
+    if (len > 1) {
+      mx /= len;
+      mz /= len;
+    }
+    let speed = 0;
+    if (this.state === 'play') {
+      this.input.slow = K.has('c');
+      this.input.run = K.has('shift');
+      const want = len > 0.05 ? len : 0;
+      if (want > 0) {
+        speed = (this.input.run ? PLAYER.run : PLAYER.walk) * Math.min(1, want) * (this.input.slow ? 0.35 : 1);
+        const camYaw = this.viewYaw || 0;
+        const c = Math.cos(camYaw);
+        const s = Math.sin(camYaw);
+        const wx = mx * c + mz * s;
+        const wz = -mx * s + mz * c;
+        const bx = p.x;
+        const bz = p.z;
+        p.x += wx * speed * dt;
+        p.z += wz * speed * dt;
+        // 正面顶住立牌时沿切线滑行，避免卡死
+        if (this.world.resolve(p, PLAYER.radius, this._n) && wx * this._n.nx + wz * this._n.nz < -0.7) {
+          const side = wx * -this._n.nz + wz * this._n.nx >= 0 ? 1 : -1;
+          p.x += -this._n.nz * side * speed * dt * 0.75;
+          p.z += this._n.nx * side * speed * dt * 0.75;
+          this.world.resolve(p, PLAYER.radius, this._n);
+        }
+        const moved = Math.hypot(p.x - bx, p.z - bz);
+        speed = moved / Math.max(dt, 1e-4);
+        p.rot = angleDamp(p.rot, Math.atan2(wx, wz), 14, dt);
+        this.input.target = null;
+      } else if (this.input.target) {
+        const dx = this.input.target.x - p.x;
+        const dz = this.input.target.z - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.12) this.input.target = null;
+        else {
+          speed = this.input.run ? PLAYER.run : PLAYER.walk;
+          const st = Math.min(d, speed * dt);
+          p.x += (dx / d) * st;
+          p.z += (dz / d) * st;
+          this.world.resolve(p, PLAYER.radius, this._n);
+          p.rot = angleDamp(p.rot, Math.atan2(dx, dz), 14, dt);
+        }
+      }
+    }
+    p.moving = speed > 0.2;
+    p.bob += dt * (p.moving ? (this.input.run ? 15 : 11) : 0);
+    if (p.inv > 0) p.inv -= dt;
+    if (p.attackT > 0) p.attackT -= dt;
+
+    // ---- 玩家外观 ----
+    const g = this.playerGroup;
+    const hop = p.moving ? Math.abs(Math.sin(p.bob)) * 0.14 : 0;
+    g.position.set(p.x, hop, p.z);
+    g.rotation.y = p.rot;
+    g.rotation.z = p.moving ? Math.sin(p.bob) * 0.06 : 0;
+    g.visible = !(p.inv > 0 && Math.floor(this.time * 20) % 2 === 0 && this.state === 'play');
+    const u = g.userData;
+    const sw = p.attackT > 0 ? 1 - p.attackT / 0.34 : 1;
+    const swingA = p.attackT > 0 ? Math.sin(sw * Math.PI) * 1.9 : 0;
+    u.blade.rotation.y = swingA - 0.5;
+    u.blade.position.set(-0.3 + Math.sin(swingA) * 0.2, 0.46, 0.1 + Math.cos(swingA) * 0.1);
+    u.body.scale.set(1, p.moving ? 1 + Math.sin(p.bob * 2) * 0.03 : 1, 1);
+
+    // ---- 世界 ----
+    this.world.update(dt, p.x, p.z);
+    this.world.setGlows(this.lanterns, this.time);
+
+    // ---- 导演 / 敌人 ----
+    if (this.state === 'play') this.director(dt);
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.dead) {
+        this.scene.remove(e.group);
+        this.enemies.splice(i, 1);
+        continue;
+      }
+      e.update(dt, this);
+      // 碰撞：敌人之间
+      for (let j = i - 1; j >= 0; j--) {
+        const o = this.enemies[j];
+        if (o.dead) continue;
+        const dx = o.x - e.x;
+        const dz = o.z - e.z;
+        const rr = (o.r + e.r) * 0.9;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < rr * rr && d2 > 1e-6) {
+          const d = Math.sqrt(d2);
+          const push = (rr - d) * 0.5;
+          const wa = o.kind === 'boss' ? 0 : e.kind === 'boss' ? 1 : 0.5;
+          o.x += (dx / d) * push * wa * 2;
+          o.z += (dz / d) * push * wa * 2;
+          e.x -= (dx / d) * push * (1 - wa) * 2;
+          e.z -= (dz / d) * push * (1 - wa) * 2;
+        }
+      }
+      if (this.state === 'play') {
+        const dx = p.x - e.x;
+        const dz = p.z - e.z;
+        const d = Math.hypot(dx, dz);
+        if (e.kind === 'boss') {
+          if (e.state === 'charge' && d < e.r + PLAYER.radius + 0.15 && !e.hitPlayer) {
+            e.hitPlayer = true;
+            this.hurtPlayer(e.def.dmg, 'boss-charge');
+          } else if (e.state !== 'charge' && d < e.r + PLAYER.radius - 0.25) {
+            this.hurtPlayer(1, 'boss-touch');
+          }
+        } else if (d < e.r + PLAYER.radius - 0.05) {
+          this.hurtPlayer(e.def.dmg, e.kind);
+        }
+      }
+    }
+
+    // ---- 子弹 ----
+    this.bullets.update(dt);
+    for (let i = this.bullets.planes.length - 1; i >= 0; i--) {
+      const b = this.bullets.planes[i];
+      let gone = false;
+      for (const e of this.enemies) {
+        if (e.dead) continue;
+        const dx = e.x - b.x;
+        const dz = e.z - b.z;
+        if (dx * dx + dz * dz < (e.r + 0.35) ** 2) {
+          const l = Math.hypot(b.vx, b.vz) || 1;
+          e.damage(1, b.vx / l, b.vz / l, this);
+          this.confetti.burst(b.x, 0.6, b.z, 4, ['#fbf6ea', '#e8d3ac'], 3);
+          this.sfx('hit');
+          gone = true;
+          break;
+        }
+      }
+      if (gone) {
+        this.bullets.planes.splice(i, 1);
+      }
+    }
+    for (let i = this.bullets.inks.length - 1; i >= 0; i--) {
+      const b = this.bullets.inks[i];
+      const dx = p.x - b.x;
+      const dz = p.z - b.z;
+      if (this.state === 'play' && dx * dx + dz * dz < (PLAYER.radius + 0.22) ** 2) {
+        this.hurtPlayer(b.dmg, 'ink');
+        this.bullets.inks.splice(i, 1);
+      }
+    }
+
+    // ---- 补给 / 特效 ----
+    this.pickups.update(dt, p.x, p.z, (x, z) => {
+      if (p.hp < PLAYER.maxHp) {
+        p.hp++;
+        this.sfx('heal');
+        this.toast('生命 +1');
+        this.confetti.burst(x, 0.6, z, 12, ['#c8552a', '#fffaf2'], 4);
+      } else {
+        this.score += 25;
+        this.toast('得分 +25');
+      }
+      this.updateHud();
+    });
+    this.confetti.update(dt);
+    this.slashes.update(dt);
+
+    // ---- Boss 预警（冲撞路径红条） ----
+    if (this.telegraph.visible) {
+      this.teleT += dt;
+      const b = this.boss;
+      if (!b || b.dead) {
+        this.telegraph.visible = false;
+      } else {
+        const w = 3.9;
+        const len = 14;
+        const fx = Math.sin(b.rot);
+        const fz = Math.cos(b.rot);
+        this.telegraph.scale.set(w, len, 1);
+        this.telegraph.position.set(b.x + fx * len * 0.5, 0.1, b.z + fz * len * 0.5);
+        // 平面绕 X 轴放平后，本地 +Y 指向世界 -Z；再绕本地 Z 转 rot+π 才能对齐 Boss 朝向
+        this.telegraph.rotation.z = b.rot + Math.PI;
+        this.telegraph.material.opacity = 0.16 + 0.2 * (0.5 + 0.5 * Math.sin(this.teleT * 26));
+        if (this.teleT > this.teleDur + 0.25) this.telegraph.visible = false;
+      }
+    }
+
+    // ---- 相机 ----
+    const night = this.world.night;
+    const viewH = [13.5, 11, 8.2][this.view];
+    this.zoom = damp(this.zoom, this.zoomTarget, 8, dt);
+    const dist = viewH * this.zoom;
+    const pitch = [0.86, 0.72, 0.5][this.view];
+    const yaw = Math.sin(this.time * 0.05) * 0.04;
+    this.viewYaw = 0;
+    const tx = p.x;
+    const tz = p.z;
+    const fwdZ = this.view === 0 ? 1.2 : this.view === 1 ? 1.6 : 2.2;
+    this.camLook.x = damp(this.camLook.x, tx, 7, dt);
+    this.camLook.z = damp(this.camLook.z, tz + fwdZ, 7, dt);
+    this.camLook.y = 0.6;
+    const cy = Math.sin(pitch) * dist;
+    const ch = Math.cos(pitch) * dist;
+    let cxp = this.camLook.x + Math.sin(yaw) * ch;
+    let czp = this.camLook.z + Math.cos(yaw) * ch;
+    if (this.shakeT > 0) {
+      this.shakeT -= dt;
+      const a = this.shakeAmp * (this.shakeT / 0.28);
+      cxp += (Math.random() - 0.5) * a;
+      czp += (Math.random() - 0.5) * a;
+      if (this.shakeT <= 0) this.shakeAmp = 0;
+    }
+    this.camera.position.set(cxp, cy, czp);
+    this.camera.lookAt(this.camLook);
+    this.camera.updateMatrixWorld();
+
+    // ---- 灯光 / 昼夜 ----
+    const sunDir = new THREE.Vector3(-0.55, 1, 0.35).normalize();
+    this.sun.position.set(p.x + sunDir.x * 26, sunDir.y * 26, p.z + sunDir.z * 26);
+    this.sun.target.position.set(p.x, 0, p.z);
+    this.sun.intensity = lerp(2.6, 0.5, night);
+    this.hemi.intensity = lerp(1.9, 0.6, night);
+    this.lamp.position.set(p.x, 1.5, p.z);
+    this.lamp.intensity = lerp(2.5, 11, night);
+    this.scene.background.copy(this.bgDay).lerp(this.bgNight, night);
+    this.scene.fog.color.copy(this.scene.background);
+    this.world.page.material.color.set(night > 0.5 ? '#141a2c' : '#2b1c12');
+
+    // ---- 提示条 / 横幅 ----
+    if (this.bannerT > 0) {
+      this.bannerT -= dt;
+      if (this.bannerT <= 0) $('banner').classList.remove('on');
+    }
+    if (this.state === 'win' && this.stateT > 0.4 && this.keys.has('enter')) this.nextLoop();
+
+    if (this.mapOn || this.input.slow) {
+      this.mapT = (this.mapT || 0) - dt;
+      if (this.mapT <= 0) {
+        this.mapT = 0.2;
+        this.drawMap();
+      }
+    }
+    this.hudT = (this.hudT || 0) - dt;
+    if (this.hudT <= 0) {
+      this.hudT = 0.12;
+      this.updateHud();
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+}
+
+// ---------------------------------------------------------------------- 调试钩子（供自检脚本使用）
+function installDebug(game) {
+  const api = {
+    game,
+    state: () => ({
+      state: game.state,
+      mode: game.mode,
+      wave: game.wave,
+      loop: game.loop,
+      kills: game.kills,
+      score: game.score,
+      hp: game.player.hp,
+      x: +game.player.x.toFixed(2),
+      z: +game.player.z.toFixed(2),
+      time: +game.time.toFixed(2),
+      fps: +game.fps.toFixed(1),
+      tiles: game.world.list.length,
+      explored: game.world.exploredCount,
+      enemies: game.enemies.map((e) => ({ id: e.id, kind: e.kind, hp: e.hp, maxHp: e.maxHp, state: e.state, phase: e.phase, x: +e.x.toFixed(2), z: +e.z.toFixed(2) })),
+      pending: game.pendingSpawns.length,
+      inks: game.bullets.inks.length,
+      boss: game.boss ? { hp: game.boss.hp, maxHp: game.boss.maxHp, phase: game.boss.phase, state: game.boss.state } : null,
+      night: +game.world.night.toFixed(2),
+      quality: game.quality,
+      log: game.log,
+    }),
+    start: () => game.start(),
+    god: (on = true) => (game.god = on),
+    teleport: (x, z) => {
+      game.player.x = x;
+      game.player.z = z;
+    },
+    attack: () => game.tryAttack(),
+    killAll: () => {
+      for (const e of [...game.enemies]) if (!e.dead) e.kill(game);
+      game.pendingSpawns.length = 0;
+    },
+    hurtBoss: (n) => game.boss && game.boss.damage(n, 0, 1, game),
+    hurtPlayer: (n) => game.hurtPlayer(n, 'debug'),
+    setNight: (on) => game.toggleNight(),
+    build: BUILD,
+  };
+  window.__pt = api;
+  return api;
+}
+
+function boot() {
+  try {
+    const game = new Game();
+    installDebug(game);
+    window.__ready = true;
+  } catch (err) {
+    console.error(err);
+    const el = document.getElementById('fatal');
+    if (el) {
+      el.textContent = `启动失败：${err && err.message ? err.message : err}`;
+      el.classList.add('on');
+    }
+    window.__bootError = String(err && err.stack ? err.stack : err);
+  }
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+else boot();

@@ -1,0 +1,16 @@
+{
+  "name": "papertrails-forge",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "纸径 · 墨潮 —— 立体书纸艺风格的无限地图动作游戏（three.js）",
+  "scripts": {
+    "serve": "node tools/server.mjs 8806",
+    "stamp": "node tools/stamp.mjs",
+    "smoke": "node tools/smoke.mjs",
+    "verify": "node tools/verify.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^23.11.1"
+  }
+}
