@@ -4,7 +4,7 @@ import { TILE, PLAYER, C, R_REVEAL } from './config.js';
 import { clamp, lerp, damp, angleDamp, TAU, rng, fmtTime } from './util.js';
 import { World, BIOMES } from './world.js';
 import { makePlayer, Enemy, Confetti, Bullets, Slashes, Pickups, ENEMY } from './actors.js';
-import { paperMat, makeGlowTexture, P, part, merge } from './geo.js';
+import { paperMat, makeGlowTexture, P, part, merge, paint } from './geo.js';
 import { Shots } from './shots.js';
 import { Joystick } from './joystick.js';
 import { Rogue } from './rogue.js';
@@ -635,37 +635,28 @@ class Game {
     const grp = new THREE.Group();
     grp.name = 'arenaWall';
 
-    // 一圈折起的纸边：用带顶点色的几何，才能被纸材质正常染色
-    const n = 64;
-    const w = (TAU * A.r) / n * 1.03;
-    const seg = merge([
-      part(P.box, '#efe0c2', { sy: 0.34, sx: w, sz: 0.1 }),
-      part(P.box, '#c9a97e', { y: 0.19, sx: w, sz: 0.12 }),
-      part(P.box, '#b98a5e', { y: 0.2, z: 0.02, sx: w * 0.98, sy: 0.03, sz: 0.14 }),
-    ]);
-    const im = new THREE.InstancedMesh(seg, paperMat(true), n);
-    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    im.castShadow = true;
-    im.receiveShadow = true;
-    const m4 = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    const v = new THREE.Vector3();
-    const one = new THREE.Vector3(1, 1, 1);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * TAU;
-      v.set(A.x + Math.sin(a) * A.r, 0.17 + Math.sin(i * 2.3) * 0.02, A.z + Math.cos(a) * A.r);
-      e.set(Math.sin(i * 1.7) * 0.04, a + Math.PI / 2, Math.cos(i * 2.9) * 0.035);
-      q.setFromEuler(e);
-      m4.compose(v, q, one);
-      im.setMatrixAt(i, m4);
-    }
-    im.instanceMatrix.needsUpdate = true;
-    grp.add(im);
+    // 一圈连续的纸边矮墙（开口圆柱 + 顶部压条），比一块块立牌更像"场地边界"
+    const H = 0.62;
+    const body = new THREE.Mesh(
+      paint(new THREE.CylinderGeometry(A.r, A.r, H, 72, 1, true), '#e8d3ac'),
+      paperMat(true)
+    );
+    body.position.set(A.x, H / 2, A.z);
+    body.receiveShadow = true;
+    body.castShadow = true;
+    grp.add(body);
 
+    const rim = new THREE.Mesh(
+      paint(new THREE.TorusGeometry(A.r, 0.055, 6, 72).rotateX(Math.PI / 2), '#b98a5e'),
+      paperMat(true)
+    );
+    rim.position.set(A.x, H, A.z);
+    grp.add(rim);
+
+    // 地面上的暗环，压住纸页接缝
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(A.r - 0.62, A.r + 0.06, 72).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: '#2a1a12', transparent: true, opacity: 0.2, depthWrite: false })
+      new THREE.RingGeometry(A.r - 0.75, A.r + 0.02, 72).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: '#2a1a12', transparent: true, opacity: 0.14, depthWrite: false })
     );
     ring.position.set(A.x, 0.045, A.z);
     grp.add(ring);
@@ -1173,6 +1164,23 @@ class Game {
       }
     }
 
+    // ---- 玩家不被墨怪压在身下：沿半径顶出去 ----
+    if (this.state === 'play') {
+      for (const e of this.enemies) {
+        if (e.dead) continue;
+        const dx = p.x - e.x;
+        const dz = p.z - e.z;
+        const rr = e.r + 0.42;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < rr * rr) {
+          const d = Math.sqrt(d2) || 0.001;
+          p.x = e.x + (dx / d) * rr;
+          p.z = e.z + (dz / d) * rr;
+        }
+      }
+      this.clampArena(p);
+    }
+
     // ---- 补给 / 特效 ----
     this.pickups.update(dt, p.x, p.z, (x, z) => {
       const maxHp = this.rogue ? this.rogue.stats.maxHp : PLAYER.maxHp;
@@ -1362,6 +1370,8 @@ function boot() {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
+
+
 
 
 
