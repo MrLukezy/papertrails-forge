@@ -44,6 +44,11 @@ try {
   const far = stele0 ? Math.hypot(stele0.x - s.x, stele0.z - s.z) : 0;
   check('石碑在需要走过去的距离外', far > 12, `${far.toFixed(1)} 单位`);
 
+  // 萤火虫指路：探索时断断续续飘向石碑
+  await sleep(2600);
+  const flyOn = await page.evaluate(() => window.__pt.game().flies.filter((f) => f.on).length);
+  check('探索时有萤火虫指路', flyOn > 0, `${flyOn} 只`);
+
   // 走到石碑旁：应该自动圈地并开第一波
   await page.evaluate(() => window.__pt.goStele());
   await page.waitForFunction("window.__pt.state().stage === 'waves'", { timeout: 15000 });
@@ -53,6 +58,8 @@ try {
 
   // 等第一波刷出来
   await page.waitForFunction('window.__pt.state().enemies.length > 0', { timeout: 15000 });
+  const flyOff = await page.evaluate(() => window.__pt.game().flies.filter((f) => f.on).length);
+  check('圈地后萤火虫收掉', flyOff === 0, `${flyOff} 只还在`);
   s = await page.evaluate(() => window.__pt.state());
   check('第一波刷怪', s.enemies.length > 0, `enemies=${s.enemies.length}`);
 
@@ -216,5 +223,6 @@ try {
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${failed.length ? 'ROGUE TEST: FAIL' : 'ROGUE TEST: PASS'}  (${results.length - failed.length}/${results.length})`);
 process.exit(failed.length ? 1 : 0);
+
 
 

@@ -754,6 +754,92 @@ class Game {
   }
 
   /** 石碑呼吸 + 靠近提示 */
+  /** 萤火虫：断断续续从玩家身边飘向石碑，用来指路 */
+  buildFlies() {
+    if (this.flies) return;
+    const tex = makeGlowTexture();
+    this.flies = [];
+    for (let i = 0; i < 26; i++) {
+      const sp = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: tex, color: '#ffe6a3', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
+      );
+      sp.scale.setScalar(0.6);
+      sp.visible = false;
+      this.scene.add(sp);
+      this.flies.push({ m: sp, on: false, x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, life: 0, max: 1, seed: Math.random() * 10 });
+    }
+    this.flyT = 0.4;
+  }
+
+  spawnFly(px, pz, ux, uz) {
+    const f = this.flies.find((q) => !q.on);
+    if (!f) return;
+    const side = (Math.random() - 0.5) * 3.4;
+    const ahead = 1.4 + Math.random() * 6.5;
+    f.x = px + ux * ahead - uz * side;
+    f.z = pz + uz * ahead + ux * side;
+    f.y = 0.45 + Math.random() * 0.8;
+    const sp = 1.9 + Math.random() * 1.5;
+    f.vx = ux * sp;
+    f.vz = uz * sp;
+    f.vy = (Math.random() - 0.35) * 0.3;
+    f.max = f.life = 1.9 + Math.random() * 1.8;
+    f.seed = Math.random() * 10;
+    f.on = true;
+    f.m.visible = true;
+    f.m.scale.setScalar(0.45 + Math.random() * 0.42);
+    f.m.material.opacity = 0;
+  }
+
+  updateFlies(dt) {
+    const s = this.rogue && this.rogue.stele;
+    if (!this.flies) this.buildFlies();
+    const list = this.flies;
+    if (!s || this.state !== 'play') {
+      for (const f of list) {
+        if (f.on) {
+          f.on = false;
+          f.m.visible = false;
+        }
+      }
+      return;
+    }
+    const px = this.player.x;
+    const pz = this.player.z;
+    const dx = s.x - px;
+    const dz = s.z - pz;
+    const dist = Math.hypot(dx, dz) || 1;
+    const ux = dx / dist;
+    const uz = dz / dist;
+
+    // 断断续续：隔 1-2 秒放一小撮，飘一阵就散
+    this.flyT -= dt;
+    if (this.flyT <= 0 && dist > 4.5) {
+      this.flyT = 0.75 + Math.random() * 1.15;
+      const n = 2 + ((Math.random() * 3) | 0);
+      for (let i = 0; i < n; i++) this.spawnFly(px, pz, ux, uz);
+    }
+
+    for (const f of list) {
+      if (!f.on) continue;
+      f.life -= dt;
+      const sway = Math.sin(f.seed + f.life * 3.4) * 1.5;
+      f.x += (f.vx - uz * sway) * dt;
+      f.z += (f.vz + ux * sway) * dt;
+      f.y += (f.vy + Math.sin(f.seed + f.life * 5.2) * 0.4) * dt;
+      f.m.position.set(f.x, f.y, f.z);
+      const t = 1 - f.life / f.max;
+      const fade = Math.min(1, t * 5) * Math.min(1, (1 - t) * 3.4);
+      // 一闪一闪，才像萤火虫
+      const flick = 0.62 + 0.38 * Math.sin(this.time * 9 + f.seed * 3.1);
+      f.m.material.opacity = fade * (0.55 + 0.45 * flick);
+      if (f.life <= 0 || Math.hypot(f.x - s.x, f.z - s.z) < 2.2) {
+        f.on = false;
+        f.m.visible = false;
+      }
+    }
+  }
+
   updateStele(dt) {
     const s = this.rogue && this.rogue.stele;
     const m = this.steleMesh;
@@ -1191,6 +1277,7 @@ class Game {
       this.autoAttack(dt);
       this.rogue.update(dt);
       this.updateStele(dt);
+      this.updateFlies(dt);
       this.updateGate(dt);
     }
     for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -1542,6 +1629,8 @@ function boot() {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
+
+
 
 
 
