@@ -1,5 +1,5 @@
 # 重启纸径 · 墨潮 静态服务（端口 8806）
-$root = "D:\lukezy\deepseek_harness\chat\papertrails-forge"
+$root = "D:\papertrails"
 $oldPid = Get-Content "$root\logs\server.pid" -ErrorAction SilentlyContinue
 if ($oldPid) { Stop-Process -Id $oldPid -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 600 }
 $proc = Start-Process -FilePath "C:\Program Files\nodejs\node.exe" -ArgumentList "tools\server.mjs","8806" `

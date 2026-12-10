@@ -205,7 +205,7 @@ npm run test:mobile
 ## 服务管理
 
 ```powershell
-$root = "D:\lukezy\deepseek_harness\chat\papertrails-forge"
+$root = "D:\papertrails"
 Stop-Process -Id (Get-Content "$root\logs\server.pid") -ErrorAction SilentlyContinue
 $p = Start-Process -FilePath "C:\Program Files\nodejs\node.exe" -ArgumentList "tools\server.mjs","8806" `
   -WorkingDirectory $root -RedirectStandardOutput "$root\logs\server.out.log" `
