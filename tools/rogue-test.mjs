@@ -37,6 +37,20 @@ try {
   check('起始区域 = 草甸', s.zone.key === 'meadow' && s.zone.index === 0, `${s.zone.name} boss=${s.zone.boss}`);
   check('起始血量 = 6', s.maxHp === 6 && s.hp === 6, `hp=${s.hp}/${s.maxHp}`);
 
+  // 开局是无限世界探索：没有领地、没有围墙，只有一块远处的石碑
+  check('开局在世界里探索（无领地）', s.stage === 'explore' && s.arena === null && s.arenaWall === false, `stage=${s.stage} arena=${JSON.stringify(s.arena)}`);
+  const stele0 = s.stele;
+  check('世界里生成了石碑', !!stele0, stele0 ? `石碑 ${stele0.x},${stele0.z}` : '没有石碑');
+  const far = stele0 ? Math.hypot(stele0.x - s.x, stele0.z - s.z) : 0;
+  check('石碑在需要走过去的距离外', far > 12, `${far.toFixed(1)} 单位`);
+
+  // 走到石碑旁：应该自动圈地并开第一波
+  await page.evaluate(() => window.__pt.goStele());
+  await page.waitForFunction("window.__pt.state().stage === 'waves'", { timeout: 15000 });
+  s = await page.evaluate(() => window.__pt.state());
+  check('触碰石碑后圈出领地', !!s.arena && s.arena.r >= 24 && s.arenaWall === true, `arena r=${s.arena && s.arena.r} wall=${s.arenaWall}`);
+  check('石碑触发即开第一波', s.stage === 'waves' && s.wave === 1, `stage=${s.stage} wave=${s.wave}`);
+
   // 等第一波刷出来
   await page.waitForFunction('window.__pt.state().enemies.length > 0', { timeout: 15000 });
   s = await page.evaluate(() => window.__pt.state());
@@ -116,11 +130,23 @@ try {
   }
   // 走进纸门
   const walked = await page.evaluate(() => window.__pt.goGate());
-  await sleep(500);
+  await sleep(600);
   s = await page.evaluate(() => window.__pt.state());
   check('走进纸门换区', walked && s.zone.index === 1 && s.zone.key === 'forest', `${s.zone.index} ${s.zone.name} boss=${s.zone.boss}`);
-  check('换区后回到第一波', s.stage === 'waves' && s.wave === 1, `stage=${s.stage} wave=${s.wave}`);
-  check('换区后清场', s.enemies.length === 0 && s.darts === 0, `enemies=${s.enemies.length}`);
+  check('换区后回到无限世界探索', s.stage === 'explore' && s.arena === null && s.arenaWall === false, `stage=${s.stage} arena=${JSON.stringify(s.arena)}`);
+  check('换区后给了新石碑', !!s.stele, s.stele ? `${s.stele.x},${s.stele.z}` : '没有石碑');
+  check('换区后清场', s.enemies.length === 0 && s.darts === 0, `enemies=${s.enemies.length} darts=${s.darts}`);
+
+  // 新石碑在需要走过去的位置：不自动开战
+  await sleep(400);
+  s = await page.evaluate(() => window.__pt.state());
+  check('没走到石碑前不会自动开战', s.stage === 'explore' && !s.boss, `stage=${s.stage}`);
+
+  // 走过去 → 圈地 → 第二区第一波
+  await page.evaluate(() => window.__pt.goStele());
+  await page.waitForFunction("window.__pt.state().stage === 'waves'", { timeout: 15000 });
+  s = await page.evaluate(() => window.__pt.state());
+  check('第二区石碑圈地后开波', s.stage === 'waves' && s.wave === 1 && !!s.arena, `wave=${s.wave} arena r=${s.arena && s.arena.r}`);
 
   // 第二个区域能出另一只 Boss
   await page.evaluate(() => window.__pt.bossNow());
@@ -133,9 +159,10 @@ try {
   await sleep(200);
   const clamped = await page.evaluate(() => {
     const st = window.__pt.state();
-    return { x: st.x, z: st.z, r: st.arena.r };
+    return { x: st.x, z: st.z, r: st.arena.r, ax: st.arena.x, az: st.arena.z };
   });
-  check('场地边界生效', Math.hypot(clamped.x, clamped.z) <= clamped.r + 0.5, `pos=${clamped.x},${clamped.z} r=${clamped.r}`);
+  const off = Math.hypot(clamped.x - clamped.ax, clamped.z - clamped.az);
+  check('场地边界生效', off <= clamped.r + 0.5, `距领地中心 ${off.toFixed(2)} / r=${clamped.r}`);
   const areaMul = (clamped.r / 10.5) ** 2;
   check('战斗场地约 5-6 倍面积', areaMul >= 5 && areaMul <= 7, `r=${clamped.r} 面积 ${areaMul.toFixed(1)} 倍`);
 
@@ -189,3 +216,5 @@ try {
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${failed.length ? 'ROGUE TEST: FAIL' : 'ROGUE TEST: PASS'}  (${results.length - failed.length}/${results.length})`);
 process.exit(failed.length ? 1 : 0);
+
+

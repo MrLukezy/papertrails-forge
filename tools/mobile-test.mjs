@@ -71,26 +71,30 @@ try {
   const cardOn = await page.evaluate(() => document.getElementById('title').className);
   check('标题卡默认关闭', !cardOn.includes('on'), cardOn);
 
-  // 升级卡在竖屏可点
-  await page.evaluate(() => window.__pt.killAll());
+  // 升级卡在竖屏可点：先走到石碑圈地（顺带验证手机端能进入战斗），再直接给经验弹卡
+  await page.evaluate(() => window.__pt.goStele());
+  await page.waitForFunction(`window.__pt.state().stage === 'waves'`, { timeout: 15000 });
+  await page.evaluate(() => window.__pt.xp(20));
   let got = false;
-  for (let i = 0; i < 10 && !got; i++) {
-    await sleep(400);
+  let cardSize = [0, 0];
+  let taps = 0;
+  for (let i = 0; i < 12 && !got; i++) {
+    await sleep(300);
     const st = await page.evaluate(() => window.__pt.state());
-    if (st.state === 'pick') {
-      const box = await page.evaluate(() => {
-        const b = document.querySelector('#upgrade .up-card');
-        const r = b.getBoundingClientRect();
-        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
-      });
-      await page.touchscreen.tap(box.x, box.y);
-      await sleep(300);
-      const after = await page.evaluate(() => window.__pt.state());
-      got = after.state === 'play' && Object.keys(after.upgrades).length > 0;
-      check('竖屏点选升级卡', got, JSON.stringify({ card: [Math.round(box.w), Math.round(box.h)], state: after.state, ups: after.upgrades }));
-    } else {
-      await page.evaluate(() => window.__pt.killAll());
-    }
+    if (st.state !== 'pick') continue;
+    const box = await page.evaluate(() => {
+      const b = document.querySelector('#upgrade .up-card');
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    });
+    if (!taps) cardSize = [Math.round(box.w), Math.round(box.h)];
+    await page.touchscreen.tap(box.x, box.y);
+    taps++;
+    await sleep(320);
+    const after = await page.evaluate(() => window.__pt.state());
+    got = after.state === 'play' && Object.keys(after.upgrades).length > 0;
+    // 一次给多了经验会连着升两级，第二张卡接着点
+    if (got) check('竖屏点选升级卡', got, JSON.stringify({ card: cardSize, taps, ups: after.upgrades }));
   }
   if (!got) check('竖屏点选升级卡', false, '没等到升级卡');
 

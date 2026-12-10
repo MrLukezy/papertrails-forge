@@ -1,5 +1,7 @@
-// 肉鸽流程：一个区域 = 三波小怪 + 一只区域 Boss + 一道纸门。
-// 打完 Boss 开门，走进门里进入下一个区域（换群系、换 Boss）。
+// 肉鸽流程：
+//   无限世界里自由探索 → 走到石碑前触发「圈地」→ 三波小怪 → 区域 Boss → 纸门
+//   走进纸门后领地消散，回到无限世界继续找下一块石碑（换群系、换 Boss）。
+// 领地只在石碑被触发后才存在，平时没有任何围墙。
 
 import { ZONES, zoneAt, isFinalZone } from './zones.js';
 import { baseStats, rollUpgrades, UPGRADES, xpNeed } from './upgrades.js';
@@ -7,13 +9,17 @@ import { makeBoss } from './bosses.js';
 import { ARENA_R } from './config.js';
 import { TAU } from './util.js';
 
+const STELE_DIST = 20;   // 石碑离玩家多远（第一块和换区后都用这个量级）
+const STELE_NEAR = 3.0;  // 触发半径
+
 export class Rogue {
   constructor(game) {
     this.game = game;
     this.stats = baseStats();
     this.taken = {};
     this.zoneIndex = 0;
-    this.arena = { x: 0, z: 0, r: ARENA_R };
+    this.arena = null;
+    this.stele = null;
     this.reset();
   }
 
@@ -25,14 +31,16 @@ export class Rogue {
     this.xpMax = xpNeed(1);
     this.zoneIndex = 0;
     this.wave = 0;
-    this.stage = 'waves';      // waves | boss | gate | clear
+    this.stage = 'explore';     // explore | waves | boss | gate | clear
     this.pending = [];
     this.spawnT = 0;
     this.boss = null;
     this.gate = null;
+    this.stele = null;
+    this.arena = null;
     this.offer = [];
     this.killsHere = 0;
-    this.applyZone();
+    this.applyZone(true);
   }
 
   get zone() {
@@ -43,30 +51,65 @@ export class Rogue {
     return this.stats;
   }
 
-  /** 换区：改群系、清场、重置波次。 */
-  applyZone() {
+  /** 换群系、清场，回到「无限世界探索」，并在玩家附近放一块新石碑 */
+  applyZone(first = false) {
     const g = this.game;
     const z = this.zone;
-    this.arena = { x: 0, z: 0, r: ARENA_R };
+    this.arena = null;
+    this.stele = null;
+    if (g.removeArena) g.removeArena();
+    g.world.keepClear = null;
     g.world.setZone(z);
     g.bullets.clearInk();
     for (const e of g.enemies) g.scene.remove(e.group);
     g.enemies.length = 0;
     g.pools.clear();
     g.shots.clear();
-    g.player.x = 0;
-    g.player.z = 0;
+    if (g.hideStele) g.hideStele();
+    if (first) {
+      g.player.x = 0;
+      g.player.z = 0;
+    }
     g.player.hp = Math.min(g.player.hp, this.stats.maxHp);
     this.pending.length = 0;
-    this.spawnT = 1.6;
+    this.spawnT = 0;
     this.wave = 0;
-    this.stage = 'waves';
+    this.stage = 'explore';
     this.boss = null;
     this.gate = null;
     this.killsHere = 0;
     g.clearLater();
-    if (g.buildArena) g.buildArena();
+    this.placeStele();
+    g.updateHud();
+  }
+
+  /** 在玩家前方随机方向放一块石碑，偏一点让玩家真的要走 */
+  placeStele() {
+    const g = this.game;
+    const a = Math.random() * TAU;
+    const d = STELE_DIST + Math.random() * 10;
+    this.stele = { x: g.player.x + Math.sin(a) * d, z: g.player.z + Math.cos(a) * d, t: 0 };
+    if (g.buildStele) g.buildStele(this.stele);
+  }
+
+  /** 触摸石碑：把此处圈成领地，开始第一波 */
+  activateStele() {
+    if (!this.stele || this.stage !== 'explore') return false;
+    const g = this.game;
+    this.arena = { x: this.stele.x, z: this.stele.z, r: ARENA_R };
+    this.stele = null;
+    if (g.hideStele) g.hideStele();
+    // 围墙那一圈不长立牌
+    g.world.keepClear = { x: this.arena.x, z: this.arena.z, r: this.arena.r, w: 1.6 };
+    g.world.clear();
+    g.buildArena();
+    g.clampArena(g.player);
+    g.banner('领地圈定', `${this.zone.name} · 三波之后见它`, 2.4);
+    g.shake(0.4);
+    g.sfx('roar');
+    g.log.push({ t: g.time, ev: 'stele', zone: this.zone.key });
     this.beginWave(1);
+    return true;
   }
 
   beginWave(n) {
@@ -120,18 +163,19 @@ export class Rogue {
     g.updateHud();
   }
 
-  /** 区域 Boss 倒下：开门。 */
+  /** 区域 Boss 倒下：开门（领地还在，走进门才离开） */
   bossDefeated() {
     const g = this.game;
     this.stage = 'gate';
     this.boss = null;
     const a = Math.random() * Math.PI * 2;
     const gr = this.arena.r * 0.82;
-    this.gate = { x: Math.sin(a) * gr, z: Math.cos(a) * gr, r: gr, t: 0 };
-    g.toast('纸门开了 · 走进去进入下一折');
+    this.gate = { x: this.arena.x + Math.sin(a) * gr, z: this.arena.z + Math.cos(a) * gr, t: 0 };
+    g.toast('纸门开了 · 走进去回到纸页世界');
     g.updateHud();
   }
 
+  /** 走进纸门：领地消散，换群系继续探索（最后一折直接通关） */
   nextZone() {
     const g = this.game;
     if (isFinalZone(this.zoneIndex)) {
@@ -141,7 +185,6 @@ export class Rogue {
     this.zoneIndex++;
     g.banner(`第 ${this.zoneIndex + 1} 折 · ${this.zone.name}`, this.zone.sub, 2.8);
     this.applyZone();
-    g.updateHud();
   }
 
   /** 区域 Boss 额外奖励一次三选一。 */
@@ -179,6 +222,7 @@ export class Rogue {
 
   /** 供 HUD 用的一句话进度。 */
   get progress() {
+    if (this.stage === 'explore') return '探索中 · 找石碑圈地';
     if (this.stage === 'boss') return '区域 Boss';
     if (this.stage === 'gate') return '纸门已开';
     const total = this.zone.waves.length;
@@ -189,6 +233,17 @@ export class Rogue {
   update(dt) {
     const g = this.game;
     if (g.state !== 'play') return;
+
+    if (this.stage === 'explore') {
+      const s = this.stele;
+      if (s) {
+        s.t += dt;
+        const d = Math.hypot(g.player.x - s.x, g.player.z - s.z);
+        if (d < STELE_NEAR) this.activateStele();
+      }
+      return;
+    }
+
     if (this.stage === 'waves') {
       if (this.pending.length) {
         this.spawnT -= dt;
@@ -220,9 +275,7 @@ export class Rogue {
     } else if (this.stage === 'gate' && this.gate) {
       this.gate.t += dt;
       const d = Math.hypot(g.player.x - this.gate.x, g.player.z - this.gate.z);
-      if (d < 1.5) this.nextZone();
+      if (d < 1.8) this.nextZone();
     }
   }
 }
-
-

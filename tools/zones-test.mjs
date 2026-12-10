@@ -40,6 +40,13 @@ try {
     let s = await page.evaluate(() => window.__pt.state());
     check(`第 ${zi + 1} 折地形`, s.zone.key === key && s.zone.index === zi, `${s.zone.name}（${s.zone.key}）`);
     check(`第 ${zi + 1} 折至少三波再打 Boss`, s.waves >= 3, `${s.waves} 波`);
+    // 每折都要先在世界里找到石碑，才能圈地开战
+    check(`第 ${zi + 1} 折先在世界里探索`, s.stage === 'explore' && s.arena === null && !!s.stele, `stage=${s.stage} stele=${JSON.stringify(s.stele)}`);
+
+    await page.evaluate(() => window.__pt.goStele());
+    await page.waitForFunction("window.__pt.state().stage === 'waves'", { timeout: 15000 });
+    s = await page.evaluate(() => window.__pt.state());
+    check(`第 ${zi + 1} 折石碑圈地开战`, !!s.arena && s.arenaWall === true && s.wave === 1, `r=${s.arena && s.arena.r} wave=${s.wave}`);
 
     await page.evaluate(() => window.__pt.bossNow());
     await page.waitForFunction("window.__pt.state().stage === 'boss'", { timeout: 20000 });
@@ -66,7 +73,8 @@ try {
     await sleep(700);
     s = await page.evaluate(() => window.__pt.state());
     if (zi < EXPECT.length - 1) {
-      check(`第 ${zi + 1} 折 → 第 ${zi + 2} 折`, s.zone.index === zi + 1 && s.stage === 'waves', `zone=${s.zone.index} ${s.zone.name}`);
+      check(`第 ${zi + 1} 折 → 第 ${zi + 2} 折`, s.zone.index === zi + 1 && s.stage === 'explore', `zone=${s.zone.index} ${s.zone.name} stage=${s.stage}`);
+      check(`第 ${zi + 1} 折纸门后领地消散`, s.arena === null && s.arenaWall === false && !!s.stele, `arena=${JSON.stringify(s.arena)} stele=${!!s.stele}`);
     } else {
       check('终章通关', s.state === 'win', `state=${s.state}`);
       const winInfo = await page.evaluate(() => document.getElementById('win-info').textContent);

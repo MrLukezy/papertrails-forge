@@ -1,6 +1,6 @@
 // 无限纸世界：按玩家位置生成/回收纸片，靠近时「翻面 + 立牌弹起」
 import * as THREE from 'three';
-import { TILE, R_REVEAL, R_PRESENT, MAX_TILES, SEED, ARENA_R } from './config.js';
+import { TILE, R_REVEAL, R_PRESENT, MAX_TILES, SEED } from './config.js';
 import { hash2, fbm, clamp, rng } from './util.js';
 import { P, part, merge, paperMat, makeGlowTexture } from './geo.js';
 
@@ -225,8 +225,8 @@ export class World {
     this.night = 0;
     this.nightTarget = 0;
     this.onPop = null;
-    // 围墙那一圈不长立牌；场地半径固定，直接在这里定死
-    this.keepClear = { r: ARENA_R, w: 1.6 };
+    // 围墙那一圈不长立牌；领地位置每次不同，由 rogue 触发时写进来
+    this.keepClear = null;
 
     // 桌面（纸页）
     const pageTex = paperMat().map;
@@ -368,7 +368,7 @@ export class World {
         const s = 0.85 + r() * 0.4;
         // 场地围墙那一圈别长树/房子，不然立牌会插在墙上
         const kc = this.keepClear;
-        if (kc && Math.abs(Math.hypot(x, z) - kc.r) < kc.w) continue;
+        if (kc && Math.abs(Math.hypot(x - kc.x, z - kc.z) - kc.r) < kc.w) continue;
         t.props.push({ kind, x, z, rot: big ? (r() < 0.5 ? 0 : Math.PI / 2) : r() * Math.PI * 2, s });
         if (COLLIDE[kind]) t.colliders.push({ x, z, r: COLLIDE[kind] * s });
       }
@@ -562,6 +562,8 @@ export class World {
 }
 
 export { clamp };
+
+
 
 
 

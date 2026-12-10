@@ -76,7 +76,7 @@ class Game {
     this.bgDay = new THREE.Color('#1c130d');
     this.bgNight = new THREE.Color('#0b0a1c');
     this.scene.background = this.bgDay.clone();
-    this.scene.fog = new THREE.Fog('#1c130d', 38, 86);
+    this.scene.fog = new THREE.Fog('#1c130d', 22, 54);
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.5, 90);
     this.camPos = new THREE.Vector3(0, 11, 11);
@@ -517,8 +517,8 @@ class Game {
     this.startMusic();
     this.rogue.reset();
     this.syncHearts();
-    this.setHint('拖动摇杆走位 · 攻击是自动的 · 打完区域 Boss 走进纸门', false);
-    this.banner('纸径 · 墨潮', '五折纸页 · 五只区域 Boss', 3.0);
+    this.setHint('拖动摇杆走位 · 攻击是自动的 · 在纸页世界里找到发光的石碑，走近它圈下领地', false);
+    this.banner('纸径 · 墨潮', '走进纸页世界 · 找到石碑才会圈出领地', 3.0);
     this.sfx('wave');
     this.updateHud();
   }
@@ -629,12 +629,17 @@ class Game {
   }
 
   /** 当前区域的纸边围墙：一圈立起来的折页，玩家被限制在里面 */
+  /** 拆掉当前领地的围墙（走进纸门后领地就散了） */
+  removeArena() {
+    if (!this.wall) return;
+    this.scene.remove(this.wall);
+    this.wall.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+    this.wall = null;
+    this.world.keepClear = null;
+  }
+
   buildArena() {
-    if (this.wall) {
-      this.scene.remove(this.wall);
-      this.wall.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
-      this.wall = null;
-    }
+    this.removeArena();
     const A = this.rogue && this.rogue.arena;
     if (!A) return;
     const grp = new THREE.Group();
@@ -692,6 +697,97 @@ class Game {
   }
 
   /** Boss 倒下后出现的纸门：走进去进入下一折 */
+  /** 探索时立在世界里的石碑：走近它才会把这一片圈成领地 */
+  buildStele(s) {
+    if (!this.steleMesh) {
+      const grp = new THREE.Group();
+      const slab = new THREE.Mesh(
+        merge([
+          part(P.box, '#e8d3ac', { y: 1.18, sx: 1.35, sy: 2.3, sz: 0.5, rz: 0.03 }),
+          part(P.box, '#c9a97e', { y: 2.36, sx: 1.48, sy: 0.22, sz: 0.62 }),
+          part(P.box, '#b98a5e', { y: 0.09, sx: 1.95, sy: 0.18, sz: 1.1 }),
+          // 纸面上的墨痕
+          part(P.box, '#3a3152', { y: 1.62, z: 0.27, sx: 0.72, sy: 0.1, sz: 0.04 }),
+          part(P.box, '#3a3152', { y: 1.26, z: 0.27, sx: 0.5, sy: 0.08, sz: 0.04 }),
+          part(P.box, '#3a3152', { y: 0.88, z: 0.27, sx: 0.92, sy: 0.1, sz: 0.04 }),
+          part(P.box, '#c8552a', { y: 2.0, z: 0.28, sx: 0.3, sy: 0.3, sz: 0.05, rz: Math.PI / 4 }),
+        ]),
+        paperMat(true)
+      );
+      slab.castShadow = true;
+      slab.receiveShadow = true;
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(2.0, 2.42, 40).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: '#ffc45a', transparent: true, opacity: 0.4, depthWrite: false })
+      );
+      ring.position.y = 0.05;
+      const glow = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: makeGlowTexture(), color: '#ffc45a', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })
+      );
+      glow.scale.set(6, 6, 1);
+      glow.position.set(0, 1.7, 0);
+      // 光柱：隔着没翻开的纸页也能看见石碑在哪
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.16, 0.62, 16, 10, 1, true),
+        new THREE.MeshBasicMaterial({ color: '#ffd79a', transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, fog: false })
+      );
+      beam.position.y = 8;
+      grp.add(slab, ring, glow, beam);
+      grp.userData.ring = ring;
+      grp.userData.glow = glow;
+      grp.userData.beam = beam;
+      this.scene.add(grp);
+      this.steleMesh = grp;
+    }
+    this.steleMesh.visible = true;
+    this.steleMesh.position.set(s.x, 0, s.z);
+  }
+
+  hideStele() {
+    if (this.steleMesh) this.steleMesh.visible = false;
+    this.nearStele = false;
+    const p = $('prompt');
+    if (p && p.dataset.stele === '1') {
+      p.dataset.stele = '';
+      p.classList.remove('on');
+    }
+  }
+
+  /** 石碑呼吸 + 靠近提示 */
+  updateStele(dt) {
+    const s = this.rogue && this.rogue.stele;
+    const m = this.steleMesh;
+    if (!m) return;
+    if (!s) {
+      m.visible = false;
+      return;
+    }
+    m.visible = true;
+    const d = Math.hypot(this.player.x - s.x, this.player.z - s.z);
+    m.position.y = Math.sin(s.t * 1.6) * 0.06;
+    m.userData.ring.rotation.z += dt * 0.8;
+    m.userData.ring.material.opacity = 0.24 + 0.18 * Math.sin(s.t * 2.4);
+    m.userData.glow.material.opacity = 0.36 + 0.2 * Math.sin(s.t * 2.8);
+    if (m.userData.beam) {
+      m.userData.beam.material.opacity = 0.24 + 0.1 * Math.sin(s.t * 1.7);
+      m.userData.beam.rotation.y += dt * 0.35;
+    }
+    const p = $('prompt');
+    if (!p) return;
+    if (d < 7.5) {
+      this.nearStele = true;
+      p.textContent = d < 3.2 ? '石碑亮了 · 正在圈地…' : '走近石碑 · 圈定领地';
+      p.dataset.stele = '1';
+      p.classList.add('on');
+    } else if (this.nearStele) {
+      this.nearStele = false;
+      if (p.dataset.stele === '1') {
+        p.dataset.stele = '';
+        p.classList.remove('on');
+      }
+    }
+  }
+
   updateGate(dt) {
     const g = this.rogue && this.rogue.gate;
     if (!g) {
@@ -1094,6 +1190,7 @@ class Game {
     if (this.state === 'play') {
       this.autoAttack(dt);
       this.rogue.update(dt);
+      this.updateStele(dt);
       this.updateGate(dt);
     }
     for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -1230,7 +1327,7 @@ class Game {
     // 竖屏时横向视野会变窄，按比例拉远，保证左右两侧的怪都在画面里
     const asp = this.camera.aspect || 1;
     const aspectFix = asp >= 1 ? 1 : clamp(0.92 / asp, 1, 1.35);
-    const viewH = [16.5, 13.5, 10][this.view] * aspectFix;
+    const viewH = [15, 12.5, 9.5][this.view] * aspectFix;
     this.zoom = damp(this.zoom, this.zoomTarget, 8, dt);
     const dist = viewH * this.zoom;
     const pitch = [0.86, 0.72, 0.5][this.view];
@@ -1301,7 +1398,11 @@ class Game {
     let tx = 0;
     let tz = 0;
     let label = '';
-    if (r && r.stage === 'gate' && r.gate) {
+    if (r && r.stage === 'explore' && r.stele) {
+      tx = r.stele.x;
+      tz = r.stele.z;
+      label = '石碑';
+    } else if (r && r.stage === 'gate' && r.gate) {
       tx = r.gate.x;
       tz = r.gate.z;
       label = '纸门';
@@ -1362,7 +1463,8 @@ function installDebug(game) {
       time: +game.time.toFixed(2),
       fps: +game.fps.toFixed(1),
       tiles: game.world.list.length,
-      arena: { x: game.rogue.arena.x, z: game.rogue.arena.z, r: game.rogue.arena.r },
+      arena: game.rogue.arena ? { x: game.rogue.arena.x, z: game.rogue.arena.z, r: game.rogue.arena.r } : null,
+      stele: game.rogue.stele ? { x: +game.rogue.stele.x.toFixed(2), z: +game.rogue.stele.z.toFixed(2) } : null,
       arenaWall: !!game.wall,
       zone: { index: game.rogue.zoneIndex, key: game.rogue.zone.key, name: game.rogue.zone.name, boss: game.rogue.zone.boss },
       stage: game.rogue.stage,
@@ -1393,6 +1495,7 @@ function installDebug(game) {
       if (game.rogue) game.rogue.pending.length = 0;
     },
     hurtBoss: (n) => game.boss && game.boss.damage(n, 0, 1, game),
+    xp: (n = 20) => game.rogue.addXp(n),
     hurtPlayer: (n) => game.hurtPlayer(n, 'debug'),
     setNight: (on) => game.toggleNight(),
     move: (x, z) => { game.stick.vec.x = x; game.stick.vec.z = z; },
@@ -1403,7 +1506,17 @@ function installDebug(game) {
       return !!g;
     },
     nextZone: () => game.rogue.nextZone(),
-    bossNow: () => { game.rogue.pending.length = 0; for (const e of [...game.enemies]) if (!e.dead) e.kill(game); game.rogue.wave = game.rogue.zone.waves.length; game.rogue.spawnT = -9; return true; },
+    stele: () => (game.rogue.stele ? { x: +game.rogue.stele.x.toFixed(2), z: +game.rogue.stele.z.toFixed(2) } : null),
+    goStele: () => {
+      const s = game.rogue.stele;
+      if (!s) return false;
+      const a = Math.random() * Math.PI * 2;
+      game.player.x = s.x + Math.sin(a) * 1.6;
+      game.player.z = s.z + Math.cos(a) * 1.6;
+      return true;
+    },
+    activate: () => game.rogue.activateStele(),
+    bossNow: () => { if (game.rogue.stage === 'explore') game.rogue.activateStele(); game.rogue.pending.length = 0; for (const e of [...game.enemies]) if (!e.dead) e.kill(game); game.rogue.wave = game.rogue.zone.waves.length; game.rogue.spawnT = -9; return true; },
     build: BUILD,
     game: () => game,
   };
@@ -1429,6 +1542,11 @@ function boot() {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
+
+
+
+
+
 
 
 
