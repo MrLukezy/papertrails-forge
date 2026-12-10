@@ -27,10 +27,10 @@ class Pools {
   }
 
   spawn(x, z, r, life = 3.2) {
-    const m = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: '#3a3152', transparent: true, opacity: 0.42, depthWrite: false, depthTest: false }));
+    const m = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: '#3a3152', transparent: true, opacity: 0.42, depthWrite: false }));
     m.position.set(x, 0.06, z);
     m.scale.setScalar(r);
-    m.renderOrder = 4;
+    m.renderOrder = 3;
     this.scene.add(m);
     this.list.push({ mesh: m, x, z, r, life, max: life, tick: 0 });
   }
@@ -127,7 +127,7 @@ class Game {
     // Boss 预警贴花
     this.telegraph = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
-      new THREE.MeshBasicMaterial({ color: '#c8552a', transparent: true, opacity: 0, depthWrite: false, depthTest: false, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: '#c8552a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })
     );
     this.telegraph.rotation.x = -Math.PI / 2;
     this.telegraph.visible = false;
@@ -1455,7 +1455,7 @@ class Game {
     // ---- 选构筑 / 逛商店时暂停玩法：时间、怪、子弹、毒圈、道具全部冻住 ----
     // 但让纸片继续翻面并重绘，避免暂停背景是半成品
     if (this.state === 'pick' || this.state === 'shop') {
-      this.world.update(dt, this.player.x, this.player.z);
+      this.world.update(dt, this.player.x, this.player.z, this.camera, this.boss);
       this.updateWall(dt);
       this.renderer.render(this.scene, this.camera);
       return;
@@ -1541,7 +1541,7 @@ class Game {
     u.body.scale.set(1, p.moving ? 1 + Math.sin(p.bob * 2) * 0.03 : 1, 1);
 
     // ---- 世界 ----
-    this.world.update(dt, p.x, p.z);
+    this.world.update(dt, p.x, p.z, this.camera, this.boss);
     this.world.setGlows(this.lanterns, this.time);
 
     // ---- 导演 / 敌人 ----

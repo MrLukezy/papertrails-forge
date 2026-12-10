@@ -165,6 +165,28 @@ const KIND_CAP = { flower: 1100, flower2: 1100, tuft: 1100 };
 const CAP = 900;
 const COLLIDE = { house: 0.95, windmill: 0.7, tree: 0.3, blossom: 0.3, pine: 0.3, snowpine: 0.3, rock: 0.42, cactus: 0.3, snowman: 0.36, log: 0.45, lantern: 0.14, sign: 0.14 };
 
+// 立牌高度 / 冠幅：用来判断「这棵树是否挡住相机到玩家/怪物的视线」，挡住就变半透明
+const PROP_H = { tree: 2.3, blossom: 2.3, pine: 2.7, snowpine: 2.7, house: 2.1, windmill: 3.3, bush: 1.1, cactus: 1.7, snowman: 1.6, mushroom: 0.9, log: 0.8, reed: 1.3, lantern: 1.5, sign: 1.4, rock: 0.9 };
+const PROP_R = { tree: 1.15, blossom: 1.15, pine: 1.0, snowpine: 1.0, house: 1.3, windmill: 1.1, bush: 0.9, cactus: 0.55, snowman: 0.65, mushroom: 0.5, log: 0.85, reed: 0.5, lantern: 0.35, sign: 0.35, rock: 0.7 };
+
+// 立牌专用材质：逐实例透明度（instanceAlpha）+ alphaHash 随机透明，
+// 不需要排序就能让挡路的树半透明露出后面的子弹，且不影响共享的纸材质。
+let _propMat = null;
+function propMat() {
+  if (_propMat) return _propMat;
+  _propMat = paperMat().clone();
+  _propMat.alphaHash = true;
+  _propMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float instanceAlpha;\nvarying float vInstanceAlpha;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInstanceAlpha = instanceAlpha;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vInstanceAlpha;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vInstanceAlpha;');
+  };
+  return _propMat;
+}
+
 const TABLE = [
   [['tree', 2.2], ['bush', 1.6], ['flower', 3], ['flower2', 1.6], ['tuft', 2.6], ['rock', 1], ['house', 0.5], ['windmill', 0.18], ['lantern', 0.4], ['mushroom', 0.5]],
   [['pine', 4.2], ['tree', 2.4], ['bush', 1.4], ['mushroom', 1.8], ['rock', 0.8], ['log', 0.9], ['lantern', 0.25]],
@@ -256,17 +278,25 @@ export class World {
       return im;
     });
 
-    // 立牌：每种一个 InstancedMesh
+    // 立牌：每种一个 InstancedMesh，带逐实例透明度（挡路变半透明）
     this.propMesh = {};
+    this.propAlpha = {};
+    const pmat = propMat();
     for (const k of KIND_NAMES) {
-      const im = new THREE.InstancedMesh(GEO[k](), paperMat(), KIND_CAP[k] || CAP);
+      const cap = KIND_CAP[k] || CAP;
+      const im = new THREE.InstancedMesh(GEO[k](), pmat, cap);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      const alpha = new Float32Array(cap).fill(1);
+      const attr = new THREE.InstancedBufferAttribute(alpha, 1);
+      attr.setUsage(THREE.DynamicDrawUsage);
+      im.geometry.setAttribute('instanceAlpha', attr);
       im.count = 0;
       im.castShadow = true;
       im.receiveShadow = true;
       im.frustumCulled = false;
       scene.add(im);
       this.propMesh[k] = im;
+      this.propAlpha[k] = { alpha, attr };
     }
     this.propCount = new Array(KIND_NAMES.length).fill(0);
     this.kindIndex = Object.fromEntries(KIND_NAMES.map((k, i) => [k, i]));
@@ -382,8 +412,22 @@ export class World {
   }
 
   /** 每帧更新：生成 / 展开 / 折叠 / 回收 */
-  update(dt, px, pz) {
+  update(dt, px, pz, cam, boss) {
     dt = Math.min(dt, 0.05);
+    // 视线遮挡淡出：相机→玩家 / 相机→Boss 两条射线，挡在中间的立牌变半透明
+    const fades = [];
+    if (cam) {
+      const C = cam.position;
+      const add = (tx, ty, tz) => {
+        const dx = tx - C.x;
+        const dy = ty - C.y;
+        const dz = tz - C.z;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        fades.push({ cx: C.x, cy: C.y, cz: C.z, dx: dx / len, dy: dy / len, dz: dz / len, len });
+      };
+      add(px, 0.7, pz);
+      if (boss && !boss.dead) add(boss.x, (boss.y || 0) + 1, boss.z);
+    }
     const ptx = Math.round(px / TILE);
     const ptz = Math.round(pz / TILE);
     this.scanTimer -= dt;
@@ -484,6 +528,38 @@ export class World {
           _s.set(sxz * pr.s, sy * pr.s, sxz * pr.s);
           _m.compose(_p, _q, _s);
           this.propMesh[pr.kind].setMatrixAt(pi, _m);
+          // 挡在相机→玩家/Boss 视线上的高立牌 → 半透明露出后面的子弹
+          let a = 1;
+          const h = (PROP_H[pr.kind] || 0.5) * pr.s * sy;
+          if (h > 0.7 && fades.length) {
+            const r = (PROP_R[pr.kind] || 0.4) * pr.s * sxz;
+            const by = t.y + TOP_Y;
+            for (const f of fades) {
+              const vx = pr.x - f.cx;
+              const vy = by - f.cy;
+              const vz = pr.z - f.cz;
+              const tp = vx * f.dx + vy * f.dy + vz * f.dz;
+              if (tp > 0.3 && tp < f.len) {
+                const qx = vx - f.dx * tp;
+                const qy = vy - f.dy * tp;
+                const qz = vz - f.dz * tp;
+                const perp = Math.hypot(qx, qy, qz);
+                const rayY = f.cy + f.dy * tp;
+                if (rayY < h + 0.2 && perp < r + 0.9) {
+                  const k = clamp((perp - r * 0.5) / (r * 0.5 + 0.9), 0, 1);
+                  a = Math.min(a, 0.22 + 0.78 * k);
+                }
+              }
+            }
+            // 玩家身边一圈、且更靠相机的高立牌也淡出，保证近战视野干净
+            const hd = Math.hypot(pr.x - px, pr.z - pz);
+            const f0 = fades[0];
+            if (hd < 3.6 && f0) {
+              const tp0 = (pr.x - f0.cx) * f0.dx + (pr.z - f0.cz) * f0.dz;
+              if (tp0 < f0.len) a = Math.min(a, 0.3 + 0.7 * (hd / 3.6));
+            }
+          }
+          this.propAlpha[pr.kind].alpha[pi] = a;
         }
       }
     }
@@ -497,6 +573,7 @@ export class World {
       const im = this.propMesh[KIND_NAMES[k]];
       im.count = counts[k];
       im.instanceMatrix.needsUpdate = true;
+      this.propAlpha[KIND_NAMES[k]].attr.needsUpdate = true;
     }
     this.page.position.set(px, 0, pz);
 
