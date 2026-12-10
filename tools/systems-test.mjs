@@ -72,6 +72,12 @@ try {
   s = await page.evaluate(() => window.__pt.state());
   check('离开摊子恢复游戏', s.state === 'play', `state=${s.state}`);
 
+  // 商人一次交易机会：走远后收摊走人
+  await page.evaluate(() => window.__pt.teleport(200, 200));
+  await sleep(700);
+  s = await page.evaluate(() => window.__pt.state());
+  check('交易后走远商人收摊（限制次数）', s.merchant === null, `merchant=${JSON.stringify(s.merchant)}`);
+
   // 装备掉落自动换装
   await page.evaluate(() => window.__pt.giveItem(2));
   await sleep(300);

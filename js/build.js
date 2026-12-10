@@ -2,5 +2,5 @@
 export const BUILD = {
   model: "zwcm-qwen4-max",
   startedAt: 1796802348000, // 模型开始时间（Unix 毫秒）
-  usedMs: 14589795, // 模型用时（毫秒）
+  usedMs: 14996544, // 模型用时（毫秒）
 };

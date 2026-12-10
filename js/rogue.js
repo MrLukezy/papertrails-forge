@@ -315,7 +315,7 @@ export class Rogue {
   onKill(e) {
     const boss = e.kind === 'boss';
     const wild = !!e.wild;
-    const base = boss ? 90 + this.zoneIndex * 30 : wild ? 3 + ((Math.random() * 3) | 0) : 2 + ((Math.random() * 2) | 0);
+    const base = boss ? 45 + this.zoneIndex * 12 : wild ? 2 : 1;
     const gold = Math.round(base * this.coinMul);
     this.gold += gold;
     const events = [{ type: 'gold', n: gold }];
@@ -348,7 +348,7 @@ export class Rogue {
       this.equipped[it.slot] = it;
       let back = 0;
       if (cur) {
-        back = Math.max(4, Math.floor(cur.price * 0.5));
+        back = Math.max(3, Math.floor(cur.price * 0.35));
         this.gold += back;
       }
       this.recalc();
@@ -356,7 +356,7 @@ export class Rogue {
       g.sfx('heal');
       return { equipped: true, back };
     }
-    const back = Math.max(3, Math.floor(it.price * 0.45));
+    const back = Math.max(2, Math.floor(it.price * 0.3));
     this.gold += back;
     g.toast(`${tag} 不如身上这件 · 折成 ${back} 金币`);
     g.updateHud();
@@ -440,13 +440,21 @@ export class Rogue {
     e.hp = e.maxHp = Math.max(2, Math.round(e.maxHp * 0.7));
   }
 
-  /** 商人靠近开摊、走远关摊 */
+  /** 商人靠近开摊；交易过一次后走远即收摊走人（限制次数） */
   updateMerchant(dt) {
     const g = this.game;
     const m = this.merchant;
     if (!m) return;
     m.t += dt;
     const d = Math.hypot(g.player.x - m.x, g.player.z - m.z);
+    if (m.leaving) {
+      if (d > MERCHANT_NEAR + 1.6) {
+        this.merchant = null;
+        if (g.hideMerchant) g.hideMerchant();
+        g.toast('商人收摊走了');
+      }
+      return;
+    }
     if (d < MERCHANT_NEAR && !m.greeted && g.state === 'play') {
       m.greeted = true;
       g.openShop();
@@ -473,7 +481,7 @@ export class Rogue {
     }
     if (lit === 3) {
       pz.open = true;
-      const gold = Math.round((18 + this.zoneIndex * 6) * this.coinMul);
+      const gold = Math.round((12 + this.zoneIndex * 3) * this.coinMul);
       this.gold += gold;
       g.toast(`纸符齐了 · 宝箱开启：${gold} 金币`);
       g.sfx('win');

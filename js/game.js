@@ -1157,6 +1157,9 @@ class Game {
     this.stateT = 0;
     $('shop').classList.remove('on');
     document.body.classList.remove('picking');
+    // 一次交易机会：离开摊子后商人就收摊走人
+    const m = this.rogue && this.rogue.merchant;
+    if (m) m.leaving = true;
   }
 
   /** 升级三选一 */

@@ -42,7 +42,7 @@ export function rollItem(zone = 0, luck = 0, minRarity = 0) {
     if (rarity >= 1) it.crit = +(0.04 * m * j()).toFixed(2);
     if (rarity === 2) it.coin = +(0.15 * j()).toFixed(2);
   }
-  it.price = Math.round((16 + rarity * 20) * (0.9 + Math.random() * 0.25));
+  it.price = Math.round((30 + rarity * 36) * (0.9 + Math.random() * 0.25));
   return it;
 }
 
@@ -69,9 +69,9 @@ export function itemStatLine(it) {
 }
 
 export const POTIONS = {
-  heal: { name: '纸浆饮', desc: '回复 2 点生命', icon: '⚗', price: 12, key: 'Q' },
-  swift: { name: '轻身符', desc: '移速 +35% · 12 秒', icon: '➤', price: 16, key: 'E' },
-  fury: { name: '浓墨丸', desc: '伤害 +50% · 12 秒', icon: '✦', price: 20, key: 'F' },
+  heal: { name: '纸浆饮', desc: '回复 2 点生命', icon: '⚗', price: 24, key: 'Q' },
+  swift: { name: '轻身符', desc: '移速 +35% · 12 秒', icon: '➤', price: 32, key: 'E' },
+  fury: { name: '浓墨丸', desc: '伤害 +50% · 12 秒', icon: '✦', price: 40, key: 'F' },
 };
 
 /** 商人进货：3 件装备 + 3 种药水。 */

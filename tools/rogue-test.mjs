@@ -125,10 +125,11 @@ try {
   check('Boss 剩最后 1/3 才进二阶段且满强度', !s.boss || (s.boss.phase === 2 && s.boss.dmg === 2), `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio} dmg=${s.boss && s.boss.dmg}`);
 
   // 击杀 → 领地消散（没有纸门，回世界自己找石碑）
+  const goldBeforeBoss = await page.evaluate(() => window.__pt.state().gold);
   await page.evaluate(() => window.__pt.hurtBoss(99999));
   await sleep(700);
   s = await page.evaluate(() => window.__pt.state());
-  check('Boss 倒下给大量金币', s.gold >= 90, `gold=${s.gold}`);
+  check('Boss 倒下给一笔金币', s.gold - goldBeforeBoss >= 40, `+${s.gold - goldBeforeBoss}（总 ${s.gold}）`);
   check('Boss 必掉金箔装备', Object.values(s.equipped).some((x) => x && x.rarity === 2), JSON.stringify(s.equipped));
   check('Boss 倒下 → 撤墙不切场地', (s.stage === 'clear' || s.stage === 'explore') && s.biome === 0, `stage=${s.stage} biome=${s.biome}（应仍是草甸 0）`);
 
