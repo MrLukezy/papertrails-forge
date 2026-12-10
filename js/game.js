@@ -611,13 +611,11 @@ class Game {
     this.player.dead = false;
     this.player.inv = 0;
     this.telegraph.visible = false;
-    this.gateMesh && (this.gateMesh.visible = false);
     this.pendingUp = 0;
     $('upgrade').classList.remove('on');
+    $('shop').classList.remove('on');
     document.body.classList.remove('picking');
-    this.rogue.reset();
-    this.player.x = 0;
-    this.player.z = 0;
+    this.rogue.reset(); // 内含随机出生点
     this.player.hp = this.rogue.stats.maxHp;
     this.syncHearts();
     this.state = 'play';
@@ -682,13 +680,50 @@ class Game {
   }
 
   /** 当前区域的纸边围墙：一圈立起来的折页，玩家被限制在里面 */
-  /** 拆掉当前领地的围墙（走进纸门后领地就散了） */
+  /** 拆掉当前领地的围墙（立即） */
   removeArena() {
+    this.wallAnim = null;
     if (!this.wall) return;
     this.scene.remove(this.wall);
     this.wall.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
     this.wall = null;
     this.world.keepClear = null;
+  }
+
+  /** Boss 倒下：围墙缓缓撤下（动画结束后真正移除） */
+  retractArena() {
+    if (!this.wall) return;
+    this.wallAnim = { t: 0, dir: -1 };
+  }
+
+  /** 围墙拔地而起 / 撤下的动画 */
+  updateWall(dt) {
+    if (!this.wallAnim || !this.wall) return;
+    const a = this.wallAnim;
+    a.t += dt * (a.dir > 0 ? 2.4 : 2.8);
+    const k = Math.min(1, a.t);
+    if (a.dir > 0) {
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      const e = 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); // easeOutBack
+      this.wall.scale.y = Math.max(0.01, e);
+      if (k >= 1) {
+        this.wall.scale.y = 1;
+        this.wallAnim = null;
+      }
+    } else {
+      this.wall.scale.y = Math.max(0.01, 1 - k * k);
+      if (k >= 1) {
+        this.removeArena();
+        this.wallAnim = null;
+      }
+    }
+  }
+
+  /** 触碑时的整体翻板波：从石碑中心向外一圈圈把纸页翻起来 */
+  arenaFlip(A) {
+    this.world.flipWave = { x: A.x, z: A.z, t: 0 };
+    this.shake(0.5);
   }
 
   buildArena() {
@@ -723,8 +758,10 @@ class Game {
     );
     ring.position.set(A.x, 0.045, A.z);
     grp.add(ring);
+    grp.scale.y = 0.01; // 从地面拔起
     this.scene.add(grp);
     this.wall = grp;
+    this.wallAnim = { t: 0, dir: 1 };
   }
 
   /** 自动攻击：朝范围内最近的墨怪发纸钉，玩家只管走位 */
@@ -825,11 +862,12 @@ class Game {
     this.flyT = 0.4;
   }
 
-  spawnFly(px, pz, ux, uz) {
+  spawnFly(px, pz, ux, uz, near = 0) {
     const f = this.flies.find((q) => !q.on);
     if (!f) return;
-    const side = (Math.random() - 0.5) * 3.4;
-    const ahead = 1.4 + Math.random() * 6.5;
+    // 离石碑越近：光点越密、越靠拢、越亮；越远越稀疏分散
+    const side = (Math.random() - 0.5) * lerp(4.2, 1.3, near);
+    const ahead = 1.4 + Math.random() * lerp(7, 3.5, near);
     f.x = px + ux * ahead - uz * side;
     f.z = pz + uz * ahead + ux * side;
     f.y = 0.45 + Math.random() * 0.8;
@@ -839,9 +877,10 @@ class Game {
     f.vy = (Math.random() - 0.35) * 0.3;
     f.max = f.life = 1.9 + Math.random() * 1.8;
     f.seed = Math.random() * 10;
+    f.near = near;
     f.on = true;
     f.m.visible = true;
-    f.m.scale.setScalar(0.45 + Math.random() * 0.42);
+    f.m.scale.setScalar(lerp(0.4, 0.72, near) + Math.random() * 0.2);
     f.m.material.opacity = 0;
   }
 
@@ -866,27 +905,28 @@ class Game {
     const ux = dx / dist;
     const uz = dz / dist;
 
-    // 断断续续：隔 1-2 秒放一小撮，飘一阵就散
+    // 断断续续：离石碑越近放得越密、越亮，越远越稀疏
+    const near = clamp(1 - dist / 38, 0, 1);
     this.flyT -= dt;
-    if (this.flyT <= 0 && dist > 4.5) {
-      this.flyT = 0.75 + Math.random() * 1.15;
-      const n = 2 + ((Math.random() * 3) | 0);
-      for (let i = 0; i < n; i++) this.spawnFly(px, pz, ux, uz);
+    if (this.flyT <= 0 && dist > 3.5) {
+      this.flyT = lerp(1.7, 0.45, near) + Math.random() * 0.4;
+      const n = Math.round(lerp(2, 6, near));
+      for (let i = 0; i < n; i++) this.spawnFly(px, pz, ux, uz, near);
     }
 
     for (const f of list) {
       if (!f.on) continue;
       f.life -= dt;
-      const sway = Math.sin(f.seed + f.life * 3.4) * 1.5;
+      const sway = Math.sin(f.seed + f.life * 3.4) * lerp(1.6, 0.6, f.near || 0);
       f.x += (f.vx - uz * sway) * dt;
       f.z += (f.vz + ux * sway) * dt;
       f.y += (f.vy + Math.sin(f.seed + f.life * 5.2) * 0.4) * dt;
       f.m.position.set(f.x, f.y, f.z);
       const t = 1 - f.life / f.max;
       const fade = Math.min(1, t * 5) * Math.min(1, (1 - t) * 3.4);
-      // 一闪一闪，才像萤火虫
+      // 一闪一闪，才像萤火虫；越近越亮
       const flick = 0.62 + 0.38 * Math.sin(this.time * 9 + f.seed * 3.1);
-      f.m.material.opacity = Math.min(1, fade * (0.55 + 0.45 * flick) * (1 + this.world.night * 0.35));
+      f.m.material.opacity = Math.min(1, fade * (0.55 + 0.45 * flick) * (1 + this.world.night * 0.35) * (1 + (f.near || 0) * 0.5));
       if (f.life <= 0 || Math.hypot(f.x - s.x, f.z - s.z) < 2.2) {
         f.on = false;
         f.m.visible = false;
@@ -904,12 +944,14 @@ class Game {
     }
     m.visible = true;
     const d = Math.hypot(this.player.x - s.x, this.player.z - s.z);
+    const near = clamp(1 - d / 30, 0, 1); // 越近提示越强
     m.position.y = Math.sin(s.t * 1.6) * 0.06;
     m.userData.ring.rotation.z += dt * 0.8;
-    m.userData.ring.material.opacity = 0.24 + 0.18 * Math.sin(s.t * 2.4);
-    m.userData.glow.material.opacity = 0.36 + 0.2 * Math.sin(s.t * 2.8);
+    m.userData.ring.material.opacity = (0.24 + 0.18 * Math.sin(s.t * 2.4)) * (1 + near * 0.6);
+    m.userData.glow.material.opacity = (0.36 + 0.2 * Math.sin(s.t * 2.8)) * (1 + near * 0.7);
+    m.userData.glow.scale.setScalar(6 + near * 3);
     if (m.userData.beam) {
-      m.userData.beam.material.opacity = (0.24 + 0.1 * Math.sin(s.t * 1.7)) * (1 + this.world.night * 0.5);
+      m.userData.beam.material.opacity = (0.24 + 0.1 * Math.sin(s.t * 1.7)) * (1 + this.world.night * 0.5) * (1 + near * 0.6);
       m.userData.beam.rotation.y += dt * 0.35;
     }
     const p = $('prompt');
@@ -1286,7 +1328,7 @@ class Game {
     this.state = 'play';
     this.stateT = 0;
     this.rogue.zoneIndex = 0;
-    this.rogue.applyZone();
+    this.rogue.applyZone(true); // 新周目也随机出生点
     this.player.hp = this.rogue.stats.maxHp;
     this.syncHearts();
     $('win').classList.remove('on');
@@ -1405,6 +1447,7 @@ class Game {
     // 但让纸片继续翻面并重绘，避免暂停背景是半成品
     if (this.state === 'pick' || this.state === 'shop') {
       this.world.update(dt, this.player.x, this.player.z);
+      this.updateWall(dt);
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -1503,6 +1546,7 @@ class Game {
       this.updateStele(dt);
       this.updateFlies(dt);
       this.updateWorldProps(dt);
+      this.updateWall(dt);
     }
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -1794,6 +1838,8 @@ function installDebug(game) {
       puzzle: game.rogue.puzzle ? { open: game.rogue.puzzle.open, lit: game.rogue.puzzle.runes.filter((r) => r.on).length } : null,
       wild: game.enemies.filter((e) => e.wild && !e.dead).length,
       revealR: game.world.revealR,
+      biome: game.world.forceBiome,
+      wallAnim: game.wallAnim ? game.wallAnim.dir : 0,
       darts: game.shots.list.length,
       pools: game.pools.list.length,
       enemies: game.enemies.map((e) => ({ id: e.id, kind: e.kind, sub: e.sub || null, hp: e.hp, maxHp: e.maxHp, state: e.state, phase: e.phase, x: +e.x.toFixed(2), z: +e.z.toFixed(2) })),

@@ -103,16 +103,16 @@ class BossBase {
 
   /** 第一阶段出手更慢 */
   coolAt(sec) {
-    return sec * (this.phase === 1 ? 1.85 : 1);
+    return sec * (this.phase === 1 ? 1.85 : 0.82);
   }
 
   /** 第一阶段弹幕更稀、更慢 */
   weakN(n) {
-    return this.phase === 1 ? Math.max(3, Math.round(n * 0.6)) : n;
+    return this.phase === 1 ? Math.max(3, Math.round(n * 0.6)) : Math.round(n * 1.35);
   }
 
   weakSp(speed) {
-    return this.phase === 1 ? speed * 0.78 : speed;
+    return this.phase === 1 ? speed * 0.78 : speed * 1.18;
   }
 
   /** 环形弹幕。 */
@@ -208,7 +208,7 @@ class BossBase {
 // ---------------------------------------------------------------- 墨团巨像
 class SlimeKing extends BossBase {
   constructor(x, z, loop) {
-    super('slimeking', x, z, { key: 'slimeking', name: '墨团巨像', hp: 170 * loop, dmg: 2 });
+    super('slimeking', x, z, { key: 'slimeking', name: '墨团巨像', hp: 270 * loop, dmg: 2 });
     this.group = body([
       part(P.ico1, INK, { y: 1.1, sx: 3.0, sy: 2.3, sz: 2.8 }),
       part(P.ico1, INK2, { y: 1.5, x: -0.5, z: -0.3, sx: 0.9, sy: 0.7, sz: 0.9 }),
@@ -279,7 +279,7 @@ class SlimeKing extends BossBase {
 // ---------------------------------------------------------------- 纸蛾母
 class MothQueen extends BossBase {
   constructor(x, z, loop) {
-    super('mothqueen', x, z, { key: 'mothqueen', name: '纸蛾母', hp: 150 * loop, dmg: 2 });
+    super('mothqueen', x, z, { key: 'mothqueen', name: '纸蛾母', hp: 240 * loop, dmg: 2 });
     this.group = body([
       part(P.box, INK, { y: 1.4, sx: 0.5, sy: 0.5, sz: 2.2 }),
       part(P.ico, RED, { y: 1.45, z: 1.25, sx: 0.7, sy: 0.6, sz: 0.7 }),
@@ -359,7 +359,7 @@ class MothQueen extends BossBase {
 // ---------------------------------------------------------------- 墨菇王
 class SporeKing extends BossBase {
   constructor(x, z, loop) {
-    super('sporeking', x, z, { key: 'sporeking', name: '墨菇王', hp: 165 * loop, dmg: 2 });
+    super('sporeking', x, z, { key: 'sporeking', name: '墨菇王', hp: 265 * loop, dmg: 2 });
     this.group = body([
       part(P.taper, BONE, { y: 0.75, sx: 0.95, sy: 1.5, sz: 0.95 }),
       part(P.dome, INK, { y: 1.5, sx: 3.0, sy: 1.8, sz: 3.0 }),
@@ -434,7 +434,7 @@ class SporeKing extends BossBase {
 // ---------------------------------------------------------------- 灯影
 class LanternWraith extends BossBase {
   constructor(x, z, loop) {
-    super('lanternwraith', x, z, { key: 'lanternwraith', name: '灯影', hp: 155 * loop, dmg: 2 });
+    super('lanternwraith', x, z, { key: 'lanternwraith', name: '灯影', hp: 250 * loop, dmg: 2 });
     this.group = body([
       part(P.taper, INK, { y: 1.0, sx: 1.5, sy: 2.0, sz: 1.5 }),
       part(P.ico1, INK, { y: 2.1, sx: 0.8, sy: 0.85, sz: 0.8 }),
@@ -504,7 +504,7 @@ class LanternWraith extends BossBase {
 // ---------------------------------------------------------------- 墨染巨兽（终章）
 class InkBeast extends BossBase {
   constructor(x, z, loop) {
-    super('inkbeast', x, z, { key: 'inkbeast', name: '墨染巨兽', hp: 220 * loop, dmg: 2 });
+    super('inkbeast', x, z, { key: 'inkbeast', name: '墨染巨兽', hp: 350 * loop, dmg: 2 });
     this.group = body([
       part(P.ico1, INK, { y: 1.25, sx: 3.3, sy: 2.7, sz: 3.0 }),
       part(P.ico1, '#1c130d', { y: 0.7, sx: 3.7, sy: 1.5, sz: 3.3 }),
@@ -625,4 +625,5 @@ export const BOSS_NAMES = {
   lanternwraith: '灯影',
   inkbeast: '墨染巨兽',
 };
+
 

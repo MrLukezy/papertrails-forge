@@ -34,6 +34,14 @@ try {
   check('开局带 1 瓶回血药', s.potions.heal === 1, JSON.stringify(s.potions));
   check('四个装备槽初始为空', Object.values(s.equipped).every((x) => x === null), JSON.stringify(s.equipped));
 
+  // 出生点每次随机：重开一局，坐标应不同
+  const spawn1 = { x: s.x, z: s.z };
+  await page.evaluate(() => { window.__pt.game().restart(); window.__pt.god(true); });
+  await sleep(900);
+  const spawn2 = await page.evaluate(() => { const t = window.__pt.state(); return { x: t.x, z: t.z }; });
+  check('出生点每次随机', Math.hypot(spawn1.x - spawn2.x, spawn1.z - spawn2.z) > 1, `${spawn1.x},${spawn1.z} → ${spawn2.x},${spawn2.z}`);
+  s = await page.evaluate(() => window.__pt.state());
+
   // 零散野怪：很少、可打、给金币和经验（先把索敌距离归零，避免自动攻击抢杀）
   await page.evaluate(() => { window.__pt.game().rogue.stats.range = 0; window.__pt.wildNow(); });
   await sleep(500);

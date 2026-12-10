@@ -87,17 +87,27 @@ export class Rogue {
     if (g.updateHud) g.updateHud();
   }
 
-  /** 换群系、清场，回到「无限世界探索」，放石碑 / 商人 / 解谜 */
+  /** 开局 / 重开：切到本折群系、随机出生点，再进入探索 */
   applyZone(first = false) {
     const g = this.game;
-    const z = this.zone;
     this.arena = null;
+    if (g.removeArena) g.removeArena();
+    g.world.keepClear = null;
+    g.world.setZone(this.zone);
+    if (first) {
+      // 出生点每次随机（群系由 setZone 强制，不受坐标影响）
+      g.player.x = (Math.random() - 0.5) * 120;
+      g.player.z = (Math.random() - 0.5) * 120;
+    }
+    this.enterExplore(first);
+  }
+
+  /** 进入探索态：清场 + 放石碑 / 商人 / 解谜。不切群系、不挪玩家（Boss 后原地保留） */
+  enterExplore(first = false) {
+    const g = this.game;
     this.stele = null;
     this.merchant = null;
     this.puzzle = null;
-    if (g.removeArena) g.removeArena();
-    g.world.keepClear = null;
-    g.world.setZone(z);
     g.bullets.clearInk();
     for (const e of g.enemies) g.scene.remove(e.group);
     g.enemies.length = 0;
@@ -106,10 +116,6 @@ export class Rogue {
     if (g.hideStele) g.hideStele();
     if (g.hideMerchant) g.hideMerchant();
     if (g.hidePuzzle) g.hidePuzzle();
-    if (first) {
-      g.player.x = 0;
-      g.player.z = 0;
-    }
     g.player.hp = Math.min(g.player.hp, this.stats.maxHp);
     this.pending.length = 0;
     this.spawnT = 0;
@@ -169,22 +175,24 @@ export class Rogue {
     if (g.buildPuzzle) g.buildPuzzle(this.puzzle);
   }
 
-  /** 触摸石碑：把此处圈成领地，开始第一波 */
+  /** 触摸石碑：切到本折群系 + 整体翻板 + 围墙拔地而起，开始第一波 */
   activateStele() {
     if (!this.stele || this.stage !== 'explore') return false;
     const g = this.game;
+    // 触碑才切群系：Boss 倒下后原地保留旧群系，直到玩家找到下一块碑
+    g.world.setZone(this.zone);
     this.arena = { x: this.stele.x, z: this.stele.z, r: ARENA_R };
     this.stele = null;
     if (g.hideStele) g.hideStele();
     // 围墙那一圈不长立牌
     g.world.keepClear = { x: this.arena.x, z: this.arena.z, r: this.arena.r, w: 1.6 };
-    g.world.clear();
-    g.buildArena();
+    if (g.arenaFlip) g.arenaFlip(this.arena); // 整体翻板波
+    g.buildArena(); // 围墙拔地而起
     g.clampArena(g.player);
-    // 圈地后野怪 / 商人 / 解谜让位给战斗
+    // 圈地后野怪让位给战斗
     for (const e of g.enemies) if (e.wild) e.dead = true;
     g.banner('领地圈定', `${this.zone.name} · 三波之后见它`, 2.4);
-    g.shake(0.4);
+    g.shake(0.5);
     g.sfx('roar');
     g.log.push({ t: g.time, ev: 'stele', zone: this.zone.key });
     this.beginWave(1);
@@ -241,22 +249,24 @@ export class Rogue {
     g.updateHud();
   }
 
-  /** Boss 倒下：领地消散，回到世界自己找下一块石碑（最后一折通关）。
-   *  换区会清场，必须延时到本帧迭代结束之后再做。 */
+  /** Boss 倒下：只撤墙、不切场地。原地保留旧群系，下一块石碑靠玩家自己探索。
+   *  清场延时到本帧迭代结束之后，避免在子弹/敌人遍历中途清数组。 */
   bossDefeated() {
     const g = this.game;
     this.boss = null;
     this.stage = 'clear';
+    this.arena = null;
+    if (g.retractArena) g.retractArena(); // 围墙缓缓撤下
     if (isFinalZone(this.zoneIndex)) {
       g.later(900, () => g.victory());
       return;
     }
-    g.toast('领地消散了 · 去世界里找下一块石碑');
+    g.toast('领地散了 · 下一块石碑在更远的纸页里');
     g.later(1100, () => {
-      if (g.state !== 'play' && g.state !== 'pick') return;
+      if (g.state !== 'play' && g.state !== 'pick' && g.state !== 'shop') return;
       this.zoneIndex++;
-      g.banner(`第 ${this.zoneIndex + 1} 折 · ${this.zone.name}`, '石碑藏在更远的纸页里', 3.0);
-      this.applyZone();
+      g.banner(`第 ${this.zoneIndex + 1} 折 · ${this.zone.name}`, '石碑藏在更远的纸页里 · 自己去找', 3.0);
+      this.enterExplore(false); // 不切群系、不挪玩家，只清场放新碑
     });
   }
 
@@ -299,15 +309,20 @@ export class Rogue {
     this.game.updateHud();
   }
 
-  /** 击杀结算：金币 + 随机掉落（野怪掉率更高）。返回事件列表给 game 做表现。 */
+  /** 击杀结算：金币 + 随机掉落（野怪掉率更高；Boss 给大量金币 + 保底金箔装备）。 */
   onKill(e) {
     const boss = e.kind === 'boss';
     const wild = !!e.wild;
-    const base = boss ? 40 + this.zoneIndex * 12 : wild ? 3 + ((Math.random() * 3) | 0) : 2 + ((Math.random() * 2) | 0);
+    const base = boss ? 90 + this.zoneIndex * 30 : wild ? 3 + ((Math.random() * 3) | 0) : 2 + ((Math.random() * 2) | 0);
     const gold = Math.round(base * this.coinMul);
     this.gold += gold;
     const events = [{ type: 'gold', n: gold }];
-    if (!boss) {
+    if (boss) {
+      // Boss 必给一件金箔装备，60% 再给一件彩笺以上，外加一瓶回血
+      events.push({ type: 'gear', item: rollItem(this.zoneIndex, (this.stats.luck || 0) + 0.3, 2) });
+      if (Math.random() < 0.6) events.push({ type: 'gear', item: rollItem(this.zoneIndex, 0.3, 1) });
+      events.push({ type: 'potion', kind: 'heal' });
+    } else {
       const luck = this.stats.luck || 0;
       const r = Math.random();
       const gearP = wild ? 0.1 + luck * 0.3 : 0.035;

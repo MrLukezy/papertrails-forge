@@ -17,10 +17,10 @@ const NAMES = {
   charm: [['平安纸签', '墨点符', '折角书签'], ['彩笺福签', '朱印纸符', '回纹书扣'], ['金箔天书残页', '墨凤尾签', '万象纸印']],
 };
 
-/** 掷一件装备：zone 越深 / luck 越高，越容易出高档。 */
-export function rollItem(zone = 0, luck = 0) {
+/** 掷一件装备：zone 越深 / luck 越高，越容易出高档。minRarity 保底稀有度（Boss 掉落用）。 */
+export function rollItem(zone = 0, luck = 0, minRarity = 0) {
   const r = Math.random() + zone * 0.045 + luck * 0.5;
-  const rarity = r > 0.94 ? 2 : r > 0.66 ? 1 : 0;
+  const rarity = Math.max(minRarity, r > 0.94 ? 2 : r > 0.66 ? 1 : 0);
   const m = RARITY[rarity].mul * (1 + zone * 0.1);
   const slot = SLOTS[(Math.random() * SLOTS.length) | 0];
   const it = { slot, rarity, name: NAMES[slot][rarity][(Math.random() * 3) | 0] };
