@@ -45,6 +45,7 @@ class BossBase {
     this.stateT = 0;
     this.cool = 1.6;
     this.hitT = 0;
+    this.flashCd = 0;
     this.slowT = 0;
     this.def = { dmg: spec.dmg ?? 2, score: 500, boss: true };
     this.bar = null;
@@ -61,8 +62,12 @@ class BossBase {
   damage(n, dx, dz, game) {
     if (this.dead) return;
     this.hp -= n;
-    this.hitT = 0.09;
-    this.setFlash(true);
+    // 自动攻击是持续的，闪白要限频，否则整只 Boss 会白成一块看不清出招
+    if (this.flashCd <= 0) {
+      this.hitT = 0.07;
+      this.flashCd = 0.45;
+      this.setFlash(true);
+    }
     if (this.hp <= 0) this.kill(game);
   }
 
@@ -78,12 +83,46 @@ class BossBase {
     return Math.atan2(px - this.x, pz - this.z);
   }
 
+  /** 血量比例 */
+  get ratio() {
+    return this.maxHp > 0 ? this.hp / this.maxHp : 1;
+  }
+
+  /**
+   * 统一两阶段：血量 > 1/3 是第一阶段（攻击明显偏弱），
+   * 只剩最后 1/3 才进第二阶段，用满强度。
+   */
+  get twoPhase() {
+    return this.ratio > 1 / 3 ? 1 : 2;
+  }
+
+  /** 第一阶段接触/冲撞伤害减半（至少 1 颗心） */
+  get atkDmg() {
+    return this.phase === 1 ? Math.max(1, Math.round(this.def.dmg * 0.5)) : this.def.dmg;
+  }
+
+  /** 第一阶段出手更慢 */
+  coolAt(sec) {
+    return sec * (this.phase === 1 ? 1.85 : 1);
+  }
+
+  /** 第一阶段弹幕更稀、更慢 */
+  weakN(n) {
+    return this.phase === 1 ? Math.max(3, Math.round(n * 0.6)) : n;
+  }
+
+  weakSp(speed) {
+    return this.phase === 1 ? speed * 0.78 : speed;
+  }
+
   /** 环形弹幕。 */
   ring(game, n, speed, y = 0.9) {
+    const cnt = this.weakN(n);
+    const sp = this.weakSp(speed);
     const off = Math.random() * TAU;
-    for (let i = 0; i < n; i++) {
-      const a = off + (i / n) * TAU;
-      game.bullets.fireInk(this.x, y, this.z, Math.sin(a), Math.cos(a), speed);
+    for (let i = 0; i < cnt; i++) {
+      const a = off + (i / cnt) * TAU;
+      game.bullets.fireInk(this.x, y, this.z, Math.sin(a), Math.cos(a), sp);
     }
     game.sfx('ring');
     game.shake(0.18);
@@ -91,10 +130,12 @@ class BossBase {
 
   /** 扇形弹幕（朝玩家）。 */
   fan(game, n, spread, speed) {
+    const cnt = this.weakN(n);
+    const sp = this.weakSp(speed);
     const a0 = this.faceTo(game.player.x, game.player.z);
-    for (let i = 0; i < n; i++) {
-      const a = a0 + (n === 1 ? 0 : (i - (n - 1) / 2) * spread);
-      game.bullets.fireInk(this.x, 0.9, this.z, Math.sin(a), Math.cos(a), speed);
+    for (let i = 0; i < cnt; i++) {
+      const a = a0 + (cnt === 1 ? 0 : (i - (cnt - 1) / 2) * spread);
+      game.bullets.fireInk(this.x, 0.9, this.z, Math.sin(a), Math.cos(a), sp);
     }
     game.sfx('spit');
   }
@@ -126,7 +167,7 @@ class BossBase {
     const p = game.player;
     if (!this.hitPlayer && !p.dead && Math.hypot(p.x - this.x, p.z - this.z) < this.r + 0.6) {
       this.hitPlayer = true;
-      game.hurtPlayer(this.def.dmg, 'boss');
+      game.hurtPlayer(this.atkDmg, 'boss');
     }
   }
 
@@ -146,7 +187,7 @@ class BossBase {
   touch(dt, game) {
     const p = game.player;
     if (p.dead) return;
-    if (Math.hypot(p.x - this.x, p.z - this.z) < this.r + 0.42) game.hurtPlayer(this.def.dmg, 'boss');
+    if (Math.hypot(p.x - this.x, p.z - this.z) < this.r + 0.42) game.hurtPlayer(this.atkDmg, 'boss');
   }
 
   finish(dt) {
@@ -156,6 +197,7 @@ class BossBase {
       this.hitT -= dt;
       if (this.hitT <= 0) this.setFlash(false);
     }
+    if (this.flashCd > 0) this.flashCd -= dt;
     if (this.slowT > 0) this.slowT -= dt;
     if (this.knock > 0) this.knock -= dt;
     this.group.position.set(this.x, this.y, this.z);
@@ -188,7 +230,7 @@ class SlimeKing extends BossBase {
     this.cool -= dt;
     const mul = this.slowT > 0 ? 0.55 : 1;
     const ratio = this.hp / this.maxHp;
-    const phase = ratio > 0.5 ? 1 : 2;
+    const phase = ratio > 1 / 3 ? 1 : 2;
     if (phase !== this.phase) {
       this.phase = phase;
       game.onBossPhase(phase);
@@ -202,7 +244,7 @@ class SlimeKing extends BossBase {
     } else if (this.state === 'hop') {
       const k = 1 - clamp(this.stateT / 0.62, 0, 1);
       this.y = Math.sin(k * Math.PI) * 1.5;
-      const sp = (phase === 2 ? 5.4 : 4.2) * mul;
+      const sp = (phase === 2 ? 5.4 : 3.4) * mul;
       const a = this.faceTo(game.player.x, game.player.z);
       this.x += Math.sin(a) * sp * dt;
       this.z += Math.cos(a) * sp * dt;
@@ -258,7 +300,7 @@ class MothQueen extends BossBase {
     this.cool -= dt;
     const mul = this.slowT > 0 ? 0.55 : 1;
     const ratio = this.hp / this.maxHp;
-    const phase = ratio > 0.55 ? 1 : 2;
+    const phase = ratio > 1 / 3 ? 1 : 2;
     if (phase !== this.phase) {
       this.phase = phase;
       game.onBossPhase(phase);
@@ -269,7 +311,7 @@ class MothQueen extends BossBase {
 
     if (this.state === 'roar') {
       this.y = this.hover + Math.sin((1 - this.stateT / 0.8) * Math.PI) * 0.5;
-      if (this.stateT <= 0) { this.state = 'hover'; this.cool = 0.6; }
+      if (this.stateT <= 0) { this.state = 'hover'; this.cool = this.coolAt(0.6); }
     } else if (this.state === 'hover') {
       const a = this.faceTo(game.player.x, game.player.z);
       this.rot = angleDamp(this.rot, a, 5, dt);
@@ -289,7 +331,7 @@ class MothQueen extends BossBase {
     } else if (this.state === 'charge') {
       this.stepCharge(dt, game);
       this.y = 0.35;
-      if (this.stateT <= 0) { this.state = 'hover'; this.cool = 0.9; this.y = this.hover; }
+      if (this.stateT <= 0) { this.state = 'hover'; this.cool = this.coolAt(0.9); this.y = this.hover; }
     } else if (this.state === 'swell') {
       this.y = this.hover;
       if (this.stateT <= 0) { this.state = 'spiral'; this.stateT = 2.2; this.spiralT = 0; this.spiralA = this.rot; }
@@ -305,7 +347,7 @@ class MothQueen extends BossBase {
         }
       }
       this.y = this.hover + Math.sin(this.t * 8) * 0.06;
-      if (this.stateT <= 0) { this.state = 'hover'; this.cool = 1.1; }
+      if (this.stateT <= 0) { this.state = 'hover'; this.cool = this.coolAt(1.1); }
     }
 
     this.touch(dt, game);
@@ -335,7 +377,7 @@ class SporeKing extends BossBase {
     this.cool -= dt;
     const mul = this.slowT > 0 ? 0.55 : 1;
     const ratio = this.hp / this.maxHp;
-    const phase = ratio > 0.5 ? 1 : 2;
+    const phase = ratio > 1 / 3 ? 1 : 2;
     if (phase !== this.phase) {
       this.phase = phase;
       game.onBossPhase(phase);
@@ -366,7 +408,7 @@ class SporeKing extends BossBase {
         const n = this.phase === 2 ? 7 : 5;
         this.fan(game, n, 0.16, 6.2);
         game.shake(0.16);
-        this.cool = this.phase === 2 ? 1.5 : 2.1;
+        this.cool = this.coolAt(this.phase === 2 ? 1.5 : 2.1);
         this.state = 'chase';
       }
     } else if (this.state === 'chase') {
@@ -374,7 +416,7 @@ class SporeKing extends BossBase {
       this.y = Math.abs(Math.sin(this.t * 2.2)) * 0.1;
       if (this.cool <= 0) {
         this.state = 'keep';
-        this.cool = this.phase === 2 ? 1.5 : 2.1;
+        this.cool = this.coolAt(this.phase === 2 ? 1.5 : 2.1);
       } else if (this.phase === 2 && Math.random() < dt * 2.2) {
         // 毒圈：三块墨迹落在玩家附近，踩上去掉血
         const px = game.player.x + (Math.random() - 0.5) * 6;
@@ -410,7 +452,7 @@ class LanternWraith extends BossBase {
     this.stateT -= dt;
     this.cool -= dt;
     const ratio = this.hp / this.maxHp;
-    const phase = ratio > 0.5 ? 1 : 2;
+    const phase = ratio > 1 / 3 ? 1 : 2;
     if (phase !== this.phase) {
       this.phase = phase;
       game.onBossPhase(phase);
@@ -442,7 +484,7 @@ class LanternWraith extends BossBase {
         game.confetti.burst(this.x, 1.2, this.z, 20, ['#ffc45a', '#fbf6ea'], 5, 1);
         this.ring(game, this.phase === 2 ? 12 : 8, 5.0);
         this.state = 'chase';
-        this.cool = 1.4;
+        this.cool = this.coolAt(1.4);
       }
     } else if (this.state === 'aim') {
       this.rot = this.faceTo(game.player.x, game.player.z);
@@ -450,7 +492,7 @@ class LanternWraith extends BossBase {
     } else if (this.state === 'charge') {
       this.stepCharge(dt, game);
       this.y = 0.2;
-      if (this.stateT <= 0) { this.state = 'chase'; this.cool = 1.1; }
+      if (this.stateT <= 0) { this.state = 'chase'; this.cool = this.coolAt(1.1); }
     }
 
     this.touch(dt, game);
@@ -485,7 +527,7 @@ class InkBeast extends BossBase {
     this.cool -= dt;
     const mul = this.slowT > 0 ? 0.55 : 1;
     const ratio = this.hp / this.maxHp;
-    const phase = ratio > 0.62 ? 1 : ratio > 0.32 ? 2 : 3;
+    const phase = ratio > 1 / 3 ? 1 : 2;
     if (phase !== this.phase) {
       this.phase = phase;
       game.onBossPhase(phase);
@@ -503,7 +545,7 @@ class InkBeast extends BossBase {
       this.rot = angleDamp(this.rot, a, 5, dt);
       this.y = Math.abs(Math.sin(this.t * 2.6)) * 0.18;
       if (this.cool <= 0) {
-        const opts = phase === 1 ? ['charge', 'ring'] : phase === 2 ? ['charge', 'ring', 'spiral', 'summon'] : ['charge', 'ring', 'spiral', 'charge', 'ring'];
+        const opts = phase === 1 ? ['charge', 'ring'] : ['charge', 'ring', 'spiral', 'summon', 'charge', 'ring'];
         let pick = opts[(Math.random() * opts.length) | 0];
         if (pick === this.last) pick = opts[(Math.random() * opts.length) | 0];
         if (pick === 'summon' && game.enemies.filter((e) => e !== this && !e.dead).length >= 4) pick = 'ring';
@@ -515,7 +557,7 @@ class InkBeast extends BossBase {
     } else if (this.state === 'aim') {
       this.rot = angleDamp(this.rot, a, 9, dt);
       this.y = 0.1;
-      if (this.stateT <= 0) { this.startCharge(15, 0.78); this.chain = phase === 3 ? 2 : 1; }
+      if (this.stateT <= 0) { this.startCharge(15, 0.78); this.chain = phase === 2 ? 2 : 1; }
     } else if (this.state === 'charge') {
       this.stepCharge(dt, game);
       if (this.stateT <= 0) {
@@ -554,7 +596,7 @@ class InkBeast extends BossBase {
       this.spiralA += dt * (2.6 + phase * 0.5);
       while (this.spiralT <= 0) {
         this.spiralT += 0.09;
-        const arms = phase === 3 ? 4 : 3;
+        const arms = phase === 2 ? 4 : 3;
         for (let i = 0; i < arms; i++) {
           const ang = this.spiralA + (i / arms) * TAU;
           game.bullets.fireInk(this.x, 0.9, this.z, Math.sin(ang), Math.cos(ang), 4.8 + phase * 0.3);
@@ -583,3 +625,4 @@ export const BOSS_NAMES = {
   lanternwraith: '灯影',
   inkbeast: '墨染巨兽',
 };
+

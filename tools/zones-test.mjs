@@ -39,14 +39,15 @@ try {
     const [key, bossName] = EXPECT[zi];
     let s = await page.evaluate(() => window.__pt.state());
     check(`第 ${zi + 1} 折地形`, s.zone.key === key && s.zone.index === zi, `${s.zone.name}（${s.zone.key}）`);
+    check(`第 ${zi + 1} 折至少三波再打 Boss`, s.waves >= 3, `${s.waves} 波`);
 
     await page.evaluate(() => window.__pt.bossNow());
     await page.waitForFunction("window.__pt.state().stage === 'boss'", { timeout: 20000 });
     s = await page.evaluate(() => window.__pt.state());
     check(`第 ${zi + 1} 折 Boss = ${bossName}`, s.boss && s.boss.name === bossName, s.boss && `${s.boss.name} hp=${s.boss.maxHp}`);
 
-    // 打一阵，确认 Boss 会出招（状态机在跑）
-    await sleep(1400);
+    // 打一阵，确认 Boss 会出招（场地变大 + 一阶段被削弱，多等一会儿）
+    await sleep(2800);
     s = await page.evaluate(() => window.__pt.state());
     const acting = !!s.boss && s.boss.hp < s.boss.maxHp;
     check(`第 ${zi + 1} 折 Boss 会动会打`, acting, `hp=${s.boss && Math.round(s.boss.hp)}/${s.boss && s.boss.maxHp} state=${s.boss && s.boss.state}`);
@@ -89,3 +90,4 @@ try {
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${failed.length ? 'ZONES TEST: FAIL' : 'ZONES TEST: PASS'}  (${results.length - failed.length}/${results.length})`);
 process.exit(failed.length ? 1 : 0);
+

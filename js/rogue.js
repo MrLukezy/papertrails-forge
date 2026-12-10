@@ -4,6 +4,8 @@
 import { ZONES, zoneAt, isFinalZone } from './zones.js';
 import { baseStats, rollUpgrades, UPGRADES, xpNeed } from './upgrades.js';
 import { makeBoss } from './bosses.js';
+import { ARENA_R } from './config.js';
+import { TAU } from './util.js';
 
 export class Rogue {
   constructor(game) {
@@ -11,7 +13,7 @@ export class Rogue {
     this.stats = baseStats();
     this.taken = {};
     this.zoneIndex = 0;
-    this.arena = { x: 0, z: 0, r: 10.5 };
+    this.arena = { x: 0, z: 0, r: ARENA_R };
     this.reset();
   }
 
@@ -45,7 +47,7 @@ export class Rogue {
   applyZone() {
     const g = this.game;
     const z = this.zone;
-    this.arena = { x: 0, z: 0, r: 10.5 };
+    this.arena = { x: 0, z: 0, r: ARENA_R };
     g.world.setZone(z);
     g.bullets.clearInk();
     for (const e of g.enemies) g.scene.remove(e.group);
@@ -93,7 +95,19 @@ export class Rogue {
     const a = Math.random() * Math.PI * 2;
     const spec = this.zone.boss;
     const hpMul = 1 + this.zoneIndex * 0.12;
-    const boss = makeBoss(spec, Math.sin(a) * 6, Math.cos(a) * 6, g.loop * hpMul);
+    // 刷在玩家前方一圈，场地大了不能还从原点冒出来
+    const rr = 12;
+    let bx = g.player.x + Math.sin(a) * rr;
+    let bz = g.player.z + Math.cos(a) * rr;
+    const dx = bx - this.arena.x;
+    const dz = bz - this.arena.z;
+    const d = Math.hypot(dx, dz);
+    const lim = this.arena.r - 4;
+    if (d > lim && d > 0.001) {
+      bx = this.arena.x + (dx / d) * lim;
+      bz = this.arena.z + (dz / d) * lim;
+    }
+    const boss = makeBoss(spec, bx, bz, g.loop * hpMul);
     boss.hp = boss.maxHp = Math.round(boss.maxHp);
     g.scene.add(boss.group);
     g.enemies.push(boss);
@@ -112,7 +126,8 @@ export class Rogue {
     this.stage = 'gate';
     this.boss = null;
     const a = Math.random() * Math.PI * 2;
-    this.gate = { x: Math.sin(a) * (this.arena.r - 1.6), z: Math.cos(a) * (this.arena.r - 1.6), t: 0 };
+    const gr = this.arena.r * 0.82;
+    this.gate = { x: Math.sin(a) * gr, z: Math.cos(a) * gr, r: gr, t: 0 };
     g.toast('纸门开了 · 走进去进入下一折');
     g.updateHud();
   }
@@ -180,9 +195,20 @@ export class Rogue {
         if (this.spawnT <= 0) {
           this.spawnT = 0.32;
           const kind = this.pending.shift();
-          const a = Math.random() * Math.PI * 2;
-          const r = 6 + Math.random() * 3.5;
-          g.spawnEnemy(kind, Math.sin(a) * r, Math.cos(a) * r, true);
+          // 场地变大了：刷在玩家外围一圈，而不是场地中心附近
+          const a = Math.random() * TAU;
+          const rr = 12 + Math.random() * 4;
+          let sx = g.player.x + Math.sin(a) * rr;
+          let sz = g.player.z + Math.cos(a) * rr;
+          const dx = sx - this.arena.x;
+          const dz = sz - this.arena.z;
+          const d = Math.hypot(dx, dz);
+          const lim = this.arena.r - 2.5;
+          if (d > lim && d > 0.001) {
+            sx = this.arena.x + (dx / d) * lim;
+            sz = this.arena.z + (dz / d) * lim;
+          }
+          g.spawnEnemy(kind, sx, sz, true);
         }
       } else if (!g.enemies.some((e) => !e.dead)) {
         this.spawnT -= dt;
@@ -198,3 +224,5 @@ export class Rogue {
     }
   }
 }
+
+

@@ -269,6 +269,37 @@
       }
       #fatal.on { display: block; }
 
+      /* 场外目标指示：场地变大以后靠它在屏幕边缘指路 */
+      #pointer {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        z-index: 6;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        color: #ffe9b8;
+        text-shadow: 0 1px 6px #140a00cc;
+      }
+      #pointer.on { display: flex; }
+      #pointer b {
+        font-size: 22px;
+        line-height: 1;
+        font-weight: 400;
+        transform-origin: 50% 55%;
+        filter: drop-shadow(0 0 6px #ffb648aa);
+      }
+      #pointer i {
+        font-style: normal;
+        font-size: 10.5px;
+        letter-spacing: 0.18em;
+        white-space: nowrap;
+        opacity: 0.9;
+      }
+
       /* 自绘光标 */
       #cursor {
         position: fixed;
@@ -444,6 +475,8 @@
     </div>
 
     <div id="fatal" class="tag"></div>
+
+    <div id="pointer"><b>▲</b><i>纸门</i></div>
 
     <div id="stickZone"><div id="stick"><div id="knob"></div></div><div id="stickHint">按住拖动走位</div></div>
 

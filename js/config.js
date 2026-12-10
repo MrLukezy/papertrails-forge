@@ -2,9 +2,10 @@
 
 export const TILE = 2; // 单块纸片边长（世界单位）
 export const CHUNK = 8; // 区块边长（块），仅用于统计「已探索」
-export const R_REVEAL = 7.6; // 展开半径（块）：进入后纸片与立牌弹起（要盖满镜头视野，否则远处纸片是翻面朝上的牛皮色）
-export const R_PRESENT = 8.2; // 存在半径（块）：超出后折叠并回收（视野要盖住区域围墙外侧）
-export const MAX_TILES = 300; // 同时存在的纸片上限（含折叠中的）
+export const R_REVEAL = 13.5; // 展开半径（块）：进入后纸片与立牌弹起（要盖住整块战斗场地，否则远处纸片是翻面朝上的牛皮色）
+export const R_PRESENT = 15; // 存在半径（块）：超出后折叠并回收（视野要盖住区域围墙外侧）
+export const MAX_TILES = 800; // 同时存在的纸片上限（含折叠中的）
+export const ARENA_R = 26; // 单个区域的战斗半径（场地面积约 2120 平方单位）
 export const SEED = 20261209;
 
 export const C = {
@@ -35,5 +36,6 @@ export const WAVES = [
 ];
 
 export const BOSS_NAME = '墨染巨兽';
+
 
 

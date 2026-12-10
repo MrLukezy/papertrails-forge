@@ -14,7 +14,7 @@ export function baseStats() {
     critMul: 2,
     explode: 0,      // 命中爆炸半径（0 不炸）
     slow: 0,         // 命中减速秒数
-    range: 11.5,     // 自动索敌距离
+    range: 14.5,     // 自动索敌距离（场地变大后要够得着）
     move: 1,         // 移速倍率
     maxHp: 6,
     pickup: 2.0,     // 拾取半径

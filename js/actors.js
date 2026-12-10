@@ -421,6 +421,7 @@ export class Enemy {
     this.t = Math.random() * 10;
     this.age = 0;
     this.hitT = 0;
+    this.flashCd = 0;
     this.knock = 0;
     this.kx = 0;
     this.kz = 0;
@@ -452,8 +453,12 @@ export class Enemy {
   damage(n, dirX, dirZ, game) {
     if (this.dead) return;
     this.hp -= n;
-    this.hitT = 0.1;
-    this.setFlash(true);
+    // 连续挨打时不要一直白成一块：限制闪白频率
+    if (this.flashCd <= 0) {
+      this.hitT = 0.08;
+      this.flashCd = 0.5;
+      this.setFlash(true);
+    }
     if (this.kind !== 'boss') {
       this.knock = 0.16;
       const k = this.kind === 'spitter' ? 3 : 7;
@@ -479,6 +484,7 @@ export class Enemy {
       this.hitT -= dt;
       if (this.hitT <= 0) this.setFlash(false);
     }
+    if (this.flashCd > 0) this.flashCd -= dt;
     let dx = px - this.x;
     let dz = pz - this.z;
     let d = Math.hypot(dx, dz) || 0.001;
@@ -703,3 +709,5 @@ export class Enemy {
 }
 
 export { INK, INK2, lerp, damp, rng, PLAYER, C };
+
+

@@ -42,8 +42,8 @@ try {
   s = await page.evaluate(() => window.__pt.state());
   check('第一波刷怪', s.enemies.length > 0, `enemies=${s.enemies.length}`);
 
-  // 自动攻击：玩家不动，纸钉应该自己飞出去
-  await sleep(1500);
+  // 自动攻击：玩家不动，纸钉应该自己飞出去（场地变大，等怪走近一点）
+  await sleep(2600);
   const fired = await page.evaluate(() => {
     const st = window.__pt.state();
     return { darts: st.darts, hitsHp: st.enemies.map((e) => e.hp) };
@@ -54,10 +54,22 @@ try {
   // 升级：连续清怪直到出现三选一
   let picked = false;
   let offerCount = 0;
+  let pauseOk = false;
+  let pauseNote = '没赶上选卡';
   for (let i = 0; i < 14; i++) {
     const st = await page.evaluate(() => window.__pt.state());
     if (st.state === 'pick') {
       offerCount = await page.evaluate(() => document.querySelectorAll('#upgrade .up-card').length);
+      // 选卡期间应该整场冻结：时间、怪的位置都不许动
+      const snap = () => page.evaluate(() => {
+        const s = window.__pt.state();
+        return { t: s.time, hp: s.hp, darts: s.darts, e: s.enemies.map((x) => `${x.id}:${x.x},${x.z}`).join('|') };
+      });
+      const before = await snap();
+      await sleep(900);
+      const after = await snap();
+      pauseOk = before.t === after.t && before.hp === after.hp && before.darts === after.darts && before.e === after.e;
+      pauseNote = `time ${before.t}→${after.t} enemies ${before.e === after.e ? '不动' : '还在动'}`;
       await page.evaluate(() => window.__pt.pickUpgrade(0));
       await sleep(250);
       picked = true;
@@ -68,6 +80,7 @@ try {
   }
   s = await page.evaluate(() => window.__pt.state());
   check('升级三选一', picked && offerCount === 3, `cards=${offerCount} level=${s.level}`);
+  check('选卡时整场暂停（时间/怪/子弹都停）', pauseOk, pauseNote);
   check('升级写入数值', Object.keys(s.upgrades).length > 0, JSON.stringify(s.upgrades));
   check('选卡后恢复游戏', s.state === 'play', `state=${s.state}`);
 
@@ -76,12 +89,19 @@ try {
   await page.waitForFunction("window.__pt.state().stage === 'boss'", { timeout: 15000 });
   s = await page.evaluate(() => window.__pt.state());
   check('区域 Boss 出场', !!s.boss && s.boss.name === '墨团巨像', `${s.boss && s.boss.name} hp=${s.boss && s.boss.maxHp}`);
+  check('Boss 满血时是一阶段（攻击偏弱）', s.boss.phase === 1 && s.boss.dmg === 1, `phase=${s.boss.phase} dmg=${s.boss.dmg}`);
 
-  // 打掉 70% 看阶段
-  await page.evaluate(() => window.__pt.hurtBoss(Math.round(window.__pt.state().boss.maxHp * 0.7)));
+  // 打到 40%：还在一阶段
+  await page.evaluate(() => window.__pt.hurtBoss(Math.round(window.__pt.state().boss.maxHp * 0.6)));
+  await sleep(500);
+  s = await page.evaluate(() => window.__pt.state());
+  check('Boss 剩 40% 血仍是第一阶段', !s.boss || (s.boss.phase === 1 && s.boss.dmg === 1), `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio}`);
+
+  // 只剩最后 1/3：进二阶段，伤害回到满值
+  await page.evaluate(() => window.__pt.hurtBoss(Math.round(window.__pt.state().boss.maxHp * 0.15)));
   await sleep(600);
   s = await page.evaluate(() => window.__pt.state());
-  check('Boss 分阶段', !s.boss || s.boss.phase >= 2, `phase=${s.boss && s.boss.phase}`);
+  check('Boss 剩最后 1/3 才进二阶段且满强度', !s.boss || (s.boss.phase === 2 && s.boss.dmg === 2), `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio} dmg=${s.boss && s.boss.dmg}`);
 
   // 击杀 → 纸门
   await page.evaluate(() => window.__pt.hurtBoss(99999));
@@ -116,6 +136,8 @@ try {
     return { x: st.x, z: st.z, r: st.arena.r };
   });
   check('场地边界生效', Math.hypot(clamped.x, clamped.z) <= clamped.r + 0.5, `pos=${clamped.x},${clamped.z} r=${clamped.r}`);
+  const areaMul = (clamped.r / 10.5) ** 2;
+  check('战斗场地约 5-6 倍面积', areaMul >= 5 && areaMul <= 7, `r=${clamped.r} 面积 ${areaMul.toFixed(1)} 倍`);
 
   // 死亡与重开
   await page.evaluate(() => { window.__pt.god(false); window.__pt.hurtPlayer(99); });

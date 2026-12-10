@@ -76,7 +76,7 @@ class Game {
     this.bgDay = new THREE.Color('#1c130d');
     this.bgNight = new THREE.Color('#0b0a1c');
     this.scene.background = this.bgDay.clone();
-    this.scene.fog = new THREE.Fog('#1c130d', 20, 42);
+    this.scene.fog = new THREE.Fog('#1c130d', 38, 86);
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.5, 90);
     this.camPos = new THREE.Vector3(0, 11, 11);
@@ -243,7 +243,7 @@ class Game {
     $('bossbar').classList.toggle('on', !!this.boss && !this.boss.dead);
     if (this.boss) {
       $('bossfill').style.width = `${clamp(this.boss.hp / this.boss.maxHp, 0, 1) * 100}%`;
-      $('bossname').textContent = `${z.bossName} · 阶段 ${Math.max(1, this.boss.phase)}/3`;
+      $('bossname').textContent = `${z.bossName} · 阶段 ${this.boss.phase >= 2 ? 2 : 1}/2`;
     }
   }
 
@@ -584,7 +584,7 @@ class Game {
     if (!exact) {
       for (let tries = 0; tries < 12; tries++) {
         const a = Math.random() * TAU;
-        const r = 7 + Math.random() * 3.2;
+        const r = 12 + Math.random() * 4;
         const cx = this.player.x + Math.sin(a) * r;
         const cz = this.player.z + Math.cos(a) * r;
         if (this.world.isRevealed(cx, cz)) {
@@ -605,6 +605,11 @@ class Game {
   }
 
   // ------------------------------------------------------------------ 肉鸽
+  /** 当前场地（给 Boss / 怪用的只读引用） */
+  get arena() {
+    return this.rogue ? this.rogue.arena : null;
+  }
+
   /** 把玩家/敌人限制在当前区域内 */
   clampArena(pos) {
     const A = this.rogue && this.rogue.arena;
@@ -864,7 +869,7 @@ class Game {
   }
 
   onBossPhase(phase) {
-    this.banner(phase === 2 ? '巨兽暴怒' : '巨兽狂乱', phase === 2 ? '弹幕加密 · 小怪增援' : '连环冲撞 · 旋转弹幕', 2.2);
+    this.banner(phase === 2 ? '它认真了' : '它还留着余力', phase === 2 ? '弹幕加密 · 冲撞连发 · 召唤增援' : '试探性出手', 2.2);
     this.sfx('roar');
     this.shake(0.45);
     this.confetti.burst(this.boss.x, 1.4, this.boss.z, 40, ['#2a2740', '#4a4470', '#c8552a'], 8, 1.2);
@@ -1008,6 +1013,8 @@ class Game {
   }
 
   step(dt) {
+    // ---- 选构筑时整场暂停：时间、怪、子弹、毒圈、道具全部冻住 ----
+    if (this.state === 'pick') return;
     if (this.hitStop > 0) {
       this.hitStop -= dt;
       dt *= 0.15;
@@ -1122,7 +1129,7 @@ class Game {
         if (e.kind === 'boss') {
           if (e.state === 'charge' && d < e.r + PLAYER.radius + 0.15 && !e.hitPlayer) {
             e.hitPlayer = true;
-            this.hurtPlayer(e.def.dmg, 'boss-charge');
+            this.hurtPlayer(e.hitDmg ?? e.def.dmg, 'boss-charge');
           } else if (e.state !== 'charge' && d < e.r + PLAYER.radius - 0.25) {
             this.hurtPlayer(1, 'boss-touch');
           }
@@ -1223,7 +1230,7 @@ class Game {
     // 竖屏时横向视野会变窄，按比例拉远，保证左右两侧的怪都在画面里
     const asp = this.camera.aspect || 1;
     const aspectFix = asp >= 1 ? 1 : clamp(0.92 / asp, 1, 1.35);
-    const viewH = [13.5, 11, 8.2][this.view] * aspectFix;
+    const viewH = [16.5, 13.5, 10][this.view] * aspectFix;
     this.zoom = damp(this.zoom, this.zoomTarget, 8, dt);
     const dist = viewH * this.zoom;
     const pitch = [0.86, 0.72, 0.5][this.view];
@@ -1281,8 +1288,59 @@ class Game {
       this.hudT = 0.12;
       this.updateHud();
     }
+    this.updatePointer();
 
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** 屏幕边缘的目标指示：纸门或 Boss 跑出画面时指个方向 */
+  updatePointer() {
+    const el = $('pointer');
+    if (!el) return;
+    const r = this.rogue;
+    let tx = 0;
+    let tz = 0;
+    let label = '';
+    if (r && r.stage === 'gate' && r.gate) {
+      tx = r.gate.x;
+      tz = r.gate.z;
+      label = '纸门';
+    } else if (this.boss && !this.boss.dead) {
+      tx = this.boss.x;
+      tz = this.boss.z;
+      label = 'Boss';
+    } else {
+      el.classList.remove('on');
+      return;
+    }
+    const v = (this._pv || (this._pv = new THREE.Vector3())).set(tx, 0.9, tz).project(this.camera);
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const behind = v.z > 1;
+    let dx = v.x;
+    let dy = -v.y;
+    if (behind) {
+      dx = -dx;
+      dy = -dy;
+    }
+    if (!behind && Math.abs(v.x) < 0.92 && Math.abs(v.y) < 0.88) {
+      el.classList.remove('on');
+      return;
+    }
+    if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) dy = 1;
+    const ang = Math.atan2(dy, dx);
+    const cs = Math.abs(Math.cos(ang));
+    const sn = Math.abs(Math.sin(ang));
+    const mx = W / 2 - 46;
+    const my = H / 2 - 62;
+    const rad = Math.min(cs > 1e-4 ? mx / cs : 1e9, sn > 1e-4 ? my / sn : 1e9);
+    el.classList.add('on');
+    el.style.left = `${(W / 2 + Math.cos(ang) * rad).toFixed(1)}px`;
+    el.style.top = `${(H / 2 + Math.sin(ang) * rad).toFixed(1)}px`;
+    const arrow = el.firstElementChild;
+    if (arrow) arrow.style.transform = `rotate(${(ang + Math.PI / 2).toFixed(3)}rad)`;
+    const cap = el.lastElementChild;
+    if (cap && cap.textContent !== label) cap.textContent = label;
   }
 }
 
@@ -1308,6 +1366,7 @@ function installDebug(game) {
       arenaWall: !!game.wall,
       zone: { index: game.rogue.zoneIndex, key: game.rogue.zone.key, name: game.rogue.zone.name, boss: game.rogue.zone.boss },
       stage: game.rogue.stage,
+      waves: game.rogue.zone.waves.length,
       level: game.rogue.level,
       xp: game.rogue.xp,
       xpMax: game.rogue.xpMax,
@@ -1317,7 +1376,7 @@ function installDebug(game) {
       darts: game.shots.list.length,
       pools: game.pools.list.length,
       enemies: game.enemies.map((e) => ({ id: e.id, kind: e.kind, sub: e.sub || null, hp: e.hp, maxHp: e.maxHp, state: e.state, phase: e.phase, x: +e.x.toFixed(2), z: +e.z.toFixed(2) })),
-      boss: game.boss ? { name: game.boss.name, sub: game.boss.sub, hp: game.boss.hp, maxHp: game.boss.maxHp, phase: game.boss.phase, state: game.boss.state } : null,
+      boss: game.boss ? { name: game.boss.name, sub: game.boss.sub, hp: game.boss.hp, maxHp: game.boss.maxHp, phase: game.boss.phase, ratio: +(game.boss.ratio || 0).toFixed(3), dmg: game.boss.atkDmg, state: game.boss.state } : null,
       night: +game.world.night.toFixed(2),
       quality: game.quality,
       log: game.log,
@@ -1370,6 +1429,10 @@ function boot() {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
+
+
+
+
 
 
 

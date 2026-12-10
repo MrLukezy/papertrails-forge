@@ -16,9 +16,9 @@ export const ZONES = [
     bossName: '墨团巨像',
     bossSub: '跳落震地 · 三连墨环',
     waves: [
-      { slime: 6 },
-      { slime: 7, moth: 2 },
-      { slime: 6, moth: 3, spitter: 2 },
+      { slime: 12 },
+      { slime: 14, moth: 4 },
+      { slime: 12, moth: 6, spitter: 4 },
     ],
   },
   {
@@ -33,9 +33,9 @@ export const ZONES = [
     bossName: '纸蛾母',
     bossSub: '俯冲撕纸 · 鳞粉螺旋',
     waves: [
-      { moth: 7 },
-      { moth: 6, slime: 4 },
-      { moth: 6, spitter: 3, slime: 4 },
+      { moth: 13 },
+      { moth: 12, slime: 8 },
+      { moth: 12, spitter: 6, slime: 8 },
     ],
   },
   {
@@ -50,9 +50,9 @@ export const ZONES = [
     bossName: '墨菇王',
     bossSub: '五连孢子 · 毒圈封路',
     waves: [
-      { spitter: 6 },
-      { spitter: 5, slime: 5 },
-      { spitter: 6, moth: 4, slime: 4 },
+      { spitter: 12 },
+      { spitter: 10, slime: 10 },
+      { spitter: 12, moth: 8, slime: 8 },
     ],
   },
   {
@@ -67,9 +67,9 @@ export const ZONES = [
     bossName: '灯影',
     bossSub: '瞬闪冲撞 · 灯火环爆',
     waves: [
-      { slime: 8 },
-      { moth: 6, slime: 5 },
-      { moth: 5, spitter: 5, slime: 5 },
+      { slime: 15 },
+      { moth: 12, slime: 10 },
+      { moth: 10, spitter: 10, slime: 10 },
     ],
   },
   {
@@ -82,14 +82,15 @@ export const ZONES = [
     accent: '#f3c3d0',
     boss: 'inkbeast',
     bossName: '墨染巨兽',
-    bossSub: '三段变化 · 看清预警再闪避',
+    bossSub: '两段变化 · 看清预警再闪避',
     waves: [
-      { slime: 8, moth: 4 },
-      { spitter: 6, moth: 6 },
-      { slime: 8, moth: 6, spitter: 6 },
+      { slime: 15, moth: 8 },
+      { spitter: 12, moth: 12 },
+      { slime: 15, moth: 12, spitter: 12 },
     ],
   },
 ];
 
 export const zoneAt = (i) => ZONES[Math.min(i, ZONES.length - 1)];
 export const isFinalZone = (i) => i >= ZONES.length - 1;
+

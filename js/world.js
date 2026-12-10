@@ -1,6 +1,6 @@
 // 无限纸世界：按玩家位置生成/回收纸片，靠近时「翻面 + 立牌弹起」
 import * as THREE from 'three';
-import { TILE, R_REVEAL, R_PRESENT, MAX_TILES, SEED } from './config.js';
+import { TILE, R_REVEAL, R_PRESENT, MAX_TILES, SEED, ARENA_R } from './config.js';
 import { hash2, fbm, clamp, rng } from './util.js';
 import { P, part, merge, paperMat, makeGlowTexture } from './geo.js';
 
@@ -161,8 +161,8 @@ const GEO = {
     ]),
 };
 const KIND_NAMES = Object.keys(GEO);
-const KIND_CAP = { flower: 420, flower2: 420, tuft: 420 };
-const CAP = 320;
+const KIND_CAP = { flower: 1100, flower2: 1100, tuft: 1100 };
+const CAP = 900;
 const COLLIDE = { house: 0.95, windmill: 0.7, tree: 0.3, blossom: 0.3, pine: 0.3, snowpine: 0.3, rock: 0.42, cactus: 0.3, snowman: 0.36, log: 0.45, lantern: 0.14, sign: 0.14 };
 
 const TABLE = [
@@ -225,6 +225,8 @@ export class World {
     this.night = 0;
     this.nightTarget = 0;
     this.onPop = null;
+    // 围墙那一圈不长立牌；场地半径固定，直接在这里定死
+    this.keepClear = { r: ARENA_R, w: 1.6 };
 
     // 桌面（纸页）
     const pageTex = paperMat().map;
@@ -364,6 +366,9 @@ export class World {
         const x = t.cx + sx * HALF * jx * 1.25;
         const z = t.cz + sz * HALF * jz * 1.25;
         const s = 0.85 + r() * 0.4;
+        // 场地围墙那一圈别长树/房子，不然立牌会插在墙上
+        const kc = this.keepClear;
+        if (kc && Math.abs(Math.hypot(x, z) - kc.r) < kc.w) continue;
         t.props.push({ kind, x, z, rot: big ? (r() < 0.5 ? 0 : Math.PI / 2) : r() * Math.PI * 2, s });
         if (COLLIDE[kind]) t.colliders.push({ x, z, r: COLLIDE[kind] * s });
       }
@@ -557,4 +562,6 @@ export class World {
 }
 
 export { clamp };
+
+
 
