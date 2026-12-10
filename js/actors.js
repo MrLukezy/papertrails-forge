@@ -254,14 +254,23 @@ export class Bullets {
       part(P.box, '#e8d3ac', { x: -0.1, y: 0.05, sx: 0.02, sy: 0.1, sz: 0.5, rz: -0.4 }),
       part(P.cone4, '#c8552a', { y: 0, z: 0.34, sx: 0.1, sy: 0.05, sz: 0.16, rx: Math.PI / 2 }),
     ]);
-    this.planeMesh = new THREE.InstancedMesh(planeGeo, paperMat(true), 48);
-    const inkGeo = new THREE.IcosahedronGeometry(0.24, 1);
-    this.inkMesh = new THREE.InstancedMesh(inkGeo, new THREE.MeshLambertMaterial({ color: INK, flatShading: true }), 220);
+    // 敌方墨弹要永远看得见：关掉深度测试 + 最高渲染序，不被树 / 房子挡住；提亮加自发光
+    const planeMat = paperMat(true).clone();
+    planeMat.depthTest = false;
+    planeMat.depthWrite = false;
+    this.planeMesh = new THREE.InstancedMesh(planeGeo, planeMat, 48);
+    this.planeMesh.renderOrder = 29;
+    const inkGeo = new THREE.IcosahedronGeometry(0.26, 1);
+    const inkMat = new THREE.MeshLambertMaterial({ color: '#5b4b9e', emissive: '#2a1a6a', flatShading: true });
+    inkMat.depthTest = false;
+    inkMat.depthWrite = false;
+    this.inkMesh = new THREE.InstancedMesh(inkGeo, inkMat, 220);
+    this.inkMesh.renderOrder = 30;
     for (const im of [this.planeMesh, this.inkMesh]) {
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.count = 0;
       im.frustumCulled = false;
-      im.castShadow = true;
+      im.castShadow = false;
       scene.add(im);
     }
     this.glowTex = makeGlowTexture();

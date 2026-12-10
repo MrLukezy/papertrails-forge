@@ -27,10 +27,10 @@ class Pools {
   }
 
   spawn(x, z, r, life = 3.2) {
-    const m = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: '#3a3152', transparent: true, opacity: 0.42, depthWrite: false }));
+    const m = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: '#3a3152', transparent: true, opacity: 0.42, depthWrite: false, depthTest: false }));
     m.position.set(x, 0.06, z);
     m.scale.setScalar(r);
-    m.renderOrder = 3;
+    m.renderOrder = 4;
     this.scene.add(m);
     this.list.push({ mesh: m, x, z, r, life, max: life, tick: 0 });
   }
@@ -127,7 +127,7 @@ class Game {
     // Boss 预警贴花
     this.telegraph = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
-      new THREE.MeshBasicMaterial({ color: '#c8552a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: '#c8552a', transparent: true, opacity: 0, depthWrite: false, depthTest: false, side: THREE.DoubleSide })
     );
     this.telegraph.rotation.x = -Math.PI / 2;
     this.telegraph.visible = false;
