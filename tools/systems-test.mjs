@@ -1,0 +1,129 @@
+// 新系统自检：金币 / 装备 / 药水 / 商人 / 纸符解谜 / 零散野怪 / 昼夜 / 竖屏翻牌半径
+// 用法：node tools/systems-test.mjs [url]
+import puppeteer from 'puppeteer-core';
+
+const URL = process.argv[2] || 'http://127.0.0.1:8806/?test=1';
+const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`);
+};
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: 'new',
+  args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-dev-shm-usage'],
+  defaultViewport: { width: 1280, height: 800 },
+});
+const page = await browser.newPage();
+const errors = [];
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('pageerror', (e) => errors.push(String(e)));
+
+try {
+  await page.goto(URL, { waitUntil: 'load', timeout: 30000 });
+  await page.waitForFunction('window.__ready === true', { timeout: 20000 });
+  await page.evaluate(() => { window.__pt.start(); window.__pt.god(true); });
+  await sleep(1200);
+  let s = await page.evaluate(() => window.__pt.state());
+
+  // 初始经济状态
+  check('开局金币为 0', s.gold === 0, `gold=${s.gold}`);
+  check('开局带 1 瓶回血药', s.potions.heal === 1, JSON.stringify(s.potions));
+  check('四个装备槽初始为空', Object.values(s.equipped).every((x) => x === null), JSON.stringify(s.equipped));
+
+  // 零散野怪：很少、可打、给金币和经验（先把索敌距离归零，避免自动攻击抢杀）
+  await page.evaluate(() => { window.__pt.game().rogue.stats.range = 0; window.__pt.wildNow(); });
+  await sleep(500);
+  s = await page.evaluate(() => window.__pt.state());
+  check('探索时刷出零散野怪', s.wild >= 1, `wild=${s.wild}`);
+  check('野怪数量刻意很少（≤2）', s.wild <= 2, `wild=${s.wild}`);
+  const beforeKill = { gold: s.gold, xp: s.xp, level: s.level };
+  await page.evaluate(() => window.__pt.killAll());
+  await sleep(500);
+  s = await page.evaluate(() => window.__pt.state());
+  check('打野怪给金币', s.gold > beforeKill.gold, `${beforeKill.gold} → ${s.gold}`);
+  check('打野怪给经验', s.xp > beforeKill.xp || s.level > beforeKill.level, `xp ${beforeKill.xp} → ${s.xp}`);
+  await page.evaluate(() => { window.__pt.game().rogue.stats.range = 14.5; });
+
+  // 商人
+  const hasShop = await page.evaluate(() => window.__pt.shopNow());
+  await sleep(800);
+  s = await page.evaluate(() => window.__pt.state());
+  check('走近商人自动开摊（世界暂停）', hasShop && s.state === 'shop', `state=${s.state}`);
+  await page.evaluate(() => { window.__pt.giveGold(300); window.__pt.buy(0); window.__pt.buy(3); });
+  await sleep(400);
+  s = await page.evaluate(() => window.__pt.state());
+  check('商人买装备穿上', Object.values(s.equipped).some((x) => x !== null), JSON.stringify(s.equipped));
+  check('商人买药水入库', s.potions.heal >= 2, `heal=${s.potions.heal}`);
+  check('买装备后战力重算（伤害≥基础）', s.stats.dmg >= 2, `dmg=${s.stats.dmg}`);
+  await page.evaluate(() => window.__pt.closeShop());
+  await sleep(300);
+  s = await page.evaluate(() => window.__pt.state());
+  check('离开摊子恢复游戏', s.state === 'play', `state=${s.state}`);
+
+  // 装备掉落自动换装
+  await page.evaluate(() => window.__pt.giveItem(2));
+  await sleep(300);
+  s = await page.evaluate(() => window.__pt.state());
+  check('掉装备自动穿上（四槽有货）', Object.values(s.equipped).filter((x) => x !== null).length >= 1, JSON.stringify(s.equipped));
+
+  // 药水：回血 / 增益
+  await page.evaluate(() => { window.__pt.god(false); window.__pt.hurtPlayer(2); });
+  await sleep(300);
+  const hurtHp = await page.evaluate(() => window.__pt.state().hp);
+  await page.evaluate(() => { window.__pt.givePotion('heal'); window.__pt.potion('heal'); });
+  await sleep(300);
+  s = await page.evaluate(() => window.__pt.state());
+  check('嗑回血药回血', s.hp > hurtHp, `${hurtHp} → ${s.hp}`);
+  await page.evaluate(() => { window.__pt.god(true); window.__pt.givePotion('fury'); window.__pt.potion('fury'); window.__pt.givePotion('swift'); window.__pt.potion('swift'); });
+  await sleep(300);
+  s = await page.evaluate(() => window.__pt.state());
+  check('嗑浓墨丸加攻击 buff', s.buffs.fury > 0, `fury=${s.buffs.fury}`);
+  check('嗑轻身符加移速 buff', s.buffs.swift > 0, `swift=${s.buffs.swift}`);
+
+  // 纸符解谜（踩亮三张；若路过商人开摊先关掉）
+  const goldBeforePuzzle = await page.evaluate(() => window.__pt.state().gold);
+  for (let i = 0; i < 10; i++) {
+    const st = await page.evaluate(() => window.__pt.state());
+    if (st.state === 'shop') { await page.evaluate(() => window.__pt.closeShop()); await sleep(250); continue; }
+    if (st.puzzle && st.puzzle.open) break;
+    await page.evaluate(() => window.__pt.puzzleNow());
+    await sleep(420);
+  }
+  s = await page.evaluate(() => window.__pt.state());
+  check('踩亮三张纸符开箱', s.puzzle && s.puzzle.open && s.puzzle.lit === 3, JSON.stringify(s.puzzle));
+  check('开箱给金币', s.gold > goldBeforePuzzle, `${goldBeforePuzzle} → ${s.gold}`);
+
+  // 昼夜
+  await page.evaluate(() => window.__pt.setNight(true));
+  await sleep(2600);
+  s = await page.evaluate(() => window.__pt.state());
+  check('切夜晚（night→1）', s.night > 0.9, `night=${s.night}`);
+  await page.evaluate(() => window.__pt.setNight(false));
+  await sleep(2600);
+  s = await page.evaluate(() => window.__pt.state());
+  check('切白天（night→0）', s.night < 0.1, `night=${s.night}`);
+  const desktopReveal = s.revealR;
+
+  // 竖屏翻牌半径更大
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await page.waitForFunction('window.__ready === true', { timeout: 20000 });
+  await page.evaluate(() => { window.__pt.start(); window.__pt.god(true); });
+  await sleep(1500);
+  s = await page.evaluate(() => window.__pt.state());
+  check('竖屏翻牌半径比桌面大', s.revealR > desktopReveal, `桌面 ${desktopReveal} → 竖屏 ${s.revealR}`);
+  await page.screenshot({ path: 'logs/systems-portrait.png' });
+
+  check('全程无 console 错误', errors.length === 0, errors.slice(0, 3).join(' | '));
+} catch (e) {
+  check('测试执行', false, String(e && e.message ? e.message : e));
+} finally {
+  await browser.close();
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${failed.length ? 'SYSTEMS TEST: FAIL' : 'SYSTEMS TEST: PASS'}  (${results.length - failed.length}/${results.length})`);
+process.exit(failed.length ? 1 : 0);

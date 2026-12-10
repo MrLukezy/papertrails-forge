@@ -9,6 +9,7 @@ import { Shots } from './shots.js';
 import { Joystick } from './joystick.js';
 import { Rogue } from './rogue.js';
 import { UPGRADES } from './upgrades.js';
+import { RARITY, SLOT_NAME, SLOTS, POTIONS, itemStatLine, rollItem } from './gear.js';
 import { BUILD } from './build.js';
 
 const $ = (id) => document.getElementById(id);
@@ -75,6 +76,12 @@ class Game {
     this.scene = new THREE.Scene();
     this.bgDay = new THREE.Color('#1c130d');
     this.bgNight = new THREE.Color('#0b0a1c');
+    this.sunDay = new THREE.Color('#ffe9cc');
+    this.sunNight = new THREE.Color('#93a7e6');
+    this.hemiDay = new THREE.Color('#fff3dc');
+    this.hemiNight = new THREE.Color('#46557f');
+    this.groundDay = new THREE.Color('#5a3a28');
+    this.groundNight = new THREE.Color('#1c2030');
     this.scene.background = this.bgDay.clone();
     this.scene.fog = new THREE.Fog('#1c130d', 22, 54);
 
@@ -245,6 +252,38 @@ class Game {
       $('bossfill').style.width = `${clamp(this.boss.hp / this.boss.maxHp, 0, 1) * 100}%`;
       $('bossname').textContent = `${z.bossName} · 阶段 ${this.boss.phase >= 2 ? 2 : 1}/2`;
     }
+
+    // 金币 / 装备 / 药水 / 昼夜
+    const gd = $('gold');
+    if (gd) gd.textContent = `◉ ${this.rogue.gold}`;
+    const gc = $('gear-chips');
+    if (gc) {
+      const icons = { weapon: '✎', armor: '▭', boots: '➤', charm: '❖' };
+      gc.innerHTML = SLOTS.map((slot) => {
+        const it = this.rogue.equipped[slot];
+        if (!it) return `<span class="chip gear empty" title="${SLOT_NAME[slot]}：空">${icons[slot]}</span>`;
+        return `<span class="chip gear" style="--rc:${RARITY[it.rarity].color}" title="${RARITY[it.rarity].name}·${it.name}：${itemStatLine(it)}">${icons[slot]}</span>`;
+      }).join('');
+    }
+    for (const kind of ['heal', 'swift', 'fury']) {
+      const b = $('pot-' + kind);
+      if (!b) continue;
+      const n = this.rogue.potions[kind] || 0;
+      b.querySelector('em').textContent = n;
+      b.classList.toggle('empty', n <= 0);
+      const buff = this.rogue.buffs[kind] || 0;
+      b.classList.toggle('active', buff > 0);
+      b.querySelector('i').textContent = buff > 0 ? `${Math.ceil(buff)}s` : POTIONS[kind].key;
+    }
+    const dn = $('daynight');
+    if (dn) dn.textContent = this.world.night > 0.5 ? '☾' : '☀';
+
+    // 竖屏：Boss 条跟着左侧 HUD 的高度走，避免升级/装备芯片变多后压到一起
+    if (window.innerHeight > window.innerWidth) {
+      const hl = $('hud-left');
+      const bb = $('bossbar');
+      if (hl && bb) bb.style.top = `${hl.offsetTop + hl.offsetHeight + 10}px`;
+    }
   }
 
   setHint(text, sticky = false) {
@@ -305,10 +344,19 @@ class Game {
         if (i >= 0) this.chooseUpgrade(i);
         return;
       }
+      if (this.state === 'shop') {
+        if (k === 'escape' || k === 'enter') this.closeShop();
+        const i = ['1', '2', '3', '4', '5', '6'].indexOf(k);
+        if (i >= 0 && this.rogue.buy(i)) this.refreshShop();
+        return;
+      }
       if (k === ' ') {
         e.preventDefault();
         this.tryAttack();
-      } else if (k === 'e') this.toggleLantern();
+      } else if (k === 'q') this.rogue.usePotion('heal');
+      else if (k === 'e') this.rogue.usePotion('swift');
+      else if (k === 'f') this.rogue.usePotion('fury');
+      else if (k === 'l') this.toggleLantern();
       else if (k === 'n') this.toggleNight();
       else if (k === 'm') this.toggleMusic();
       else if (k === 'v') this.cycleView();
@@ -333,6 +381,10 @@ class Game {
     $('retry-btn').addEventListener('click', () => this.restart());
     $('again-btn').addEventListener('click', () => this.nextLoop());
     $('again2-btn').addEventListener('click', () => this.restart());
+    $('shop-close').addEventListener('click', () => this.closeShop());
+    $('pot-heal').addEventListener('click', () => this.rogue.usePotion('heal'));
+    $('pot-swift').addEventListener('click', () => this.rogue.usePotion('swift'));
+    $('pot-fury').addEventListener('click', () => this.rogue.usePotion('fury'));
   }
 
   toggleMap(on) {
@@ -344,6 +396,7 @@ class Game {
   toggleNight() {
     this.nightMode = !this.nightMode;
     this.world.nightTarget = this.nightMode ? 1 : 0;
+    this.nightHold = 45; // 手动切换后 45 秒内不自动变
     this.toast(this.nightMode ? '夜幕降临' : '天亮了');
   }
 
@@ -517,7 +570,7 @@ class Game {
     this.startMusic();
     this.rogue.reset();
     this.syncHearts();
-    this.setHint('拖动摇杆走位 · 攻击是自动的 · 在纸页世界里找到发光的石碑，走近它圈下领地', false);
+    this.setHint('拖动摇杆走位 · 攻击自动 · 找石碑圈地 · 路上有野怪 / 商人 / 纸符宝箱 · Q/E/F 嗑药', false);
     this.banner('纸径 · 墨潮', '走进纸页世界 · 找到石碑才会圈出领地', 3.0);
     this.sfx('wave');
     this.updateHud();
@@ -691,7 +744,8 @@ class Game {
     if (this.autofireT > 0) return;
     this.autofireT = st.cd;
     const inv = 1 / (bd || 1);
-    this.shots.fire(p.x + (best.x - p.x) * inv * 0.5, p.z + (best.z - p.z) * inv * 0.5, (best.x - p.x) * inv, (best.z - p.z) * inv, st, this);
+    const fs = this.rogue.buffs.fury > 0 ? { ...st, dmg: Math.max(1, Math.round(st.dmg * 1.5)) } : st;
+    this.shots.fire(p.x + (best.x - p.x) * inv * 0.5, p.z + (best.z - p.z) * inv * 0.5, (best.x - p.x) * inv, (best.z - p.z) * inv, fs, this);
     p.attackT = 0.3;
     this.sfx('swing');
   }
@@ -832,7 +886,7 @@ class Game {
       const fade = Math.min(1, t * 5) * Math.min(1, (1 - t) * 3.4);
       // 一闪一闪，才像萤火虫
       const flick = 0.62 + 0.38 * Math.sin(this.time * 9 + f.seed * 3.1);
-      f.m.material.opacity = fade * (0.55 + 0.45 * flick);
+      f.m.material.opacity = Math.min(1, fade * (0.55 + 0.45 * flick) * (1 + this.world.night * 0.35));
       if (f.life <= 0 || Math.hypot(f.x - s.x, f.z - s.z) < 2.2) {
         f.on = false;
         f.m.visible = false;
@@ -855,7 +909,7 @@ class Game {
     m.userData.ring.material.opacity = 0.24 + 0.18 * Math.sin(s.t * 2.4);
     m.userData.glow.material.opacity = 0.36 + 0.2 * Math.sin(s.t * 2.8);
     if (m.userData.beam) {
-      m.userData.beam.material.opacity = 0.24 + 0.1 * Math.sin(s.t * 1.7);
+      m.userData.beam.material.opacity = (0.24 + 0.1 * Math.sin(s.t * 1.7)) * (1 + this.world.night * 0.5);
       m.userData.beam.rotation.y += dt * 0.35;
     }
     const p = $('prompt');
@@ -874,46 +928,187 @@ class Game {
     }
   }
 
-  updateGate(dt) {
-    const g = this.rogue && this.rogue.gate;
-    if (!g) {
-      if (this.gateMesh) this.gateMesh.visible = false;
-      return;
-    }
-    if (!this.gateMesh) {
+  // ------------------------------------------------------------------ 商人 / 解谜 / 商店
+
+  /** 纸摊商人：棚子 + 柜台 + 灯笼，走近自动开摊 */
+  buildMerchant(m) {
+    if (!this.merchantMesh) {
       const grp = new THREE.Group();
-      // 门框同样要用带顶点色的几何，否则纸材质会渲染成黑块
-      const frame = new THREE.Mesh(
+      const stall = new THREE.Mesh(
         merge([
-          part(P.box, '#efe0c2', { x: -0.78, y: 1.1, sx: 0.2, sy: 2.2, sz: 0.2 }),
-          part(P.box, '#efe0c2', { x: 0.78, y: 1.1, sx: 0.2, sy: 2.2, sz: 0.2 }),
-          part(P.box, '#c9a97e', { y: 2.24, sx: 1.92, sy: 0.2, sz: 0.22 }),
-          part(P.box, '#b98a5e', { x: -0.78, y: 0.06, sx: 0.34, sy: 0.12, sz: 0.34 }),
-          part(P.box, '#b98a5e', { x: 0.78, y: 0.06, sx: 0.34, sy: 0.12, sz: 0.34 }),
+          part(P.box, '#c9a97e', { y: 0.5, sx: 2.1, sy: 1.0, sz: 1.1 }),
+          part(P.box, '#efe0c2', { y: 1.04, sx: 2.3, sy: 0.1, sz: 1.3 }),
+          part(P.box, '#b98a5e', { x: -1.0, y: 1.7, sx: 0.12, sy: 1.5, sz: 0.12 }),
+          part(P.box, '#b98a5e', { x: 1.0, y: 1.7, sx: 0.12, sy: 1.5, sz: 0.12 }),
+          part(P.box, '#c8552a', { y: 2.42, sx: 2.5, sy: 0.12, sz: 1.6, rx: 0.12 }),
+          part(P.box, '#efe0c2', { y: 2.3, z: 0.72, sx: 2.5, sy: 0.16, sz: 0.1 }),
+          // 摊上的纸货
+          part(P.box, '#fbf6ea', { x: -0.6, y: 1.18, sx: 0.4, sy: 0.16, sz: 0.5 }),
+          part(P.box, '#6fa3d8', { x: 0.1, y: 1.18, sx: 0.34, sy: 0.16, sz: 0.44 }),
+          part(P.box, '#d9a441', { x: 0.7, y: 1.18, sx: 0.36, sy: 0.16, sz: 0.4 }),
         ]),
         paperMat(true)
       );
-      frame.castShadow = true;
-      frame.receiveShadow = true;
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(0.86, 0.07, 8, 28),
-        new THREE.MeshBasicMaterial({ color: '#ffc45a', transparent: true, opacity: 0.85 })
+      stall.castShadow = true;
+      stall.receiveShadow = true;
+      const lantern = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: makeGlowTexture(), color: '#ffc45a', transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending })
       );
-      ring.position.set(0, 1.15, 0);
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowTexture(), color: '#ffc45a', transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending }));
-      glow.scale.set(4, 4, 1);
-      glow.position.set(0, 1.2, 0);
-      grp.add(frame, ring, glow);
-      grp.userData.ring = ring;
-      grp.userData.glow = glow;
+      lantern.scale.set(3.2, 3.2, 1);
+      lantern.position.set(0, 2.1, 0.6);
+      grp.add(stall, lantern);
+      grp.userData.lantern = lantern;
       this.scene.add(grp);
-      this.gateMesh = grp;
+      this.merchantMesh = grp;
     }
-    this.gateMesh.visible = true;
-    this.gateMesh.position.set(g.x, 0, g.z);
-    this.gateMesh.rotation.y = Math.atan2(-g.x, -g.z);
-    this.gateMesh.userData.ring.rotation.z += dt * 1.8;
-    this.gateMesh.userData.glow.material.opacity = 0.55 + 0.25 * Math.sin(this.time * 4);
+    this.merchantMesh.visible = true;
+    this.merchantMesh.position.set(m.x, 0, m.z);
+    this.merchantMesh.rotation.y = Math.atan2(this.player.x - m.x, this.player.z - m.z);
+  }
+
+  hideMerchant() {
+    if (this.merchantMesh) this.merchantMesh.visible = false;
+    if (this.state === 'shop') this.closeShop();
+  }
+
+  /** 宝箱 + 三张纸符：踩亮全部纸符才开箱 */
+  buildPuzzle(pz) {
+    this.hidePuzzle();
+    const grp = new THREE.Group();
+    const chest = new THREE.Group();
+    const body = new THREE.Mesh(
+      merge([
+        part(P.box, '#b98a5e', { y: 0.32, sx: 1.0, sy: 0.62, sz: 0.7 }),
+        part(P.box, '#8a6238', { y: 0.32, sx: 1.04, sy: 0.1, sz: 0.74 }),
+        part(P.box, '#d9a441', { y: 0.34, z: 0.36, sx: 0.16, sy: 0.2, sz: 0.05 }),
+      ]),
+      paperMat(true)
+    );
+    body.castShadow = true;
+    const lid = new THREE.Mesh(
+      merge([part(P.box, '#c9a97e', { y: 0.09, sx: 1.06, sy: 0.18, sz: 0.76 })]),
+      paperMat(true)
+    );
+    lid.position.set(0, 0.63, -0.36);
+    lid.castShadow = true;
+    const glow = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: makeGlowTexture(), color: '#ffc45a', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
+    );
+    glow.scale.set(3.4, 3.4, 1);
+    glow.position.set(0, 0.9, 0);
+    chest.add(body, lid, glow);
+    chest.position.set(pz.x, 0, pz.z);
+    grp.add(chest);
+    const runes = [];
+    for (const r of pz.runes) {
+      const rm = new THREE.Mesh(
+        merge([
+          part(P.box, '#e8d3ac', { y: 0.05, sx: 0.9, sy: 0.1, sz: 0.9, ry: Math.PI / 4 }),
+          part(P.box, '#3a3152', { y: 0.11, sx: 0.4, sy: 0.03, sz: 0.4, ry: Math.PI / 4 }),
+        ]),
+        paperMat(true)
+      );
+      rm.position.set(r.x, 0, r.z);
+      const rg = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: makeGlowTexture(), color: '#ffc45a', transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending })
+      );
+      rg.scale.set(1.8, 1.8, 1);
+      rg.position.set(r.x, 0.5, r.z);
+      grp.add(rm, rg);
+      runes.push({ mesh: rm, glow: rg });
+    }
+    this.scene.add(grp);
+    this.puzzleMesh = grp;
+    this.puzzleMesh.userData = { chest, lid, glow, runes };
+  }
+
+  hidePuzzle() {
+    if (!this.puzzleMesh) return;
+    this.scene.remove(this.puzzleMesh);
+    this.puzzleMesh.traverse((o) => {
+      if (o.isMesh && o.geometry) o.geometry.dispose();
+      if (o.isSprite && o.material) o.material.dispose();
+    });
+    this.puzzleMesh = null;
+  }
+
+  /** 商人灯笼 / 纸符呼吸 / 开箱动画 */
+  updateWorldProps(dt) {
+    const night = this.world.night;
+    const m = this.merchantMesh;
+    const mm = this.rogue && this.rogue.merchant;
+    if (m && mm) {
+      m.userData.lantern.material.opacity = (0.4 + 0.35 * night) + 0.12 * Math.sin(mm.t * 3);
+    }
+    const pz = this.rogue && this.rogue.puzzle;
+    const pm = this.puzzleMesh;
+    if (pm && pz) {
+      const u = pm.userData;
+      for (let i = 0; i < pz.runes.length; i++) {
+        const r = pz.runes[i];
+        const v = u.runes[i];
+        if (r.on) {
+          v.glow.material.opacity = 0.5 + 0.2 * Math.sin(r.t * 4);
+          v.mesh.position.y = 0.06 + Math.sin(r.t * 2.4) * 0.04;
+        } else {
+          v.glow.material.opacity = 0.1 + 0.08 * Math.sin(r.t * 2 + i);
+        }
+      }
+      if (pz.open) {
+        u.lid.rotation.x = Math.min(1.9, u.lid.rotation.x + dt * 3);
+        u.glow.material.opacity = 0.5 + 0.2 * Math.sin(pz.t * 3);
+      }
+    }
+  }
+
+  /** 打开商人货架（整场暂停，和选卡一样） */
+  openShop() {
+    if (this.state !== 'play') return;
+    this.state = 'shop';
+    this.stateT = 0;
+    this.refreshShop();
+    $('shop').classList.add('on');
+    document.body.classList.add('picking');
+    this.sfx('pop');
+  }
+
+  refreshShop() {
+    const m = this.rogue.merchant;
+    if (!m) return;
+    $('shop-gold').textContent = `◉ ${this.rogue.gold}`;
+    const box = $('shop-list');
+    box.innerHTML = m.stock.map((s, i) => {
+      if (s.type === 'gear') {
+        const it = s.item;
+        const rc = RARITY[it.rarity].color;
+        return `<button class="shop-card${s.sold ? ' sold' : ''}" data-i="${i}" type="button" style="--rc:${rc}">
+          <span class="shop-slot">${SLOT_NAME[it.slot]} · ${RARITY[it.rarity].name}</span>
+          <b>${it.name}</b>
+          <i>${itemStatLine(it)}</i>
+          <em>${s.sold ? '已售' : `◉ ${it.price}`}</em>
+        </button>`;
+      }
+      const p = POTIONS[s.kind];
+      return `<button class="shop-card potion${s.sold ? ' sold' : ''}" data-i="${i}" type="button">
+        <span class="shop-slot">药水 · ${p.key}</span>
+        <b>${p.icon} ${p.name}</b>
+        <i>${p.desc}</i>
+        <em>${s.sold ? '已售' : `◉ ${p.price}`}</em>
+      </button>`;
+    }).join('');
+    box.querySelectorAll('.shop-card').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (this.rogue.buy(Number(b.dataset.i))) this.refreshShop();
+      });
+    });
+  }
+
+  closeShop() {
+    if (this.state !== 'shop') return;
+    this.state = 'play';
+    this.stateT = 0;
+    $('shop').classList.remove('on');
+    document.body.classList.remove('picking');
   }
 
   /** 升级三选一 */
@@ -1024,6 +1219,12 @@ class Game {
     const big = e.kind === 'boss';
     this.confetti.burst(e.x, 0.6 + e.y, e.z, big ? 160 : 22, big ? ['#2a2740', '#4a4470', '#c8552a', '#d9a441', '#fbf6ea'] : ['#2a2740', '#4a4470', '#fbf6ea'], big ? 10 : 5.5, big ? 1.4 : 1);
     this.shake(big ? 0.9 : 0.16);
+    // 金币 + 随机掉落（野怪掉率更高；Boss 只给金币）
+    for (const ev of this.rogue.onKill(e)) {
+      if (ev.type === 'gold') this.confetti.burst(e.x, 0.7, e.z, big ? 26 : 6, ['#d9a441', '#ffc45a'], big ? 7 : 3.5, 0.9);
+      else if (ev.type === 'gear') this.rogue.equipItem(ev.item);
+      else if (ev.type === 'potion') this.rogue.addPotion(ev.kind);
+    }
     if (big) {
       this.hitStop = 0.12;
       this.sfx('bossdie');
@@ -1032,7 +1233,6 @@ class Game {
       this.pools.clear();
       this.telegraph.visible = false;
       this.boss = null;
-      this.gateMesh && (this.gateMesh.visible = false);
       this.rogue.bossDefeated();
       this.later(1200, () => this.rogue && this.rogue.offerBossReward && this.rogue.offerBossReward());
       this.updateHud();
@@ -1150,8 +1350,14 @@ class Game {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // 竖屏横向视野更窄，稍微开一点 fov，别把左右两侧的怪裁掉
-    this.camera.fov = w / h < 0.8 ? 52 : 40;
+    const portrait = w / h < 0.8;
+    this.camera.fov = portrait ? 52 : 40;
     this.camera.updateProjectionMatrix();
+    // 竖屏镜头拉得远，翻牌半径也要跟着大一点，不然画面边缘全是没翻开的纸
+    if (this.world) {
+      this.world.revealR = portrait ? 8.0 : 6.5;
+      this.world.presentR = portrait ? 11.5 : 10.0;
+    }
   }
 
   frame(now) {
@@ -1195,14 +1401,31 @@ class Game {
   }
 
   step(dt) {
-    // ---- 选构筑时整场暂停：时间、怪、子弹、毒圈、道具全部冻住 ----
-    if (this.state === 'pick') return;
+    // ---- 选构筑 / 逛商店时暂停玩法：时间、怪、子弹、毒圈、道具全部冻住 ----
+    // 但让纸片继续翻面并重绘，避免暂停背景是半成品
+    if (this.state === 'pick' || this.state === 'shop') {
+      this.world.update(dt, this.player.x, this.player.z);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
     if (this.hitStop > 0) {
       this.hitStop -= dt;
       dt *= 0.15;
     }
     this.time += dt;
     this.stateT += dt;
+    // ---- 昼夜循环：170 秒一圈（白昼 95s / 黄昏 20s / 夜 35s / 黎明 20s）----
+    this.dayT = (this.dayT || 0) + dt;
+    if (this.nightHold > 0) this.nightHold -= dt;
+    else {
+      const ph = this.dayT % 170;
+      let t;
+      if (ph < 95) t = 0;
+      else if (ph < 115) t = (ph - 95) / 20;
+      else if (ph < 150) t = 1;
+      else t = 1 - (ph - 150) / 20;
+      this.world.nightTarget = t * t * (3 - 2 * t);
+    }
     const p = this.player;
 
     // ---- 玩家移动：摇杆为主，WASD 仅作桌面兜底 ----
@@ -1221,7 +1444,8 @@ class Game {
       this.input.run = K.has('shift') || len > 0.86;
       if (len > 0.06) {
         const mods = this.rogue.stats;
-        speed = PLAYER.walk * mods.move * Math.min(1, len) * (K.has('shift') ? 1.5 : 1);
+        const swift = this.rogue.buffs.swift > 0 ? 1.35 : 1;
+        speed = PLAYER.walk * mods.move * swift * Math.min(1, len) * (K.has('shift') ? 1.5 : 1);
         const camYaw = this.viewYaw || 0;
         const c = Math.cos(camYaw);
         const s = Math.sin(camYaw);
@@ -1278,7 +1502,7 @@ class Game {
       this.rogue.update(dt);
       this.updateStele(dt);
       this.updateFlies(dt);
-      this.updateGate(dt);
+      this.updateWorldProps(dt);
     }
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -1445,8 +1669,11 @@ class Game {
     const sunDir = new THREE.Vector3(-0.55, 1, 0.35).normalize();
     this.sun.position.set(p.x + sunDir.x * 26, sunDir.y * 26, p.z + sunDir.z * 26);
     this.sun.target.position.set(p.x, 0, p.z);
-    this.sun.intensity = lerp(2.6, 0.5, night);
-    this.hemi.intensity = lerp(1.9, 0.6, night);
+    this.sun.intensity = lerp(2.6, 0.55, night);
+    this.sun.color.copy(this.sunDay).lerp(this.sunNight, night);
+    this.hemi.intensity = lerp(1.9, 0.72, night);
+    this.hemi.color.copy(this.hemiDay).lerp(this.hemiNight, night);
+    this.hemi.groundColor.copy(this.groundDay).lerp(this.groundNight, night);
     this.lamp.position.set(p.x, 1.5, p.z);
     this.lamp.intensity = lerp(2.5, 11, night);
     this.scene.background.copy(this.bgDay).lerp(this.bgNight, night);
@@ -1489,10 +1716,6 @@ class Game {
       tx = r.stele.x;
       tz = r.stele.z;
       label = '石碑';
-    } else if (r && r.stage === 'gate' && r.gate) {
-      tx = r.gate.x;
-      tz = r.gate.z;
-      label = '纸门';
     } else if (this.boss && !this.boss.dead) {
       tx = this.boss.x;
       tz = this.boss.z;
@@ -1561,7 +1784,16 @@ function installDebug(game) {
       xpMax: game.rogue.xpMax,
       upgrades: { ...game.rogue.taken },
       stats: { ...game.rogue.stats },
-      gate: game.rogue.gate ? { x: +game.rogue.gate.x.toFixed(2), z: +game.rogue.gate.z.toFixed(2) } : null,
+      gate: null,
+      gold: game.rogue.gold,
+      coinMul: +game.rogue.coinMul.toFixed(2),
+      potions: { ...game.rogue.potions },
+      buffs: { swift: +game.rogue.buffs.swift.toFixed(1), fury: +game.rogue.buffs.fury.toFixed(1) },
+      equipped: Object.fromEntries(Object.entries(game.rogue.equipped).map(([k, it]) => [k, it ? { name: it.name, rarity: it.rarity, slot: it.slot } : null])),
+      merchant: game.rogue.merchant ? { x: +game.rogue.merchant.x.toFixed(2), z: +game.rogue.merchant.z.toFixed(2), stock: game.rogue.merchant.stock.length } : null,
+      puzzle: game.rogue.puzzle ? { open: game.rogue.puzzle.open, lit: game.rogue.puzzle.runes.filter((r) => r.on).length } : null,
+      wild: game.enemies.filter((e) => e.wild && !e.dead).length,
+      revealR: game.world.revealR,
       darts: game.shots.list.length,
       pools: game.pools.list.length,
       enemies: game.enemies.map((e) => ({ id: e.id, kind: e.kind, sub: e.sub || null, hp: e.hp, maxHp: e.maxHp, state: e.state, phase: e.phase, x: +e.x.toFixed(2), z: +e.z.toFixed(2) })),
@@ -1584,15 +1816,34 @@ function installDebug(game) {
     hurtBoss: (n) => game.boss && game.boss.damage(n, 0, 1, game),
     xp: (n = 20) => game.rogue.addXp(n),
     hurtPlayer: (n) => game.hurtPlayer(n, 'debug'),
-    setNight: (on) => game.toggleNight(),
+    setNight: (on) => { game.nightMode = !!on; game.world.nightTarget = on ? 1 : 0; game.nightHold = 45; },
     move: (x, z) => { game.stick.vec.x = x; game.stick.vec.z = z; },
     pickUpgrade: (i = 0) => game.chooseUpgrade(i),
-    goGate: () => {
-      const g = game.rogue.gate;
-      if (g) { game.player.x = g.x; game.player.z = g.z; }
-      return !!g;
+    giveGold: (n = 100) => game.rogue.addGold(n),
+    potion: (kind = 'heal') => game.rogue.usePotion(kind),
+    givePotion: (kind = 'heal') => game.rogue.addPotion(kind),
+    giveItem: (zone = 0) => game.rogue.equipItem(rollItem(zone, 0.3)),
+    buy: (i = 0) => game.rogue.buy(i),
+    shopNow: () => {
+      const m = game.rogue.merchant;
+      if (!m) return false;
+      game.player.x = m.x;
+      game.player.z = m.z + 1.5;
+      return true;
     },
-    nextZone: () => game.rogue.nextZone(),
+    closeShop: () => game.closeShop(),
+    wildNow: () => {
+      game.rogue.wildT = 0;
+      return true;
+    },
+    puzzleNow: () => {
+      const pz = game.rogue.puzzle;
+      if (!pz) return false;
+      const r = pz.runes.find((q) => !q.on) || pz.runes[0];
+      game.player.x = r.x;
+      game.player.z = r.z;
+      return true;
+    },
     stele: () => (game.rogue.stele ? { x: +game.rogue.stele.x.toFixed(2), z: +game.rogue.stele.z.toFixed(2) } : null),
     goStele: () => {
       const s = game.rogue.stele;

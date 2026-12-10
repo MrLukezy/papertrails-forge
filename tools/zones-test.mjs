@@ -43,6 +43,11 @@ try {
     // 每折都要先在世界里找到石碑，才能圈地开战
     check(`第 ${zi + 1} 折先在世界里探索`, s.stage === 'explore' && s.arena === null && !!s.stele, `stage=${s.stage} stele=${JSON.stringify(s.stele)}`);
 
+    // 清掉可能迟到的 Boss 奖励卡，再走过去圈地
+    for (let i = 0; i < 6; i++) {
+      const st = await page.evaluate(() => window.__pt.state());
+      if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(250); } else break;
+    }
     await page.evaluate(() => window.__pt.goStele());
     await page.waitForFunction("window.__pt.state().stage === 'waves'", { timeout: 15000 });
     s = await page.evaluate(() => window.__pt.state());
@@ -61,20 +66,19 @@ try {
 
     await page.evaluate(() => window.__pt.hurtBoss(999999));
     await sleep(600);
-    s = await page.evaluate(() => window.__pt.state());
-    if (s.state === 'pick') {
-      await page.evaluate(() => window.__pt.pickUpgrade(0));
+    // 等延时换区 / 终章胜利（期间可能弹 Boss 奖励卡）
+    for (let i = 0; i < 20; i++) {
+      const st = await page.evaluate(() => window.__pt.state());
+      if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(250); continue; }
+      if (zi < EXPECT.length - 1) {
+        if (st.stage === 'explore' && st.zone.index === zi + 1 && st.state === 'play') break;
+      } else if (st.state === 'win') break;
       await sleep(300);
-      s = await page.evaluate(() => window.__pt.state());
     }
-    check(`第 ${zi + 1} 折 Boss 倒下开纸门`, s.stage === 'gate' && !!s.gate, `stage=${s.stage}`);
-
-    await page.evaluate(() => window.__pt.goGate());
-    await sleep(700);
     s = await page.evaluate(() => window.__pt.state());
     if (zi < EXPECT.length - 1) {
-      check(`第 ${zi + 1} 折 → 第 ${zi + 2} 折`, s.zone.index === zi + 1 && s.stage === 'explore', `zone=${s.zone.index} ${s.zone.name} stage=${s.stage}`);
-      check(`第 ${zi + 1} 折纸门后领地消散`, s.arena === null && s.arenaWall === false && !!s.stele, `arena=${JSON.stringify(s.arena)} stele=${!!s.stele}`);
+      check(`第 ${zi + 1} 折 Boss 倒下 → 领地消散`, s.stage === 'explore' && s.arena === null && s.arenaWall === false, `stage=${s.stage} arena=${JSON.stringify(s.arena)}`);
+      check(`第 ${zi + 1} 折 → 第 ${zi + 2} 折（回世界找石碑）`, s.zone.index === zi + 1 && !!s.stele, `zone=${s.zone.index} ${s.zone.name} stele=${!!s.stele}`);
     } else {
       check('终章通关', s.state === 'win', `state=${s.state}`);
       const winInfo = await page.evaluate(() => document.getElementById('win-info').textContent);

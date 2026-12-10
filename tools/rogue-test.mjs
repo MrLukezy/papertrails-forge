@@ -124,23 +124,22 @@ try {
   s = await page.evaluate(() => window.__pt.state());
   check('Boss 剩最后 1/3 才进二阶段且满强度', !s.boss || (s.boss.phase === 2 && s.boss.dmg === 2), `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio} dmg=${s.boss && s.boss.dmg}`);
 
-  // 击杀 → 纸门
+  // 击杀 → 领地消散（没有纸门，回世界自己找石碑）
   await page.evaluate(() => window.__pt.hurtBoss(99999));
   await sleep(700);
   s = await page.evaluate(() => window.__pt.state());
-  check('Boss 倒下 → 纸门', s.stage === 'gate' && !!s.gate, `stage=${s.stage} gate=${JSON.stringify(s.gate)}`);
+  check('Boss 倒下给金币', s.gold >= 40, `gold=${s.gold}`);
+  check('Boss 倒下 → 领地消散', s.stage === 'clear' || s.stage === 'explore', `stage=${s.stage}`);
 
-  // 可能有 Boss 奖励卡
-  if (s.state === 'pick') {
-    await page.evaluate(() => window.__pt.pickUpgrade(0));
+  // 等延时换区完成（期间可能弹 Boss 奖励卡）
+  for (let i = 0; i < 20; i++) {
+    const st = await page.evaluate(() => window.__pt.state());
+    if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(250); continue; }
+    if (st.stage === 'explore' && st.zone.index === 1 && st.state === 'play') break;
     await sleep(300);
   }
-  // 走进纸门
-  const walked = await page.evaluate(() => window.__pt.goGate());
-  await sleep(600);
   s = await page.evaluate(() => window.__pt.state());
-  check('走进纸门换区', walked && s.zone.index === 1 && s.zone.key === 'forest', `${s.zone.index} ${s.zone.name} boss=${s.zone.boss}`);
-  check('换区后回到无限世界探索', s.stage === 'explore' && s.arena === null && s.arenaWall === false, `stage=${s.stage} arena=${JSON.stringify(s.arena)}`);
+  check('换区回到无限世界探索', s.zone.index === 1 && s.zone.key === 'forest' && s.stage === 'explore' && s.arena === null && s.arenaWall === false, `${s.zone.name} stage=${s.stage} arena=${JSON.stringify(s.arena)}`);
   check('换区后给了新石碑', !!s.stele, s.stele ? `${s.stele.x},${s.stele.z}` : '没有石碑');
   check('换区后清场', s.enemies.length === 0 && s.darts === 0, `enemies=${s.enemies.length} darts=${s.darts}`);
 
@@ -149,7 +148,11 @@ try {
   s = await page.evaluate(() => window.__pt.state());
   check('没走到石碑前不会自动开战', s.stage === 'explore' && !s.boss, `stage=${s.stage}`);
 
-  // 走过去 → 圈地 → 第二区第一波
+  // 走过去 → 圈地 → 第二区第一波（先清掉可能迟到的 Boss 奖励卡）
+  for (let i = 0; i < 6; i++) {
+    const st = await page.evaluate(() => window.__pt.state());
+    if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(250); } else break;
+  }
   await page.evaluate(() => window.__pt.goStele());
   await page.waitForFunction("window.__pt.state().stage === 'waves'", { timeout: 15000 });
   s = await page.evaluate(() => window.__pt.state());

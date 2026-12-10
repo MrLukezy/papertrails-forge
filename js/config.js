@@ -4,7 +4,7 @@ export const TILE = 2; // 单块纸片边长（世界单位）
 export const CHUNK = 8; // 区块边长（块），仅用于统计「已探索」
 export const R_REVEAL = 5.5; // 展开半径（块）：走到哪儿翻到哪儿，远处纸片保持折起
 export const R_PRESENT = 9.0; // 存在半径（块）：超出后折叠并回收
-export const MAX_TILES = 340; // 同时存在的纸片上限（含折叠中的）
+export const MAX_TILES = 460; // 同时存在的纸片上限（含折叠中的；竖屏翻牌半径更大）
 export const ARENA_R = 26; // 单个区域的战斗半径（场地面积约 2120 平方单位）
 export const SEED = 20261209;
 

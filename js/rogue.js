@@ -1,16 +1,19 @@
 // 肉鸽流程：
-//   无限世界里自由探索 → 走到石碑前触发「圈地」→ 三波小怪 → 区域 Boss → 纸门
-//   走进纸门后领地消散，回到无限世界继续找下一块石碑（换群系、换 Boss）。
-// 领地只在石碑被触发后才存在，平时没有任何围墙。
+//   无限纸页世界探索（零散野怪 / 商人 / 纸符解谜 / 宝箱）→ 找到石碑触发「圈地」
+//   → 三波小怪 → 区域 Boss → 领地消散 → 回到世界自己找下一块石碑（换群系、换 Boss）。
+// 没有传送门：关卡之间靠走路探索衔接。领地只在石碑被触发后才存在。
 
-import { ZONES, zoneAt, isFinalZone } from './zones.js';
+import { zoneAt, isFinalZone } from './zones.js';
 import { baseStats, rollUpgrades, UPGRADES, xpNeed } from './upgrades.js';
 import { makeBoss } from './bosses.js';
 import { ARENA_R } from './config.js';
 import { TAU } from './util.js';
+import { rollItem, itemScore, itemStatLine, rollStock, POTIONS, RARITY } from './gear.js';
 
-const STELE_DIST = 20;   // 石碑离玩家多远（第一块和换区后都用这个量级）
-const STELE_NEAR = 3.0;  // 触发半径
+const STELE_NEAR = 3.0;      // 石碑触发半径
+const MERCHANT_NEAR = 2.8;   // 商人开摊半径
+const RUNE_NEAR = 1.25;      // 纸符踩亮半径
+const WILD_MAX = 2;          // 探索时同屏野怪上限（刻意很少）
 
 export class Rogue {
   constructor(game) {
@@ -24,22 +27,31 @@ export class Rogue {
   }
 
   reset() {
-    this.stats = baseStats();
     this.taken = {};
     this.level = 1;
     this.xp = 0;
     this.xpMax = xpNeed(1);
     this.zoneIndex = 0;
     this.wave = 0;
-    this.stage = 'explore';     // explore | waves | boss | gate | clear
+    this.stage = 'explore';     // explore | waves | boss | clear
     this.pending = [];
     this.spawnT = 0;
     this.boss = null;
-    this.gate = null;
     this.stele = null;
     this.arena = null;
     this.offer = [];
     this.killsHere = 0;
+    // 金币 / 装备 / 药水
+    this.gold = 0;
+    this.coinMul = 1;
+    this.equipped = { weapon: null, armor: null, boots: null, charm: null };
+    this.potions = { heal: 1, swift: 0, fury: 0 };
+    this.buffs = { swift: 0, fury: 0 };
+    // 探索内容
+    this.merchant = null;
+    this.puzzle = null;
+    this.wildT = 4;
+    this.recalc();
     this.applyZone(true);
   }
 
@@ -47,16 +59,42 @@ export class Rogue {
     return zoneAt(this.zoneIndex);
   }
 
-  get statsOut() {
-    return this.stats;
+  /** 数值 = 基础 + 已选升级（重放）+ 装备加成。换装 / 升级后统一重算。 */
+  recalc() {
+    const s = baseStats();
+    for (const [id, n] of Object.entries(this.taken)) {
+      const up = UPGRADES.find((x) => x.id === id);
+      if (up) for (let i = 0; i < n; i++) up.apply(s);
+    }
+    let coin = 1;
+    for (const it of Object.values(this.equipped)) {
+      if (!it) continue;
+      s.dmg += it.dmg || 0;
+      s.crit = Math.min(0.85, s.crit + (it.crit || 0));
+      s.maxHp += it.hp || 0;
+      s.move = Math.min(2.6, s.move * (1 + (it.move || 0)));
+      s.range += it.range || 0;
+      s.luck += it.luck || 0;
+      s.pickup += it.pickup || 0;
+      if (it.haste) s.cd = Math.max(0.09, s.cd / (1 + it.haste));
+      coin += it.coin || 0;
+    }
+    this.coinMul = coin;
+    this.stats = s;
+    const g = this.game;
+    g.player.hp = Math.min(g.player.hp, s.maxHp);
+    if (g.syncHearts) g.syncHearts();
+    if (g.updateHud) g.updateHud();
   }
 
-  /** 换群系、清场，回到「无限世界探索」，并在玩家附近放一块新石碑 */
+  /** 换群系、清场，回到「无限世界探索」，放石碑 / 商人 / 解谜 */
   applyZone(first = false) {
     const g = this.game;
     const z = this.zone;
     this.arena = null;
     this.stele = null;
+    this.merchant = null;
+    this.puzzle = null;
     if (g.removeArena) g.removeArena();
     g.world.keepClear = null;
     g.world.setZone(z);
@@ -66,6 +104,8 @@ export class Rogue {
     g.pools.clear();
     g.shots.clear();
     if (g.hideStele) g.hideStele();
+    if (g.hideMerchant) g.hideMerchant();
+    if (g.hidePuzzle) g.hidePuzzle();
     if (first) {
       g.player.x = 0;
       g.player.z = 0;
@@ -76,20 +116,57 @@ export class Rogue {
     this.wave = 0;
     this.stage = 'explore';
     this.boss = null;
-    this.gate = null;
     this.killsHere = 0;
+    this.wildT = 3.5;
     g.clearLater();
-    this.placeStele();
+    this.placeStele(first);
+    this.placeMerchant(first);
+    this.placePuzzle(first);
     g.updateHud();
   }
 
-  /** 在玩家前方随机方向放一块石碑，偏一点让玩家真的要走 */
-  placeStele() {
+  /** 石碑：第一块 20-30 单位；之后 30-44 单位，真的要走一段去找 */
+  placeStele(first = false) {
     const g = this.game;
     const a = Math.random() * TAU;
-    const d = STELE_DIST + Math.random() * 10;
+    const d = (first ? 20 : 30) + Math.random() * (first ? 10 : 14);
     this.stele = { x: g.player.x + Math.sin(a) * d, z: g.player.z + Math.cos(a) * d, t: 0 };
     if (g.buildStele) g.buildStele(this.stele);
+  }
+
+  /** 商人：第一折必出，之后 60% 概率在探索路上摆摊 */
+  placeMerchant(first = false) {
+    if (!first && Math.random() > 0.6) return;
+    const g = this.game;
+    const a = Math.random() * TAU;
+    const d = 14 + Math.random() * 9;
+    this.merchant = {
+      x: g.player.x + Math.sin(a) * d,
+      z: g.player.z + Math.cos(a) * d,
+      stock: rollStock(this.zoneIndex, this.stats.luck || 0),
+      t: 0,
+      greeted: false,
+    };
+    if (g.buildMerchant) g.buildMerchant(this.merchant);
+  }
+
+  /** 纸符解谜：宝箱 + 三张散落的纸符，全部踩亮才开箱 */
+  placePuzzle(first = false) {
+    if (!first && Math.random() > 0.7) return;
+    const g = this.game;
+    const a = Math.random() * TAU;
+    const d = 12 + Math.random() * 8;
+    const cx = g.player.x + Math.sin(a) * d;
+    const cz = g.player.z + Math.cos(a) * d;
+    const runes = [];
+    const base = Math.random() * TAU;
+    for (let i = 0; i < 3; i++) {
+      const ra = base + (i / 3) * TAU + (Math.random() - 0.5) * 0.7;
+      const rd = 4.5 + Math.random() * 3;
+      runes.push({ x: cx + Math.sin(ra) * rd, z: cz + Math.cos(ra) * rd, on: false, t: 0 });
+    }
+    this.puzzle = { x: cx, z: cz, runes, open: false, t: 0 };
+    if (g.buildPuzzle) g.buildPuzzle(this.puzzle);
   }
 
   /** 触摸石碑：把此处圈成领地，开始第一波 */
@@ -104,6 +181,8 @@ export class Rogue {
     g.world.clear();
     g.buildArena();
     g.clampArena(g.player);
+    // 圈地后野怪 / 商人 / 解谜让位给战斗
+    for (const e of g.enemies) if (e.wild) e.dead = true;
     g.banner('领地圈定', `${this.zone.name} · 三波之后见它`, 2.4);
     g.shake(0.4);
     g.sfx('roar');
@@ -138,7 +217,6 @@ export class Rogue {
     const a = Math.random() * Math.PI * 2;
     const spec = this.zone.boss;
     const hpMul = 1 + this.zoneIndex * 0.12;
-    // 刷在玩家前方一圈，场地大了不能还从原点冒出来
     const rr = 12;
     let bx = g.player.x + Math.sin(a) * rr;
     let bz = g.player.z + Math.cos(a) * rr;
@@ -163,28 +241,23 @@ export class Rogue {
     g.updateHud();
   }
 
-  /** 区域 Boss 倒下：开门（领地还在，走进门才离开） */
+  /** Boss 倒下：领地消散，回到世界自己找下一块石碑（最后一折通关）。
+   *  换区会清场，必须延时到本帧迭代结束之后再做。 */
   bossDefeated() {
     const g = this.game;
-    this.stage = 'gate';
     this.boss = null;
-    const a = Math.random() * Math.PI * 2;
-    const gr = this.arena.r * 0.82;
-    this.gate = { x: this.arena.x + Math.sin(a) * gr, z: this.arena.z + Math.cos(a) * gr, t: 0 };
-    g.toast('纸门开了 · 走进去回到纸页世界');
-    g.updateHud();
-  }
-
-  /** 走进纸门：领地消散，换群系继续探索（最后一折直接通关） */
-  nextZone() {
-    const g = this.game;
+    this.stage = 'clear';
     if (isFinalZone(this.zoneIndex)) {
-      g.victory();
+      g.later(900, () => g.victory());
       return;
     }
-    this.zoneIndex++;
-    g.banner(`第 ${this.zoneIndex + 1} 折 · ${this.zone.name}`, this.zone.sub, 2.8);
-    this.applyZone();
+    g.toast('领地消散了 · 去世界里找下一块石碑');
+    g.later(1100, () => {
+      if (g.state !== 'play' && g.state !== 'pick') return;
+      this.zoneIndex++;
+      g.banner(`第 ${this.zoneIndex + 1} 折 · ${this.zone.name}`, '石碑藏在更远的纸页里', 3.0);
+      this.applyZone();
+    });
   }
 
   /** 区域 Boss 额外奖励一次三选一。 */
@@ -207,10 +280,9 @@ export class Rogue {
   pick(u) {
     const up = UPGRADES.find((x) => x.id === u.id);
     if (!up) return;
-    up.apply(this.stats);
     this.taken[u.id] = (this.taken[u.id] || 0) + 1;
+    this.recalc();
     if (up.heal) this.game.player.hp = Math.min(this.stats.maxHp, this.game.player.hp + up.heal);
-    this.game.player.hp = Math.min(this.game.player.hp, this.stats.maxHp);
     this.game.toast(`${up.name} · ${up.desc}`);
     this.game.updateHud();
   }
@@ -220,13 +292,190 @@ export class Rogue {
     return this.offer;
   }
 
+  // ------------------------------------------------------------------ 金币 / 装备 / 药水
+
+  addGold(n) {
+    this.gold += Math.round(n);
+    this.game.updateHud();
+  }
+
+  /** 击杀结算：金币 + 随机掉落（野怪掉率更高）。返回事件列表给 game 做表现。 */
+  onKill(e) {
+    const boss = e.kind === 'boss';
+    const wild = !!e.wild;
+    const base = boss ? 40 + this.zoneIndex * 12 : wild ? 3 + ((Math.random() * 3) | 0) : 2 + ((Math.random() * 2) | 0);
+    const gold = Math.round(base * this.coinMul);
+    this.gold += gold;
+    const events = [{ type: 'gold', n: gold }];
+    if (!boss) {
+      const luck = this.stats.luck || 0;
+      const r = Math.random();
+      const gearP = wild ? 0.1 + luck * 0.3 : 0.035;
+      const potP = wild ? 0.3 + luck * 0.4 : 0.1;
+      if (r < gearP) events.push({ type: 'gear', item: rollItem(this.zoneIndex, luck) });
+      else if (r < potP) {
+        const kinds = ['heal', 'heal', 'swift', 'fury'];
+        events.push({ type: 'potion', kind: kinds[(Math.random() * kinds.length) | 0] });
+      }
+    }
+    this.game.updateHud();
+    return events;
+  }
+
+  /** 捡装备：更强就换上（旧的折金币），否则直接折金币。 */
+  equipItem(it) {
+    const g = this.game;
+    const cur = this.equipped[it.slot];
+    const tag = `${RARITY[it.rarity].name}·${it.name}`;
+    if (itemScore(it) > itemScore(cur)) {
+      this.equipped[it.slot] = it;
+      let back = 0;
+      if (cur) {
+        back = Math.max(4, Math.floor(cur.price * 0.5));
+        this.gold += back;
+      }
+      this.recalc();
+      g.toast(`装备 ${tag} · ${itemStatLine(it)}${back ? `（旧件折 ${back} 金币）` : ''}`);
+      g.sfx('heal');
+      return { equipped: true, back };
+    }
+    const back = Math.max(3, Math.floor(it.price * 0.45));
+    this.gold += back;
+    g.toast(`${tag} 不如身上这件 · 折成 ${back} 金币`);
+    g.updateHud();
+    return { equipped: false, back };
+  }
+
+  addPotion(kind) {
+    if (!POTIONS[kind]) return;
+    this.potions[kind] = (this.potions[kind] || 0) + 1;
+    this.game.toast(`捡到 ${POTIONS[kind].name} · ${POTIONS[kind].desc}`);
+    this.game.sfx('pick');
+    this.game.updateHud();
+  }
+
+  usePotion(kind) {
+    const g = this.game;
+    if (g.state !== 'play' || !POTIONS[kind] || !(this.potions[kind] > 0)) return false;
+    this.potions[kind]--;
+    if (kind === 'heal') {
+      if (g.player.hp >= this.stats.maxHp) {
+        this.potions[kind]++;
+        g.toast('生命已满 · 先留着');
+        return false;
+      }
+      g.player.hp = Math.min(this.stats.maxHp, g.player.hp + 2);
+      g.toast('纸浆饮 · 回复 2 点生命');
+      g.confetti.burst(g.player.x, 1, g.player.z, 14, ['#8fbf6a', '#fbf6ea'], 4, 1);
+    } else {
+      this.buffs[kind] = 12;
+      g.toast(`${POTIONS[kind].name} · ${POTIONS[kind].desc}`);
+      g.confetti.burst(g.player.x, 1, g.player.z, 14, kind === 'swift' ? ['#6fa3d8', '#fbf6ea'] : ['#c8552a', '#ffc45a'], 4, 1);
+    }
+    g.sfx('heal');
+    g.updateHud();
+    return true;
+  }
+
+  /** 商人购买 */
+  buy(i) {
+    const g = this.game;
+    const m = this.merchant;
+    if (!m || !m.stock[i] || m.stock[i].sold) return false;
+    const s = m.stock[i];
+    const price = s.type === 'gear' ? s.item.price : POTIONS[s.kind].price;
+    if (this.gold < price) {
+      g.toast(`金币不够 · 还差 ${price - this.gold}`);
+      return false;
+    }
+    this.gold -= price;
+    s.sold = true;
+    if (s.type === 'gear') this.equipItem(s.item);
+    else {
+      this.potions[s.kind] = (this.potions[s.kind] || 0) + 1;
+      g.toast(`买下 ${POTIONS[s.kind].name}`);
+      g.sfx('heal');
+    }
+    g.updateHud();
+    return true;
+  }
+
+  // ------------------------------------------------------------------ 探索内容
+
+  /** 零散野怪：很少、很弱，打了给经验和掉落 */
+  updateWild(dt) {
+    const g = this.game;
+    const wild = g.enemies.filter((e) => e.wild && !e.dead);
+    // 走远了的野怪悄悄散掉
+    for (const e of wild) {
+      if (Math.hypot(e.x - g.player.x, e.z - g.player.z) > 30) e.dead = true;
+    }
+    this.wildT -= dt;
+    if (this.wildT > 0 || wild.length >= WILD_MAX) return;
+    this.wildT = 6.5 + Math.random() * 4;
+    const a = Math.random() * TAU;
+    const d = 11 + Math.random() * 6;
+    const x = g.player.x + Math.sin(a) * d;
+    const z = g.player.z + Math.cos(a) * d;
+    const kind = Math.random() < 0.72 ? 'slime' : 'moth';
+    const e = g.spawnEnemy(kind, x, z, true);
+    e.wild = true;
+    e.hp = e.maxHp = Math.max(2, Math.round(e.maxHp * 0.7));
+  }
+
+  /** 商人靠近开摊、走远关摊 */
+  updateMerchant(dt) {
+    const g = this.game;
+    const m = this.merchant;
+    if (!m) return;
+    m.t += dt;
+    const d = Math.hypot(g.player.x - m.x, g.player.z - m.z);
+    if (d < MERCHANT_NEAR && !m.greeted && g.state === 'play') {
+      m.greeted = true;
+      g.openShop();
+    } else if (d > MERCHANT_NEAR + 1.6) {
+      m.greeted = false;
+    }
+  }
+
+  /** 纸符解谜：踩亮三张纸符开箱 */
+  updatePuzzle(dt) {
+    const g = this.game;
+    const pz = this.puzzle;
+    if (!pz || pz.open) return;
+    pz.t += dt;
+    let lit = 0;
+    for (const r of pz.runes) {
+      r.t += dt;
+      if (!r.on && Math.hypot(g.player.x - r.x, g.player.z - r.z) < RUNE_NEAR) {
+        r.on = true;
+        g.sfx('pop');
+        g.confetti.burst(r.x, 0.4, r.z, 12, ['#ffc45a', '#fbf6ea'], 4, 1);
+      }
+      if (r.on) lit++;
+    }
+    if (lit === 3) {
+      pz.open = true;
+      const gold = Math.round((18 + this.zoneIndex * 6) * this.coinMul);
+      this.gold += gold;
+      g.toast(`纸符齐了 · 宝箱开启：${gold} 金币`);
+      g.sfx('win');
+      g.confetti.burst(pz.x, 0.8, pz.z, 30, ['#ffc45a', '#d9a441', '#fbf6ea'], 6, 1.3);
+      const kinds = ['heal', 'swift', 'fury'];
+      this.addPotion(kinds[(Math.random() * 3) | 0]);
+      if (Math.random() < 0.4) this.equipItem(rollItem(this.zoneIndex, (this.stats.luck || 0) + 0.15));
+      g.log.push({ t: g.time, ev: 'puzzle', zone: this.zone.key });
+      g.updateHud();
+    }
+  }
+
   /** 供 HUD 用的一句话进度。 */
   get progress() {
     if (this.stage === 'explore') return '探索中 · 找石碑圈地';
     if (this.stage === 'boss') return '区域 Boss';
-    if (this.stage === 'gate') return '纸门已开';
+    if (this.stage === 'clear') return '领地正在消散…';
     const total = this.zone.waves.length;
-    const alive = this.pending.length + this.game.enemies.filter((e) => !e.dead).length;
+    const alive = this.pending.length + this.game.enemies.filter((e) => !e.dead && !e.wild).length;
     return `第 ${this.wave}/${total} 波 · 剩 ${alive}`;
   }
 
@@ -234,7 +483,14 @@ export class Rogue {
     const g = this.game;
     if (g.state !== 'play') return;
 
+    // buff 计时
+    if (this.buffs.swift > 0) this.buffs.swift = Math.max(0, this.buffs.swift - dt);
+    if (this.buffs.fury > 0) this.buffs.fury = Math.max(0, this.buffs.fury - dt);
+
     if (this.stage === 'explore') {
+      this.updateWild(dt);
+      this.updateMerchant(dt);
+      this.updatePuzzle(dt);
       const s = this.stele;
       if (s) {
         s.t += dt;
@@ -250,7 +506,6 @@ export class Rogue {
         if (this.spawnT <= 0) {
           this.spawnT = 0.32;
           const kind = this.pending.shift();
-          // 场地变大了：刷在玩家外围一圈，而不是场地中心附近
           const a = Math.random() * TAU;
           const rr = 12 + Math.random() * 4;
           let sx = g.player.x + Math.sin(a) * rr;
@@ -272,10 +527,6 @@ export class Rogue {
           else this.spawnBoss();
         }
       }
-    } else if (this.stage === 'gate' && this.gate) {
-      this.gate.t += dt;
-      const d = Math.hypot(g.player.x - this.gate.x, g.player.z - this.gate.z);
-      if (d < 1.8) this.nextZone();
     }
   }
 }

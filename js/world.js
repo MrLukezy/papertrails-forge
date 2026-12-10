@@ -224,6 +224,9 @@ export class World {
     this.exploredCount = 0;
     this.night = 0;
     this.nightTarget = 0;
+    // 翻牌半径：竖屏时由 game.resize 调大，保证画面边缘不是没翻开的纸
+    this.revealR = R_REVEAL;
+    this.presentR = R_PRESENT;
     this.onPop = null;
     // 围墙那一圈不长立牌；领地位置每次不同，由 rogue 触发时写进来
     this.keepClear = null;
@@ -388,8 +391,8 @@ export class World {
     if (moved || this.scanTimer <= 0) {
       this.scanTimer = 0.3;
       this.lastTileKey = { x: ptx, y: ptz };
-      const R = Math.ceil(R_PRESENT) + 1;
-      const R2 = (R_PRESENT * TILE) ** 2;
+      const R = Math.ceil(this.presentR) + 1;
+      const R2 = (this.presentR * TILE) ** 2;
       for (let dz = -R; dz <= R; dz++) {
         for (let dx = -R; dx <= R; dx++) {
           const tx = ptx + dx;
@@ -405,9 +408,9 @@ export class World {
       }
     }
 
-    const reveal2 = (R_REVEAL * TILE) ** 2;
-    const hold2 = ((R_REVEAL + 1.1) * TILE) ** 2;
-    const drop2 = ((R_PRESENT + 1.6) * TILE) ** 2;
+    const reveal2 = (this.revealR * TILE) ** 2;
+    const hold2 = ((this.revealR + 1.1) * TILE) ** 2;
+    const drop2 = ((this.presentR + 1.6) * TILE) ** 2;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const t = this.list[i];
       const ddx = t.cx - px;
