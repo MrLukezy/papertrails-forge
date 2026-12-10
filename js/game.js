@@ -690,17 +690,18 @@ class Game {
     this.world.keepClear = null;
   }
 
-  /** Boss 倒下：围墙缓缓撤下（动画结束后真正移除） */
-  retractArena() {
+  /** Boss 倒下：围墙缓缓撤下（动画结束后真正移除）+ 镜头拉远看墙落下 */
+  retractArena(cx, cz) {
     if (!this.wall) return;
     this.wallAnim = { t: 0, dir: -1 };
+    this.startCamCine(cx, cz, 'fall');
   }
 
-  /** 围墙拔地而起 / 撤下的动画 */
+  /** 围墙拔地而起 / 撤下的动画（缓缓） */
   updateWall(dt) {
     if (!this.wallAnim || !this.wall) return;
     const a = this.wallAnim;
-    a.t += dt * (a.dir > 0 ? 2.4 : 2.8);
+    a.t += dt * (a.dir > 0 ? 1.1 : 1.3);
     const k = Math.min(1, a.t);
     if (a.dir > 0) {
       const c1 = 1.70158;
@@ -720,10 +721,15 @@ class Game {
     }
   }
 
-  /** 触碑时的整体翻板波：从石碑中心向外一圈圈把纸页翻起来 */
-  arenaFlip(A) {
-    this.world.flipWave = { x: A.x, z: A.z, t: 0 };
-    this.shake(0.5);
+  /** 圈地 / 撤墙镜头：平滑拉远抬高框住围墙，再回到玩家（不做整体翻板） */
+  startCamCine(cx, cz, kind) {
+    this.camCine = { t: 0, dur: kind === 'rise' ? 2.2 : 1.8, cx, cz, kind };
+  }
+
+  /** 触碑：镜头移向围墙 + 围墙缓缓升起 */
+  arenaCine(A) {
+    this.startCamCine(A.x, A.z, 'rise');
+    this.shake(0.4);
   }
 
   buildArena() {
@@ -734,7 +740,7 @@ class Game {
     grp.name = 'arenaWall';
 
     // 一圈连续的纸边矮墙（开口圆柱 + 顶部压条），比一块块立牌更像"场地边界"
-    const H = 0.62;
+    const H = 1.2;
     const body = new THREE.Mesh(
       paint(new THREE.CylinderGeometry(A.r, A.r, H, 72, 1, true), '#e8d3ac'),
       paperMat(true)
@@ -1684,15 +1690,29 @@ class Game {
     const aspectFix = asp >= 1 ? 1 : clamp(0.92 / asp, 1, 1.35);
     const viewH = [15, 12.5, 9.5][this.view] * aspectFix;
     this.zoom = damp(this.zoom, this.zoomTarget, 8, dt);
-    const dist = viewH * this.zoom;
-    const pitch = [0.86, 0.72, 0.5][this.view];
+    let dist = viewH * this.zoom;
+    let pitch = [0.86, 0.72, 0.5][this.view];
     const yaw = Math.sin(this.time * 0.05) * 0.04;
     this.viewYaw = 0;
-    const tx = p.x;
-    const tz = p.z;
     const fwdZ = this.view === 0 ? 1.2 : this.view === 1 ? 1.6 : 2.2;
+    let tx = p.x;
+    let tz = p.z + fwdZ;
+
+    // 圈地 / 撤墙镜头：平滑拉远抬高，框住围墙看它升起 / 落下，再回到玩家
+    if (this.camCine) {
+      this.camCine.t += dt;
+      const k = Math.min(1, this.camCine.t / this.camCine.dur);
+      const w = Math.sin(Math.PI * k); // 0→1→0 的平滑凸起
+      const C = this.camCine;
+      tx = lerp(tx, C.cx, w);
+      tz = lerp(tz, C.cz - 13, w); // 镜头移向围墙那一侧
+      dist = lerp(dist, 28 * aspectFix, w);
+      pitch = lerp(pitch, 0.98, w);
+      if (k >= 1) this.camCine = null;
+    }
+
     this.camLook.x = damp(this.camLook.x, tx, 7, dt);
-    this.camLook.z = damp(this.camLook.z, tz + fwdZ, 7, dt);
+    this.camLook.z = damp(this.camLook.z, tz, 7, dt);
     this.camLook.y = 0.6;
     const cy = Math.sin(pitch) * dist;
     const ch = Math.cos(pitch) * dist;

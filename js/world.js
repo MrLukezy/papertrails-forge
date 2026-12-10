@@ -227,7 +227,6 @@ export class World {
     // 翻牌半径：竖屏时由 game.resize 调大，保证画面边缘不是没翻开的纸
     this.revealR = R_REVEAL;
     this.presentR = R_PRESENT;
-    this.flipWave = null;
     this.onPop = null;
     // 围墙那一圈不长立牌；领地位置每次不同，由 rogue 触发时写进来
     this.keepClear = null;
@@ -309,7 +308,6 @@ export class World {
     this.list.length = 0;
     this.explored.clear();
     this.exploredCount = 0;
-    this.flipWave = null;
     for (const im of this.tileMesh) im.count = 0;
     for (const k of KIND_NAMES) this.propMesh[k].count = 0;
   }
@@ -413,22 +411,6 @@ export class World {
     const reveal2 = (this.revealR * TILE) ** 2;
     const hold2 = ((this.revealR + 1.1) * TILE) ** 2;
     const drop2 = ((this.presentR + 1.6) * TILE) ** 2;
-    // 整体翻板波：触碑时从石碑中心向外一圈圈把纸页翻起来
-    if (this.flipWave) {
-      this.flipWave.t += dt;
-      const wr = this.flipWave.t * 34;
-      for (const t of this.list) {
-        const wd = Math.hypot(t.cx - this.flipWave.x, t.cz - this.flipWave.z);
-        if (wd < wr) {
-          t.revealed = true;
-          if (!t._flipped) {
-            t._flipped = true;
-            t.fv += 7; // 翻面弹簧一脚，翻得更有劲
-          }
-        }
-      }
-      if (this.flipWave.t > 1.7) this.flipWave = null;
-    }
     for (let i = this.list.length - 1; i >= 0; i--) {
       const t = this.list[i];
       const ddx = t.cx - px;

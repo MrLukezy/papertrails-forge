@@ -186,8 +186,8 @@ export class Rogue {
     if (g.hideStele) g.hideStele();
     // 围墙那一圈不长立牌
     g.world.keepClear = { x: this.arena.x, z: this.arena.z, r: this.arena.r, w: 1.6 };
-    if (g.arenaFlip) g.arenaFlip(this.arena); // 整体翻板波
-    g.buildArena(); // 围墙拔地而起
+    if (g.arenaCine) g.arenaCine(this.arena); // 镜头移向围墙
+    g.buildArena(); // 围墙缓缓拔地而起
     g.clampArena(g.player);
     // 圈地后野怪让位给战斗
     for (const e of g.enemies) if (e.wild) e.dead = true;
@@ -255,8 +255,10 @@ export class Rogue {
     const g = this.game;
     this.boss = null;
     this.stage = 'clear';
+    const cx = this.arena ? this.arena.x : g.player.x;
+    const cz = this.arena ? this.arena.z : g.player.z;
     this.arena = null;
-    if (g.retractArena) g.retractArena(); // 围墙缓缓撤下
+    if (g.retractArena) g.retractArena(cx, cz); // 镜头拉远 + 围墙缓缓撤下
     if (isFinalZone(this.zoneIndex)) {
       g.later(900, () => g.victory());
       return;
