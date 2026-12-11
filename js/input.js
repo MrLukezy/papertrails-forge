@@ -79,6 +79,7 @@ export function bindInput(g) {
     showRewardedAd(() => g.revive(true), () => { g.toast('广告未看完 · 改为减半复活'); g.revive(false); });
   });
   $('halve-revive').addEventListener('click', () => g.revive(false));
+  $('reroll-ad').addEventListener('click', () => g.rerollUpgradeAd());
 }
 
 export function toggleMap(g, on) {

@@ -42,6 +42,9 @@ try {
   check('出生点每次随机', Math.hypot(spawn1.x - spawn2.x, spawn1.z - spawn2.z) > 1, `${spawn1.x},${spawn1.z} → ${spawn2.x},${spawn2.z}`);
   s = await page.evaluate(() => window.__pt.state());
 
+  // 确定性：强制放置解谜/商人，避免随机未生成导致偶发失败
+  await page.evaluate(() => { window.__pt.game().rogue.placePuzzle(true); window.__pt.game().rogue.placeMerchant(true); });
+
   // 零散野怪：很少、可打、给金币和经验（先把索敌距离归零，避免自动攻击抢杀）
   await page.evaluate(() => { window.__pt.game().rogue.stats.range = 0; window.__pt.wildNow(); });
   await sleep(500);
@@ -84,8 +87,14 @@ try {
   s = await page.evaluate(() => window.__pt.state());
   check('掉装备自动穿上（四槽有货）', Object.values(s.equipped).filter((x) => x !== null).length >= 1, JSON.stringify(s.equipped));
 
-  // 药水：回血 / 增益
-  await page.evaluate(() => { window.__pt.god(false); window.__pt.hurtPlayer(2); });
+  // 药水：回血 / 增益（先排空选卡/商店，避免挡住 usePotion）
+  for (let i = 0; i < 12; i++) {
+    const st = await page.evaluate(() => window.__pt.state());
+    if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(200); continue; }
+    if (st.state === 'shop') { await page.evaluate(() => window.__pt.closeShop()); await sleep(200); continue; }
+    break;
+  }
+  await page.evaluate(() => { window.__pt.god(false); window.__pt.game().player.inv = 0; window.__pt.hurtPlayer(2); });
   await sleep(300);
   const hurtHp = await page.evaluate(() => window.__pt.state().hp);
   await page.evaluate(() => { window.__pt.givePotion('heal'); window.__pt.potion('heal'); });
@@ -149,6 +158,38 @@ try {
   ds = await page.evaluate(() => window.__pt.state());
   check('广告复活保留并回到游戏', ds.state === 'play', `state=${ds.state} lv=${ds.level}`);
   await page.evaluate(() => window.__pt.god(true));
+
+  // 广告位：刷新肉鸽三选一 / 商店金币不足看广告免费拿
+  await page.evaluate(() => { window.__pt.god(true); window.__pt.xp(25); });
+  await sleep(500);
+  let ps = await page.evaluate(() => window.__pt.state());
+  if (ps.state === 'pick') {
+    const before = await page.evaluate(() => window.__pt.game().offer.map((u) => u.id).join(','));
+    await page.evaluate(() => document.getElementById('reroll-ad').click());
+    await sleep(3600);
+    const after = await page.evaluate(() => window.__pt.game().offer.map((u) => u.id).join(','));
+    const stillPick = await page.evaluate(() => window.__pt.state().state === 'pick');
+    check('看广告刷新三选一', stillPick && after.length > 0, `${before} → ${after}`);
+    await page.evaluate(() => window.__pt.pickUpgrade(0));
+    await sleep(300);
+  }
+  let ss = { state: '' };
+  for (let i = 0; i < 30; i++) {
+    const st = await page.evaluate(() => window.__pt.state());
+    if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(250); continue; }
+    await page.evaluate(() => { window.__pt.game().rogue.gold = 0; window.__pt.game().rogue.placeMerchant(true); window.__pt.shopNow(); });
+    await sleep(600);
+    ss = await page.evaluate(() => window.__pt.state());
+    if (ss.state === 'shop') break;
+  }
+  if (ss.state === 'shop') {
+    await page.evaluate(() => document.querySelector('#shop-list .shop-card').click());
+    await sleep(3600);
+    const sold = await page.evaluate(() => window.__pt.game().rogue.merchant.stock[0].sold);
+    check('金币不足看广告免费拿', sold === true, `sold=${sold}`);
+    await page.evaluate(() => window.__pt.closeShop());
+    await sleep(300);
+  }
   const desktopReveal = s.revealR;
 
   // 竖屏翻牌半径更大

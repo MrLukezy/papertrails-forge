@@ -458,6 +458,23 @@ export class Rogue {
     return true;
   }
 
+  /** 看广告免费拿走（金币不足时）：不扣金币，直接成交 */
+  grantFree(i) {
+    const g = this.game;
+    const m = this.merchant;
+    if (!m || !m.stock[i] || m.stock[i].sold) return false;
+    const s = m.stock[i];
+    s.sold = true;
+    if (s.type === 'gear') this.equipItem(s.item);
+    else {
+      this.potions[s.kind] = (this.potions[s.kind] || 0) + 1;
+      g.toast(`广告免费拿走 ${POTIONS[s.kind].name}`);
+      g.sfx('heal');
+    }
+    g.updateHud();
+    return true;
+  }
+
   // ------------------------------------------------------------------ 探索内容
 
   /** 零散野怪：很少、很弱，打了给经验和掉落 */

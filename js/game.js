@@ -859,24 +859,35 @@ class Game {
       if (s.type === 'gear') {
         const it = s.item;
         const rc = RARITY[it.rarity].color;
+        const ad = !s.sold && this.rogue.gold < it.price;
         return `<button class="shop-card${s.sold ? ' sold' : ''}" data-i="${i}" type="button" style="--rc:${rc}">
           <span class="shop-slot">${SLOT_NAME[it.slot]} · ${RARITY[it.rarity].name}</span>
           <b>${it.name}</b>
           <i>${itemStatLine(it)}</i>
           <em>${s.sold ? '已售' : `◉ ${it.price}`}</em>
+          ${ad ? '<small class="ad-hint">金币不足 · 看广告免费拿</small>' : ''}
         </button>`;
       }
       const p = POTIONS[s.kind];
+      const ad = !s.sold && this.rogue.gold < p.price;
       return `<button class="shop-card potion${s.sold ? ' sold' : ''}" data-i="${i}" type="button">
         <span class="shop-slot">药水 · ${p.key}</span>
         <b>${p.icon} ${p.name}</b>
         <i>${p.desc}</i>
         <em>${s.sold ? '已售' : `◉ ${p.price}`}</em>
+        ${ad ? '<small class="ad-hint">金币不足 · 看广告免费拿</small>' : ''}
       </button>`;
     }).join('');
     box.querySelectorAll('.shop-card').forEach((b) => {
       b.addEventListener('click', () => {
-        if (this.rogue.buy(Number(b.dataset.i))) this.refreshShop();
+        const i = Number(b.dataset.i);
+        if (this.rogue.buy(i)) { this.refreshShop(); return; }
+        const s = this.rogue.merchant && this.rogue.merchant.stock[i];
+        if (!s || s.sold) return;
+        const price = s.type === 'gear' ? s.item.price : POTIONS[s.kind].price;
+        if (this.rogue.gold < price) {
+          showRewardedAd(() => { if (this.rogue.grantFree(i)) this.refreshShop(); }, () => this.toast('广告未看完'));
+        }
       });
     });
   }
@@ -902,6 +913,12 @@ class Game {
     this.offer = this.rogue.rollOffer(3);
     this.state = 'pick';
     this.stateT = 0;
+    this.renderUpgrade();
+    this.sfx('pickup');
+  }
+
+  /** 渲染当前三选一（供首次与看广告刷新共用） */
+  renderUpgrade() {
     const box = $('upgrade-list');
     box.innerHTML = this.offer.map((u, i) => `
       <button class="up-card" data-i="${i}" type="button">
@@ -917,7 +934,17 @@ class Game {
     if (info) info.textContent = `第 ${this.rogue.level} 级 · 已拿 ${Object.keys(this.rogue.taken).length} 项`;
     $('upgrade').classList.add('on');
     document.body.classList.add('picking');
-    this.sfx('pickup');
+  }
+
+  /** 看广告刷新肉鸽三选一 */
+  rerollUpgradeAd() {
+    if (this.state !== 'pick') return;
+    showRewardedAd(() => {
+      this.offer = this.rogue.rollOffer(3);
+      this.renderUpgrade();
+      this.toast('已刷新三选一');
+      this.sfx('pickup');
+    }, () => this.toast('广告未看完 · 未刷新'));
   }
 
   chooseUpgrade(i) {

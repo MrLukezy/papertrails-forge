@@ -588,7 +588,7 @@ function drawUpgrade(W, H) {
   const w = Math.min(720, W * 0.94);
   const cards = el('upgrade-list').children;
   const rowH = 54, gap = 8;
-  const hEst = 110 + cards.length * (rowH + gap) + 30;
+  const hEst = 110 + cards.length * (rowH + gap) + 76;
   const c = cardFrame(W, H, w, hEst);
   hit(el('upgrade'), c.x, c.y, c.w, c.h, true);
   let y = c.y + 20;
@@ -608,6 +608,8 @@ function drawUpgrade(W, H) {
     y += rowH + gap;
   }
   txt('点卡片选择', W / 2, y + 2, 11.5, INK, 'center', 400, 0.7);
+  y += 20;
+  button(el('reroll-ad'), '看广告 · 刷新三选一', c.x + 20, y, w - 40, 36, true);
 }
 
 function drawShop(W, H) {
@@ -634,6 +636,8 @@ function drawShop(W, H) {
     txt(name ? name.textContent : '', x + 10, y + 24, 14, INK, 'left', 700);
     txt(desc ? desc.textContent : '', x + 110, y + 8, 10.5, INK, 'left', 400, 0.8);
     txt(em ? em.textContent : '', x + bw - 10, y + 26, 12, '#a8752a', 'right', 700);
+    const hint = b.querySelector('.ad-hint');
+    if (hint && !sold) txt(hint.textContent, x + 10, y + 38, 10, '#b9603f');
     ctx.restore();
     if (!sold) hit(b, x, y, bw, rowH);
     y += rowH + gap;
