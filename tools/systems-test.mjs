@@ -59,7 +59,11 @@ try {
   check('打野怪给经验', s.xp > beforeKill.xp || s.level > beforeKill.level, `xp ${beforeKill.xp} → ${s.xp}`);
   await page.evaluate(() => { window.__pt.game().rogue.stats.range = 14.5; });
 
-  // 商人
+  // 商人（先排空 pending 选卡，避免挡住开摊）
+  for (let i = 0; i < 30; i++) {
+    const st = await page.evaluate(() => window.__pt.state());
+    if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(200); } else break;
+  }
   const hasShop = await page.evaluate(() => window.__pt.shopNow());
   await sleep(800);
   s = await page.evaluate(() => window.__pt.state());
@@ -72,6 +76,10 @@ try {
   check('买装备后战力重算（伤害≥基础）', s.stats.dmg >= 2, `dmg=${s.stats.dmg}`);
   await page.evaluate(() => window.__pt.closeShop());
   await sleep(300);
+  for (let i = 0; i < 30; i++) {
+    const st = await page.evaluate(() => window.__pt.state());
+    if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(200); } else break;
+  }
   s = await page.evaluate(() => window.__pt.state());
   check('离开摊子恢复游戏', s.state === 'play', `state=${s.state}`);
 

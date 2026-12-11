@@ -100,6 +100,11 @@ try {
     await page.evaluate(() => window.__pt.killAll());
     await sleep(420);
   }
+  // 高经验可能一次升多级，排空 pending 选卡
+  for (let i = 0; i < 30; i++) {
+    const st = await page.evaluate(() => window.__pt.state());
+    if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(200); } else break;
+  }
   s = await page.evaluate(() => window.__pt.state());
   check('升级三选一', picked && offerCount === 3, `cards=${offerCount} level=${s.level}`);
   check('选卡时整场暂停（时间/怪/子弹都停）', pauseOk, pauseNote);

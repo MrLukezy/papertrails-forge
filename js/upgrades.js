@@ -40,8 +40,8 @@ export const UPGRADES = [
   { id: 'fastshot', name: '快箭', desc: '纸钉飞行速度 +18%', icon: '↗', max: 4, apply: (s) => { s.shotSpeed = Math.min(26, s.shotSpeed * 1.18); } },
 ];
 
-/** 每级需要的经验；前期快后期慢，配合"敌人按等级给经验"使 100 级可达。 */
-export const xpNeed = (level) => 8 + Math.floor(level * 2);
+/** 每级需要的经验；统一由 balance.js 固定公式给出（前期陡、后期指数）。 */
+export { xpNeed } from './balance.js';
 
 /** 从还没满级的池子里抽 n 张不重复的卡。 */
 export function rollUpgrades(stats, taken, n = 3) {

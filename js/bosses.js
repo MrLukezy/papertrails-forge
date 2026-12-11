@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { P, part, merge, paperMat, flashMat } from './geo.js';
 import { TAU, clamp, angleDamp } from './util.js';
+import { bossHp, bossDmg } from './balance.js';
 
 const INK = '#2a2740';
 const INK2 = '#4a4470';
@@ -833,9 +834,9 @@ export function makeBoss(kind, x, z, loop = 1, lv = 10) {
   const C = TYPES[kind] || InkBeast;
   const b = new C(x, z, loop);
   b.lv = lv;
-  // 等级缩放：血量/伤害随等级线性增长，形成难度曲线
-  b.maxHp = b.hp = Math.round(b.hp * (lv / 10));
-  b.def.dmg = Math.max(1, Math.round(b.def.dmg * (lv / 10)));
+  // 固定公式：血量/伤害随等级超线性（balance.js）
+  b.maxHp = b.hp = bossHp(b.hp, lv);
+  b.def.dmg = bossDmg(b.def.dmg, lv);
   return b;
 }
 

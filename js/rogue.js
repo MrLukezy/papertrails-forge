@@ -9,6 +9,7 @@ import { makeBoss } from './bosses.js';
 import { ARENA_R } from './config.js';
 import { TAU } from './util.js';
 import { rollItem, itemScore, itemStatLine, rollStock, POTIONS, RARITY } from './gear.js';
+import { playerDmgMul, playerHpAdd, waveLv, assess } from './balance.js';
 
 const STELE_NEAR = 3.0;      // 石碑触发半径
 const MERCHANT_NEAR = 2.8;   // 商人开摊半径
@@ -99,6 +100,9 @@ export class Rogue {
       coin += it.coin || 0;
     }
     this.coinMul = coin;
+    // 玩家随等级成长（等级压制）：伤害线性、每 5 级 +1 心
+    s.dmg = Math.round(s.dmg * playerDmgMul(this.level));
+    s.maxHp += playerHpAdd(this.level);
     this.stats = s;
     const g = this.game;
     g.player.hp = Math.min(g.player.hp, s.maxHp);
@@ -232,7 +236,14 @@ export class Rogue {
     g.clampArena(g.player);
     // 圈地后野怪让位给战斗
     for (const e of g.enemies) if (e.wild) e.dead = true;
-    g.banner('领地圈定', `${this.zone.name} · 三波之后见它`, 2.4);
+    // 开战前综合评估：玩家等级+装备 vs Boss 等级，打不过就明确警告
+    const gearScore = Object.values(this.equipped).reduce((s, it) => s + (it ? (it.rarity + 1) * 2 : 0), 0);
+    const a = assess(this.level, gearScore, this.zone.lv);
+    if (a.warn) {
+      g.banner(`评估：${a.tier}`, `你 Lv.${this.level}（战力${a.power}） vs ${this.zone.bossName} Lv.${this.zone.lv} · 建议先练级/换装`, 3.2);
+    } else {
+      g.banner('领地圈定', `${this.zone.name} · 评估${a.tier} · 三波之后见它`, 2.4);
+    }
     g.shake(0.5);
     g.sfx('roar');
     g.log.push({ t: g.time, ev: 'stele', zone: this.zone.key });
@@ -245,6 +256,7 @@ export class Rogue {
     this.wave = n;
     this.stage = 'waves';
     const cfg = this.zone.waves[Math.min(n - 1, this.zone.waves.length - 1)];
+    this.waveLv = waveLv(this.zone.lv, n - 1);
     const list = [];
     const scale = 1 + (this.zoneIndex * 0.15) + (g.loop - 1) * 0.3;
     for (const [kind, count] of Object.entries(cfg)) {
@@ -356,7 +368,7 @@ export class Rogue {
   onKill(e) {
     const boss = e.kind === 'boss';
     const wild = !!e.wild;
-    const base = boss ? 45 + this.zoneIndex * 12 : wild ? 2 : 1;
+    const base = boss ? 60 + this.zoneIndex * 20 : wild ? 2 : 1;
     const gold = Math.round(base * this.coinMul);
     this.gold += gold;
     const events = [{ type: 'gold', n: gold }];
@@ -495,7 +507,7 @@ export class Rogue {
     const kind = Math.random() < 0.72 ? 'slime' : 'moth';
     const e = g.spawnEnemy(kind, x, z, true);
     e.wild = true;
-    e.lv = Math.max(1, this.zone.lv - 5);
+    e.setLevel(Math.max(1, this.zone.lv - 5));
     e.hp = e.maxHp = Math.max(2, Math.round(e.maxHp * 0.7));
   }
 
@@ -606,7 +618,8 @@ export class Rogue {
             sx = this.arena.x + (dx / d) * lim;
             sz = this.arena.z + (dz / d) * lim;
           }
-          g.spawnEnemy(kind, sx, sz, true);
+          const we = g.spawnEnemy(kind, sx, sz, true);
+          we.setLevel(this.waveLv || this.zone.lv);
         }
       } else if (!g.enemies.some((e) => !e.dead)) {
         this.spawnT -= dt;

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { P, part, merge, paperMat, flashMat, makeGlowTexture } from './geo.js';
 import { TAU, clamp, lerp, damp, angleDamp, easeOutBack, rng } from './util.js';
 import { PLAYER, C } from './config.js';
+import { enemyHp, enemyDmg } from './balance.js';
 
 const INK = '#2a2740';
 const INK2 = '#4a4470';
@@ -476,7 +477,9 @@ export class Enemy {
     this.kind = kind;
     const def = ENEMY[kind];
     this.def = def;
-    this.maxHp = Math.round(def.hp * (kind === 'boss' ? 1 + (loop - 1) * 0.5 : 1 + (loop - 1) * 0.3));
+    this.lv = 1;
+    this.loopMul = kind === 'boss' ? 1 + (loop - 1) * 0.5 : 1 + (loop - 1) * 0.3;
+    this.maxHp = Math.round(def.hp * this.loopMul);
     this.hp = this.maxHp;
     this.r = def.r;
     this.x = x;
@@ -508,6 +511,14 @@ export class Enemy {
     this.group = makeEnemy(kind);
     this.group.position.set(x, 0, z);
     this.setFlash(false);
+  }
+
+  /** 按等级重算血量/伤害（超线性，越级打不动） */
+  setLevel(lv) {
+    this.lv = lv;
+    const base = ENEMY[this.kind];
+    this.def = { ...base, dmg: enemyDmg(base.dmg, lv) };
+    this.maxHp = this.hp = Math.round(enemyHp(base.hp, lv) * this.loopMul);
   }
 
   setFlash(on) {
