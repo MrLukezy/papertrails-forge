@@ -163,7 +163,8 @@ const GEO = {
 const KIND_NAMES = Object.keys(GEO);
 const KIND_CAP = { flower: 1100, flower2: 1100, tuft: 1100 };
 const CAP = 900;
-const COLLIDE = { house: 0.95, windmill: 0.7, tree: 0.3, blossom: 0.3, pine: 0.3, snowpine: 0.3, rock: 0.42, cactus: 0.3, snowman: 0.36, log: 0.45, lantern: 0.14, sign: 0.14 };
+// 树/花树/松/雪松不挡路（用户要求）；房子/风车/石头等保留碰撞
+const COLLIDE = { house: 0.95, windmill: 0.7, rock: 0.42, cactus: 0.3, snowman: 0.36, log: 0.45, lantern: 0.14, sign: 0.14 };
 
 // 立牌高度 / 冠幅：用来判断「这棵树是否挡住相机到玩家/怪物的视线」，挡住就变半透明
 const PROP_H = { tree: 2.3, blossom: 2.3, pine: 2.7, snowpine: 2.7, house: 2.1, windmill: 3.3, bush: 1.1, cactus: 1.7, snowman: 1.6, mushroom: 0.9, log: 0.8, reed: 1.3, lantern: 1.5, sign: 1.4, rock: 0.9 };
@@ -188,10 +189,10 @@ function propMat() {
 }
 
 const TABLE = [
-  [['tree', 2.2], ['bush', 1.6], ['flower', 3], ['flower2', 1.6], ['tuft', 2.6], ['rock', 1], ['house', 0.5], ['windmill', 0.18], ['lantern', 0.4], ['mushroom', 0.5]],
+  [['tree', 2.2], ['bush', 1.6], ['flower', 3], ['flower2', 1.6], ['tuft', 2.6], ['rock', 1], ['house', 0.05], ['windmill', 0.04], ['lantern', 0.4], ['mushroom', 0.5]],
   [['pine', 4.2], ['tree', 2.4], ['bush', 1.4], ['mushroom', 1.8], ['rock', 0.8], ['log', 0.9], ['lantern', 0.25]],
-  [['cactus', 2.8], ['rock', 1.6], ['dune', 2.4], ['tuft', 0.5], ['house', 0.25]],
-  [['snowpine', 4.2], ['drift', 2.6], ['rock', 0.6], ['snowman', 0.6], ['house', 0.3], ['lantern', 0.2]],
+  [['cactus', 2.8], ['rock', 1.6], ['dune', 2.4], ['tuft', 0.5], ['house', 0.04]],
+  [['snowpine', 4.2], ['drift', 2.6], ['rock', 0.6], ['snowman', 0.6], ['house', 0.05], ['lantern', 0.2]],
   [['blossom', 4.2], ['flower', 2.4], ['flower2', 1.6], ['bush', 1], ['lantern', 0.5]],
   [['lantern', 0.9], ['sign', 0.7], ['tuft', 1.2], ['flower', 0.6]],
   [['reed', 3]],
@@ -271,7 +272,8 @@ export class World {
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.setColorAt(0, _c.set('#ffffff'));
       im.count = 0;
-      im.castShadow = true;
+      // 纸片只接收阴影不投影：阴影 pass 几何量减半，翻面投影差异极小
+      im.castShadow = false;
       im.receiveShadow = true;
       im.frustumCulled = false;
       scene.add(im);
@@ -437,8 +439,13 @@ export class World {
       this.lastTileKey = { x: ptx, y: ptz };
       const R = Math.ceil(this.presentR) + 1;
       const R2 = (this.presentR * TILE) ** 2;
-      for (let dz = -R; dz <= R; dz++) {
-        for (let dx = -R; dx <= R; dx++) {
+      // 限流 + 近优先：按 |dz|/|dx| 升序环状迭代，保证玩家身边先补满；
+      // 每次扫描最多 80 块（增量流式摊平尖峰，但不再饿死近处行）
+      let spawned = 0;
+      const order = [];
+      for (let d = 0; d <= R; d++) { order.push(d); if (d) order.push(-d); }
+      for (const dz of order) {
+        for (const dx of order) {
           const tx = ptx + dx;
           const tz = ptz + dz;
           const k = World.key(tx, tz);
@@ -448,7 +455,9 @@ export class World {
           if (ddx * ddx + ddz * ddz > R2) continue;
           if (this.list.length >= MAX_TILES) continue;
           this.spawnTile(tx, tz);
+          if (++spawned >= 80) break;
         }
+        if (spawned >= 80) break;
       }
     }
 
@@ -493,7 +502,7 @@ export class World {
       }
     }
 
-    // 写实例矩阵
+    // 写实例矩阵（每帧全量重写：实测 ~1ms，稳定槽位方案在真机/部分驱动上不渲染，回退保正确性）
     const counts = this.propCount.fill(0);
     const tc = new Array(BIOMES.length).fill(0);
     for (const t of this.list) {
@@ -545,9 +554,9 @@ export class World {
                 const qz = vz - f.dz * tp;
                 const perp = Math.hypot(qx, qy, qz);
                 const rayY = f.cy + f.dy * tp;
-                if (rayY < h + 0.2 && perp < r + 0.9) {
-                  const k = clamp((perp - r * 0.5) / (r * 0.5 + 0.9), 0, 1);
-                  a = Math.min(a, 0.22 + 0.78 * k);
+                if (rayY < h + 0.2 && perp < r + 1.2) {
+                  const k = clamp((perp - r * 0.4) / (r * 0.8 + 1.2), 0, 1);
+                  a = Math.min(a, 0.1 + 0.9 * k);
                 }
               }
             }
@@ -556,7 +565,7 @@ export class World {
             const f0 = fades[0];
             if (hd < 3.6 && f0) {
               const tp0 = (pr.x - f0.cx) * f0.dx + (pr.z - f0.cz) * f0.dz;
-              if (tp0 < f0.len) a = Math.min(a, 0.3 + 0.7 * (hd / 3.6));
+              if (tp0 < f0.len) a = Math.min(a, 0.15 + 0.85 * (hd / 3.6));
             }
           }
           this.propAlpha[pr.kind].alpha[pi] = a;
@@ -566,14 +575,25 @@ export class World {
     for (let b = 0; b < BIOMES.length; b++) {
       const im = this.tileMesh[b];
       im.count = Math.min(tc[b], MAX_TILES);
+      im.instanceMatrix.clearUpdateRanges();
+      im.instanceMatrix.addUpdateRange(0, im.count * 16);
       im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      if (im.instanceColor) {
+        im.instanceColor.clearUpdateRanges();
+        im.instanceColor.addUpdateRange(0, im.count * 3);
+        im.instanceColor.needsUpdate = true;
+      }
     }
     for (let k = 0; k < KIND_NAMES.length; k++) {
       const im = this.propMesh[KIND_NAMES[k]];
       im.count = counts[k];
+      im.instanceMatrix.clearUpdateRanges();
+      im.instanceMatrix.addUpdateRange(0, im.count * 16);
       im.instanceMatrix.needsUpdate = true;
-      this.propAlpha[KIND_NAMES[k]].attr.needsUpdate = true;
+      const al = this.propAlpha[KIND_NAMES[k]].attr;
+      al.clearUpdateRanges();
+      al.addUpdateRange(0, im.count);
+      al.needsUpdate = true;
     }
     this.page.position.set(px, 0, pz);
 
@@ -629,8 +649,8 @@ export class World {
       sp.visible = true;
       sp.position.set(l.x, 0.75, l.z);
       const flick = 1 + Math.sin(time * 9 + i * 2.1) * 0.04 + Math.sin(time * 23 + i) * 0.02;
-      sp.material.opacity = (0.34 + this.night * 0.3) * flick;
-      sp.scale.set(4.2 * flick, 4.2 * flick, 1);
+      sp.material.opacity = (0.4 + this.night * 0.38) * flick;
+      sp.scale.set(5.0 * flick, 5.0 * flick, 1);
     }
   }
 

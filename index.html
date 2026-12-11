@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#1c130d" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <title>纸径 · 墨潮 — 无限纸页肉鸽</title>
+    <title>纸片人大冒险 — 无限纸页肉鸽</title>
     <meta name="description" content="摇杆走位、自动攻击的纸页肉鸽：三波小怪、区域 Boss、五块地形五种打法。" />
     <link rel="icon" href="data:," />
     <style>
@@ -88,7 +88,18 @@
       }
       .chip b { font-size: 9px; margin-left: 1px; color: var(--red); }
 
-      #hud-right { top: 14px; right: 16px; transform: rotate(0.9deg); text-align: right; min-width: 118px; }
+      #hud-right { top: 44px; right: 16px; transform: rotate(0.9deg); text-align: right; min-width: 118px; }
+      /* 实时帧率：右上角常驻（竖屏也显示），打包版同样保留 */
+      #fps {
+        top: 10px;
+        right: 16px;
+        z-index: 7;
+        font-size: 11px;
+        padding: 4px 8px 3px;
+        letter-spacing: 0.06em;
+        color: #7c5634;
+        font-weight: 600;
+      }
       #biome { font-size: 14px; letter-spacing: 0.12em; }
       #coords { font-size: 11px; opacity: 0.8; }
 
@@ -342,6 +353,27 @@
       }
       #fatal.on { display: block; }
 
+      /* 房子搜刮交互按钮 */
+      #loot-btn {
+        position: fixed;
+        left: 50%;
+        bottom: calc(120px + var(--safe-b));
+        transform: translateX(-50%);
+        z-index: 6;
+        display: none;
+        font-family: var(--serif);
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 0.2em;
+        padding: 10px 22px;
+        color: #fffaf2;
+        background: var(--red);
+        border: 0;
+        border-radius: 3px;
+        box-shadow: inset 0 1px #e98a63, inset 0 -3px 0 #7c2f17, 0 4px 10px #1e0f0566;
+      }
+      #loot-btn.on { display: block; }
+
       /* 场外目标指示：场地变大以后靠它在屏幕边缘指路 */
       #pointer {
         position: fixed;
@@ -497,6 +529,8 @@
       <div id="gear-chips"></div>
     </div>
 
+    <div id="fps" class="hud tag">FPS —</div>
+
     <div id="hud-right" class="hud tag">
       <div id="daynight">☀</div>
       <div id="biome">草甸</div>
@@ -528,8 +562,8 @@
     <div id="hint" class="hud"></div>
 
     <div id="title" class="card tag">
-      <h2>PAPERTRAILS · 立体书纸世界</h2>
-      <h1>纸径 · 墨潮</h1>
+      <h2>纸片人 · 立体书纸世界</h2>
+      <h1>纸片人大冒险</h1>
       <p>拖动摇杆走位，纸钉自动出手。<br />在无限纸页世界里找<b>石碑</b>圈地，打三波小怪和<b>区域 Boss</b>；路上有野怪、商人和纸符宝箱。</p>
       <div class="keys">
         五折纸页 · 五种地形 · 五只 Boss<br />
@@ -576,6 +610,8 @@
     <div id="fatal" class="tag"></div>
 
     <div id="pointer"><b>▲</b><i>纸门</i></div>
+
+    <button id="loot-btn" type="button">搜刮房子</button>
 
     <div id="stickZone"><div id="stick"><div id="knob"></div></div><div id="stickHint">按住拖动走位</div></div>
 

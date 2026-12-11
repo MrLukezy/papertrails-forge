@@ -74,6 +74,6 @@ server.on('error', (e) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`纸径 · 墨潮  本机 http://127.0.0.1:${PORT}/`);
+  console.log(`纸片人大冒险  本机 http://127.0.0.1:${PORT}/`);
   for (const ip of lan()) console.log(`           内网 http://${ip}:${PORT}/`);
 });

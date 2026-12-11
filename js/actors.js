@@ -128,7 +128,7 @@ export const ENEMY = {
 
 export function makeEnemy(kind) {
   const g = new THREE.Group();
-  const body = mesh(ENEMY_GEO[kind]());
+  const body = mesh(enemyGeo(kind));
   g.add(body);
   if (kind === 'boss') {
     const eyes = new THREE.Mesh(
@@ -147,19 +147,84 @@ export function makeEnemy(kind) {
   return g;
 }
 
-// ---------------------------------------------------------------- 血条
+// 几何缓存：每种怪只构建一次，避免每次刷怪重建几何+上传 GPU（卡顿尖峰源）
+const _geoCache = {};
+export function enemyGeo(kind) {
+  return _geoCache[kind] || (_geoCache[kind] = ENEMY_GEO[kind]());
+}
+
+// ---------------------------------------------------------------- 血条（实例化：全部怪的血条 2 个 drawcall）
 const barGeo = new THREE.PlaneGeometry(1, 1);
 const barBg = new THREE.MeshBasicMaterial({ color: '#2a1a12', transparent: true, opacity: 0.75, depthTest: false });
 const barFg = new THREE.MeshBasicMaterial({ color: '#c8552a', depthTest: false });
-function makeBar() {
-  const g = new THREE.Group();
-  const bg = new THREE.Mesh(barGeo, barBg);
-  const fg = new THREE.Mesh(barGeo, barFg);
-  bg.renderOrder = 20;
-  fg.renderOrder = 21;
-  g.add(bg, fg);
-  g.visible = false;
-  return g;
+const BAR_MAX = 96;
+export class BarBatch {
+  constructor(scene) {
+    this.bg = new THREE.InstancedMesh(barGeo, barBg, BAR_MAX);
+    this.fg = new THREE.InstancedMesh(barGeo, barFg, BAR_MAX);
+    for (const im of [this.bg, this.fg]) {
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.count = 0;
+      im.frustumCulled = false;
+      scene.add(im);
+    }
+    this.bg.renderOrder = 20;
+    this.fg.renderOrder = 21;
+    this.n = 0;
+  }
+  begin() { this.n = 0; }
+  push(x, y, z, w, k, camQ) {
+    if (this.n >= BAR_MAX) return;
+    const i = this.n++;
+    _q.copy(camQ);
+    _p.set(x, y, z); _s.set(w + 0.06, 0.12, 1);
+    _m.compose(_p, _q, _s); this.bg.setMatrixAt(i, _m);
+    _p.set(-w * 0.5 * (1 - k), 0, 0.01).applyQuaternion(camQ);
+    _p.x += x; _p.y += y; _p.z += z;
+    _s.set(Math.max(0.001, w * k), 0.07, 1);
+    _m.compose(_p, _q, _s); this.fg.setMatrixAt(i, _m);
+  }
+  end() {
+    this.bg.count = this.n; this.fg.count = this.n;
+    for (const im of [this.bg, this.fg]) {
+      im.instanceMatrix.clearUpdateRanges();
+      im.instanceMatrix.addUpdateRange(0, this.n * 16);
+      im.instanceMatrix.needsUpdate = true;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- 接触阴影贴片（实例化 1 drawcall，低画质无阴影时保证落地感）
+const BLOB_MAX = 128;
+export class BlobBatch {
+  constructor(scene, tex) {
+    this.im = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: tex, color: '#140a04', transparent: true, opacity: 0.2, depthWrite: false }),
+      BLOB_MAX
+    );
+    this.im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.im.count = 0;
+    this.im.frustumCulled = false;
+    this.im.renderOrder = 1;
+    scene.add(this.im);
+    this.n = 0;
+    _e.set(-Math.PI / 2, 0, 0);
+    this.q = new THREE.Quaternion().setFromEuler(_e);
+  }
+  begin() { this.n = 0; }
+  push(x, z, r) {
+    if (this.n >= BLOB_MAX) return;
+    _p.set(x, 0.085, z); _s.set(r * 2.4, r * 2.4, 1);
+    _m.compose(_p, this.q, _s);
+    this.im.setMatrixAt(this.n++, _m);
+  }
+  end() {
+    this.im.count = this.n;
+    this.im.instanceMatrix.clearUpdateRanges();
+    this.im.instanceMatrix.addUpdateRange(0, this.n * 16);
+    this.im.instanceMatrix.needsUpdate = true;
+  }
 }
 
 // ---------------------------------------------------------------- 纸屑粒子
@@ -167,6 +232,7 @@ export class Confetti {
   constructor(scene, max = 360) {
     this.max = max;
     this.items = [];
+    this.free = [];
     const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.012, 0.11), new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide }), max);
     im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     im.setColorAt(0, _c.set('#ffffff'));
@@ -180,22 +246,21 @@ export class Confetti {
     for (let i = 0; i < n && this.items.length < this.max; i++) {
       const a = Math.random() * TAU;
       const sp = (0.35 + Math.random() * 0.65) * power;
-      this.items.push({
-        x,
-        y,
-        z,
-        vx: Math.cos(a) * sp * spread,
-        vy: 1.5 + Math.random() * power * 0.9,
-        vz: Math.sin(a) * sp * spread,
-        rx: Math.random() * TAU,
-        ry: Math.random() * TAU,
-        wx: (Math.random() - 0.5) * 16,
-        wy: (Math.random() - 0.5) * 16,
-        life: 0.6 + Math.random() * 0.7,
-        age: 0,
-        s: 0.7 + Math.random() * 0.9,
-        c: colors[(Math.random() * colors.length) | 0],
-      });
+      // 对象池：战斗高频 burst 不产生 GC 垃圾
+      const p = this.free.pop() || {};
+      p.x = x; p.y = y; p.z = z;
+      p.vx = Math.cos(a) * sp * spread;
+      p.vy = 1.5 + Math.random() * power * 0.9;
+      p.vz = Math.sin(a) * sp * spread;
+      p.rx = Math.random() * TAU;
+      p.ry = Math.random() * TAU;
+      p.wx = (Math.random() - 0.5) * 16;
+      p.wy = (Math.random() - 0.5) * 16;
+      p.life = 0.6 + Math.random() * 0.7;
+      p.age = 0;
+      p.s = 0.7 + Math.random() * 0.9;
+      p.c = colors[(Math.random() * colors.length) | 0];
+      this.items.push(p);
     }
   }
 
@@ -205,6 +270,7 @@ export class Confetti {
       const p = it[i];
       p.age += dt;
       if (p.age >= p.life) {
+        this.free.push(p);
         it[i] = it[it.length - 1];
         it.pop();
         continue;
@@ -441,8 +507,6 @@ export class Enemy {
     this.deathT = 0;
     this.group = makeEnemy(kind);
     this.group.position.set(x, 0, z);
-    this.bar = kind === 'boss' ? null : makeBar();
-    if (this.bar) this.group.add(this.bar);
     this.setFlash(false);
   }
 
@@ -690,20 +754,14 @@ export class Enemy {
     this.group.rotation.y = this.rot;
     this.group.scale.set(sx * pop, sy * pop, sz * pop);
 
-    // 血条（朝向相机）
-    if (this.bar) {
+    // 血条（实例化批次，朝向相机）
+    if (this.kind !== 'boss') {
       const show = this.hp < this.maxHp && !this.dead;
-      this.bar.visible = show;
-      if (show) {
+      if (show && game.bars) {
         const k = this.hp / this.maxHp;
-        this.bar.quaternion.copy(game.camera.quaternion);
-        this.bar.quaternion.premultiply(this.group.quaternion.clone().invert());
         const w = this.kind === 'spitter' ? 0.9 : 0.75;
-        this.bar.children[0].scale.set(w + 0.06, 0.12, 1);
-        this.bar.children[1].scale.set(Math.max(0.001, w * k), 0.07, 1);
-        this.bar.children[1].position.x = -w * 0.5 * (1 - k);
-        this.bar.position.set(0, this.kind === 'spitter' ? 1.6 : this.kind === 'moth' ? 0.75 : 1.05, 0);
-        this.bar.children[1].position.applyQuaternion(this.bar.quaternion);
+        const yBar = this.kind === 'spitter' ? 1.6 : this.kind === 'moth' ? 0.75 : 1.05;
+        game.bars.push(this.x, this.group.position.y + yBar * this.group.scale.y, this.z, w, k, game.camera.quaternion);
       }
     }
   }

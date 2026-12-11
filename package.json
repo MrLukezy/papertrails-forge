@@ -1,9 +1,9 @@
 {
-  "name": "papertrails-forge",
+  "name": "zhimianren-damaoxian",
   "private": true,
   "type": "module",
   "version": "1.1.0",
-  "description": "纸径 · 墨潮 —— 立体书纸艺风格的无限纸页肉鸽（摇杆走位 / 自动攻击 / 五折区域 Boss，three.js）",
+  "description": "纸片人大冒险 —— 立体书纸艺风格的无限纸页肉鸽（摇杆走位 / 自动攻击 / 五折区域 Boss，three.js）",
   "scripts": {
     "serve": "node tools/server.mjs 8806",
     "stamp": "node tools/stamp.mjs",
@@ -13,6 +13,8 @@
     "verify": "node tools/verify.mjs"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
+    "miniprogram-automator": "^0.13.0",
     "puppeteer-core": "^23.11.1"
   }
 }
