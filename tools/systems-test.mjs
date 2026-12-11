@@ -45,6 +45,24 @@ try {
   // 确定性：强制放置解谜/商人，避免随机未生成导致偶发失败
   await page.evaluate(() => { window.__pt.game().rogue.placePuzzle(true); window.__pt.game().rogue.placeMerchant(true); });
 
+  // 数值锚点：1 级怪不可秒杀；升一级要杀约 10 只同级怪
+  const bal = await page.evaluate(() => {
+    const g = window.__pt.game();
+    g.restart();
+    const s = g.rogue;
+    const mobHp = s.game.spawnEnemy('slime', 0, 0, true).maxHp;
+    const one = s.game.rogue.constructor;
+    return { lv: s.level, dmg: s.stats.dmg, mobHp, xpMax: s.xpMax };
+  });
+  await sleep(400);
+  check('1 级小怪血量 ≥10（不能一下秒）', bal.mobHp >= 10, `mobHp=${bal.mobHp} playerDmg=${bal.dmg}`);
+  check('1 级玩家至少要打 4 下', Math.ceil(bal.mobHp / bal.dmg) >= 4, `${Math.ceil(bal.mobHp / bal.dmg)} 下`);
+  check('1 级升 2 级要 20 经验', bal.xpMax === 20, `xpMax=${bal.xpMax}`);
+  const xpOne = await page.evaluate(() => window.__pt.game().constructor && 0);
+  const { killXp, enemyXp } = await import('../js/balance.js');
+  check('杀 1 级怪给 2 经验（10 只升一级）', killXp(1, 1, false) === 2, `killXp=${killXp(1, 1)}`);
+  check('越级杀怪经验被封顶（防跳级）', killXp(10, 1, false) <= 6, `killXp(10,1)=${killXp(10, 1)}`);
+
   // 零散野怪：很少、可打、给金币和经验（先把索敌距离归零，避免自动攻击抢杀）
   await page.evaluate(() => { window.__pt.game().rogue.stats.range = 0; window.__pt.wildNow(); });
   await sleep(500);

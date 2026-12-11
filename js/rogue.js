@@ -9,7 +9,7 @@ import { makeBoss } from './bosses.js';
 import { ARENA_R } from './config.js';
 import { TAU } from './util.js';
 import { rollItem, itemScore, itemStatLine, rollStock, POTIONS, RARITY } from './gear.js';
-import { playerDmgMul, playerHpAdd, waveLv, assess } from './balance.js';
+import { playerDmgMul, playerHpAdd, waveLv, wildLv, assess } from './balance.js';
 
 const STELE_NEAR = 3.0;      // 石碑触发半径
 const MERCHANT_NEAR = 2.8;   // 商人开摊半径
@@ -256,7 +256,7 @@ export class Rogue {
     this.wave = n;
     this.stage = 'waves';
     const cfg = this.zone.waves[Math.min(n - 1, this.zone.waves.length - 1)];
-    this.waveLv = waveLv(this.zone.lv, n - 1);
+    this.waveLv = waveLv(this.zone.lv, n - 1, this.level);
     const list = [];
     const scale = 1 + (this.zoneIndex * 0.15) + (g.loop - 1) * 0.3;
     for (const [kind, count] of Object.entries(cfg)) {
@@ -507,7 +507,7 @@ export class Rogue {
     const kind = Math.random() < 0.72 ? 'slime' : 'moth';
     const e = g.spawnEnemy(kind, x, z, true);
     e.wild = true;
-    e.setLevel(Math.max(1, this.zone.lv - 5));
+    e.setLevel(wildLv(this.zone.lv, this.level));
     e.hp = e.maxHp = Math.max(2, Math.round(e.maxHp * 0.7));
   }
 

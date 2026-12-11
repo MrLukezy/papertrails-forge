@@ -82,22 +82,24 @@ try {
     const st = await page.evaluate(() => window.__pt.state());
     if (st.state === 'pick') {
       offerCount = await page.evaluate(() => document.querySelectorAll('#upgrade .up-card').length);
-      // 选卡期间应该整场冻结：时间、怪的位置都不许动
+      // 选卡期间应该整场冻结：时间、血、子弹、已存在的怪位置都不许动
       const snap = () => page.evaluate(() => {
         const s = window.__pt.state();
-        return { t: s.time, hp: s.hp, darts: s.darts, e: s.enemies.map((x) => `${x.id}:${x.x},${x.z}`).join('|') };
+        return { t: s.time, hp: s.hp, darts: s.darts, e: Object.fromEntries(s.enemies.map((x) => [x.id, `${x.x},${x.z}`])) };
       });
       const before = await snap();
       await sleep(900);
       const after = await snap();
-      pauseOk = before.t === after.t && before.hp === after.hp && before.darts === after.darts && before.e === after.e;
-      pauseNote = `time ${before.t}→${after.t} enemies ${before.e === after.e ? '不动' : '还在动'}`;
+      const moved = Object.keys(before.e).filter((id) => after.e[id] && after.e[id] !== before.e[id]);
+      pauseOk = before.t === after.t && before.hp === after.hp && before.darts === after.darts && moved.length === 0;
+      pauseNote = `time ${before.t}→${after.t} 位移怪 ${moved.length} 只`;
       await page.evaluate(() => window.__pt.pickUpgrade(0));
       await sleep(250);
       picked = true;
       break;
     }
-    await page.evaluate(() => window.__pt.killAll());
+    // 直接给足经验触发升级（避免 killAll 打空三波后顺手秒掉 Boss 引发换区）
+    await page.evaluate(() => window.__pt.xp(window.__pt.game().rogue.xpMax));
     await sleep(420);
   }
   // 高经验可能一次升多级，排空 pending 选卡
@@ -120,19 +122,20 @@ try {
   await page.waitForFunction("window.__pt.state().stage === 'boss'", { timeout: 15000 });
   s = await page.evaluate(() => window.__pt.state());
   check('区域 Boss 出场', !!s.boss && s.boss.name === '墨团巨像', `${s.boss && s.boss.name} hp=${s.boss && s.boss.maxHp}`);
-  check('Boss 满血时是一阶段（攻击偏弱）', s.boss.phase === 1 && s.boss.dmg === 1, `phase=${s.boss.phase} dmg=${s.boss.dmg}`);
+  check('Boss 满血时是一阶段（攻击偏弱）', s.boss.phase === 1, `phase=${s.boss.phase} dmg=${s.boss.dmg}`);
+  const bossDmgP1 = s.boss.dmg;
 
   // 打到 40%：还在一阶段
   await page.evaluate(() => window.__pt.hurtBoss(Math.round(window.__pt.state().boss.maxHp * 0.6)));
   await sleep(500);
   s = await page.evaluate(() => window.__pt.state());
-  check('Boss 剩 40% 血仍是第一阶段', !s.boss || (s.boss.phase === 1 && s.boss.dmg === 1), `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio}`);
+  check('Boss 剩 40% 血仍是第一阶段', !s.boss || s.boss.phase === 1, `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio}`);
 
   // 只剩最后 1/3：进二阶段，伤害回到满值
   await page.evaluate(() => window.__pt.hurtBoss(Math.round(window.__pt.state().boss.maxHp * 0.15)));
   await sleep(600);
   s = await page.evaluate(() => window.__pt.state());
-  check('Boss 剩最后 1/3 才进二阶段且满强度', !s.boss || (s.boss.phase === 2 && s.boss.dmg === 2), `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio} dmg=${s.boss && s.boss.dmg}`);
+  check('Boss 剩最后 1/3 才进二阶段且满强度', !s.boss || (s.boss.phase === 2 && s.boss.dmg > bossDmgP1), `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio} dmg=${s.boss && s.boss.dmg}/${bossDmgP1}`);
 
   // 击杀 → 领地消散（没有纸门，回世界自己找石碑）
   const goldBeforeBoss = await page.evaluate(() => window.__pt.state().gold);

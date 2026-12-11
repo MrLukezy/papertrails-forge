@@ -18,7 +18,7 @@ import { bindInput, toggleMap, toggleNight, toggleMusic, cycleView, toggleLanter
 import { installDebug } from './debug.js';
 import { Nameplates } from './nameplate.js';
 import { showRewardedAd } from './ad.js';
-import { enemyXp, xpNeed } from './balance.js';
+import { killXp, bossXp } from './balance.js';
 import { enemyGeo } from './actors.js';
 import { flashMat } from './geo.js';
 
@@ -377,7 +377,8 @@ class Game {
       }
     }
     const e = new Enemy(kind, ex, ez, this.loop);
-    e.setLevel(this.rogue ? this.rogue.zone.lv : 1);
+    // 默认按玩家等级出怪（波次/野怪另有显式 setLevel 覆盖），避免低等级撞高等级怪
+    e.setLevel(Math.max(1, Math.min(this.rogue ? this.rogue.zone.lv : 1, this.rogue ? this.rogue.level : 1)));
     this.scene.add(e.group);
     this.enemies.push(e);
     this.confetti.burst(ex, 0.3, ez, kind === 'boss' ? 40 : 8, ['#2a2740', '#4a4470', '#efe0c2'], kind === 'boss' ? 7 : 3.5);
@@ -1043,12 +1044,12 @@ class Game {
       this.telegraph.visible = false;
       this.boss = null;
       this.rogue.bossDefeated();
-      this.rogue.addXp(xpNeed(this.rogue.level) + xpNeed(this.rogue.level + 1));
+      this.rogue.addXp(bossXp(this.rogue.level));
       this.later(1200, () => this.rogue && this.rogue.offerBossReward && this.rogue.offerBossReward());
       this.updateHud();
       return;
     }
-    this.rogue.addXp(enemyXp(e.lv || 1));
+    this.rogue.addXp(killXp(e.lv || 1, this.rogue.level));
     if (this.rogue.stats.lifesteal && this.kills % 5 === 0 && this.player.hp < this.rogue.stats.maxHp) {
       this.player.hp = Math.min(this.rogue.stats.maxHp, this.player.hp + 1);
       this.updateHud();
