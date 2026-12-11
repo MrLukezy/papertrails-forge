@@ -59,6 +59,26 @@ export const wildLv = (bossLv, playerLv, rnd = Math.random()) =>
 /** 经验结算：按敌人等级取经验，再用当前等级 30% 封顶（防一跳多级）。 */
 export const killXp = (enemyLv, playerLv) => Math.min(enemyXp(enemyLv), xpCap(playerLv));
 
+/** 等级差 ≥ 此值时完全免伤（打不动）。 */
+export const DEF_GAP_IMMUNE = 5;
+
+/** 防御力：按等级换算成减伤百分比（1 级 0%，封顶 40%）。 */
+export const defPct = (lv) => Math.min(0.4, 0.012 * (Math.max(1, lv) - 1));
+
+/**
+ * 伤害结算（攻击方 atkLv 打防御方 defLv）：
+ *   1) 等级差 ≥5 → 0（越级完全打不动）
+ *   2) 每低 1 级 -18%（最低削到 10%）
+ *   3) 再按防御方防御力减伤（Boss 额外 +10%）
+ */
+export function applyDefense(raw, atkLv, defLv, isBoss = false) {
+  const gap = Math.max(1, defLv) - Math.max(1, atkLv);
+  if (gap >= DEF_GAP_IMMUNE) return 0;
+  const gapMul = gap > 0 ? Math.max(0.1, 1 - gap * 0.18) : 1;
+  const pct = Math.min(0.85, defPct(defLv) + (isBoss ? 0.1 : 0));
+  return Math.max(0, Math.round(raw * gapMul * (1 - pct)));
+}
+
 /** 开战前综合评估：玩家等级+装备评分 vs Boss 等级。 */
 export function assess(playerLv, gearScore, bossLv) {
   const power = playerLv + gearScore * 0.5;

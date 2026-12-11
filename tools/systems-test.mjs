@@ -59,9 +59,22 @@ try {
   check('1 级玩家至少要打 4 下', Math.ceil(bal.mobHp / bal.dmg) >= 4, `${Math.ceil(bal.mobHp / bal.dmg)} 下`);
   check('1 级升 2 级要 20 经验', bal.xpMax === 20, `xpMax=${bal.xpMax}`);
   const xpOne = await page.evaluate(() => window.__pt.game().constructor && 0);
-  const { killXp, enemyXp } = await import('../js/balance.js');
+  const { killXp, enemyXp, applyDefense } = await import('../js/balance.js');
   check('杀 1 级怪给 2 经验（10 只升一级）', killXp(1, 1, false) === 2, `killXp=${killXp(1, 1)}`);
   check('越级杀怪经验被封顶（防跳级）', killXp(10, 1, false) <= 6, `killXp(10,1)=${killXp(10, 1)}`);
+
+  // 防御力与越级免伤
+  check('同级伤害仅按防御小额衰减', applyDefense(20, 10, 10) > 15 && applyDefense(20, 10, 10) < 20, `同级 20 → ${applyDefense(20, 10, 10)}`);
+  check('低 1 级打高 1 级伤害下降', applyDefense(20, 9, 10) < applyDefense(20, 10, 10), `9打10=${applyDefense(20, 9, 10)}`);
+  check('等级差≥5 完全免伤', applyDefense(999, 5, 10) === 0 && applyDefense(999, 1, 10) === 0, `5打10=${applyDefense(999, 5, 10)}`);
+  check('越级免伤在游戏内真实生效', await page.evaluate(async () => {
+    const g = window.__pt.game();
+    const e = g.spawnEnemy('slime', g.player.x + 4, g.player.z, true);
+    e.setLevel(Math.min(99, g.rogue.level + 6));
+    const before = e.hp;
+    e.damage(50, 0, 1, g);
+    return e.hp === before;
+  }), '高 6 级怪免疫伤害');
 
   // 零散野怪：很少、可打、给金币和经验（先把索敌距离归零，避免自动攻击抢杀）
   await page.evaluate(() => { window.__pt.game().rogue.stats.range = 0; window.__pt.wildNow(); });

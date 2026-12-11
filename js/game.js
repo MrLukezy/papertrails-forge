@@ -18,7 +18,7 @@ import { bindInput, toggleMap, toggleNight, toggleMusic, cycleView, toggleLanter
 import { installDebug } from './debug.js';
 import { Nameplates } from './nameplate.js';
 import { showRewardedAd } from './ad.js';
-import { killXp, bossXp } from './balance.js';
+import { killXp, bossXp, applyDefense } from './balance.js';
 import { enemyGeo } from './actors.js';
 import { flashMat } from './geo.js';
 
@@ -1001,10 +1001,22 @@ class Game {
     return true;
   }
 
-  hurtPlayer(n, src = '') {
+  /** 等级差过大时打不动：给明确反馈 */
+  onImmune(e) {
+    if (!this._immuneTip || this.time - this._immuneTip > 2.5) {
+      this._immuneTip = this.time;
+      this.toast(`等级差距过大 · ${e.lv} 级目标免疫伤害`);
+    }
+  }
+
+  hurtPlayer(n, src = '', srcLv = 0) {
     const p = this.player;
     if (p.inv > 0 || this.state !== 'play' || this.god) return;
-    p.hp = Math.max(0, p.hp - n);
+    // 玩家防御：按自身等级减伤；来敌等级高于自身过多则被碾压
+    const lv = this.rogue ? this.rogue.level : 1;
+    const real = srcLv ? applyDefense(n, srcLv, lv) : n;
+    if (real <= 0) return;
+    p.hp = Math.max(0, p.hp - real);
     p.inv = 1.0;
     this.lastDamageSource = src;
     this.sfx('hurt');
@@ -1367,12 +1379,12 @@ class Game {
         if (e.kind === 'boss') {
           if (e.state === 'charge' && d < e.r + PLAYER.radius + 0.15 && !e.hitPlayer) {
             e.hitPlayer = true;
-            this.hurtPlayer(e.hitDmg ?? e.def.dmg, 'boss-charge');
+            this.hurtPlayer(e.hitDmg ?? e.def.dmg, 'boss-charge', e.lv);
           } else if (e.state !== 'charge' && d < e.r + PLAYER.radius - 0.25) {
-            this.hurtPlayer(1, 'boss-touch');
+            this.hurtPlayer(1, 'boss-touch', e.lv);
           }
         } else if (d < e.r + PLAYER.radius - 0.05) {
-          this.hurtPlayer(e.def.dmg, e.kind);
+          this.hurtPlayer(e.def.dmg, e.kind, e.lv);
         }
       }
     }

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { P, part, merge, paperMat, flashMat, makeGlowTexture } from './geo.js';
 import { TAU, clamp, lerp, damp, angleDamp, easeOutBack, rng } from './util.js';
 import { PLAYER, C } from './config.js';
-import { enemyHp, enemyDmg } from './balance.js';
+import { enemyHp, enemyDmg, applyDefense } from './balance.js';
 
 const INK = '#2a2740';
 const INK2 = '#4a4470';
@@ -528,7 +528,15 @@ export class Enemy {
 
   damage(n, dirX, dirZ, game) {
     if (this.dead) return;
-    this.hp -= n;
+    // 防御力 + 越级免伤：等级差过大完全打不动
+    const atkLv = game && game.rogue ? game.rogue.level : this.lv;
+    const real = applyDefense(n, atkLv, this.lv, this.kind === 'boss');
+    if (real <= 0) {
+      this.immuneT = 0.5;
+      if (game && game.onImmune) game.onImmune(this);
+      return;
+    }
+    this.hp -= real;
     // 连续挨打时不要一直白成一块：限制闪白频率
     if (this.flashCd <= 0) {
       this.hitT = 0.08;
