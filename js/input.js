@@ -147,6 +147,8 @@ export function lootHouse(g) {
   g.confetti.burst(pr.x, 0.8, pr.z, 14, ['#d9a441', '#fbf6ea', '#ffc45a'], 4, 1);
   g.sfx('pickup');
   g.toast(`搜刮房子：+${gold} 金币${extra}`);
+  const clue = g.rogue.addClue();
+  if (clue && g.showLetter) g.showLetter(clue);
   g.nearHouse = null;
   const btn = $('loot-btn');
   if (btn) btn.classList.remove('on');

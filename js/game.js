@@ -16,6 +16,7 @@ import { updateCameraAndLights } from './camera.js';
 import { buildHud, updateHud, setHint, banner, toast, showTitle, drawMap, updatePointer } from './hud.js';
 import { bindInput, toggleMap, toggleNight, toggleMusic, cycleView, toggleLantern, scanHouse, lootHouse } from './input.js';
 import { installDebug } from './debug.js';
+import { Nameplates } from './nameplate.js';
 import { enemyGeo } from './actors.js';
 import { flashMat } from './geo.js';
 
@@ -143,6 +144,7 @@ class Game {
     this.glowTex = makeGlowTexture();
     this.bars = new BarBatch(this.scene);
     this.blobs = new BlobBatch(this.scene, this.glowTex);
+    this.plates = new Nameplates(this.scene);
 
     // Boss 预警贴花
     this.telegraph = new THREE.Mesh(
@@ -336,6 +338,7 @@ class Game {
       }
     }
     const e = new Enemy(kind, ex, ez, this.loop);
+    e.lv = this.rogue ? this.rogue.zone.lv : 1;
     this.scene.add(e.group);
     this.enemies.push(e);
     this.confetti.burst(ex, 0.3, ez, kind === 'boss' ? 40 : 8, ['#2a2740', '#4a4470', '#efe0c2'], kind === 'boss' ? 7 : 3.5);
@@ -582,7 +585,8 @@ class Game {
     const s = this.rogue && this.rogue.stele;
     if (!this.flies) this.buildFlies();
     const list = this.flies;
-    if (!s || this.state !== 'play') {
+    // 信件线索集齐后才启用萤火虫指引（仅探索阶段）
+    if (!s || this.state !== 'play' || !this.rogue.revealed || this.rogue.stage !== 'explore') {
       for (const f of list) {
         if (f.on) {
           f.on = false;
@@ -973,11 +977,12 @@ class Game {
       this.telegraph.visible = false;
       this.boss = null;
       this.rogue.bossDefeated();
+      this.rogue.addXp((e.lv || 10) * 10);
       this.later(1200, () => this.rogue && this.rogue.offerBossReward && this.rogue.offerBossReward());
       this.updateHud();
       return;
     }
-    this.rogue.addXp(1);
+    this.rogue.addXp(e.lv || 1);
     if (this.rogue.stats.lifesteal && this.kills % 5 === 0 && this.player.hp < this.rogue.stats.maxHp) {
       this.player.hp = Math.min(this.rogue.stats.maxHp, this.player.hp + 1);
       this.updateHud();
@@ -1012,7 +1017,7 @@ class Game {
     this.stopMusic();
     this.sfx('win');
     $('death').classList.remove('on');
-    $('win-info').textContent = `五折通关 · 击败 ${this.kills} · 等级 ${this.rogue.level} · 用时 ${fmtTime(this.time)}`;
+    $('win-info').textContent = `十折通关 · 击败 ${this.kills} · 等级 ${this.rogue.level} · 用时 ${fmtTime(this.time)}`;
     $('win').classList.add('on');
     this.log.push({ t: this.time, ev: 'win' });
   }
@@ -1370,6 +1375,8 @@ class Game {
     });
     this.confetti.update(dt);
     this.bars.end();
+    // 单位铭牌（Lv/名称/血条）
+    this.plates.sync(this.enemies, { id: 'player', x: p.x, z: p.z, y: 0, hp: p.hp, maxHp: this.rogue.stats.maxHp, lv: this.rogue.level, name: '纸灵' });
     // 接触阴影贴片：玩家 + 存活怪，1 个 drawcall
     this.blobs.begin();
     this.blobs.push(this.player.x, this.player.z, 0.55);
@@ -1428,6 +1435,27 @@ class Game {
   /** 房子可搜刮（实现见 input.js） */
   scanHouse() { return scanHouse(this); }
   lootHouse() { return lootHouse(this); }
+
+  /** 线索集齐：萤火虫引路 */
+  onClueComplete() {
+    this.toast('信件集齐 · 萤火虫为你引路');
+    this.sfx('win');
+    this.banner('墨迹指向已明', '跟着萤火虫去找它', 2.4);
+  }
+
+  /** 打开信笺 UI（纸信表现） */
+  showLetter(text) {
+    const el = $('letter');
+    if (!el) return;
+    const body = $('letter-body');
+    if (body) body.textContent = text;
+    const meta = $('letter-meta');
+    if (meta) meta.textContent = `线索 ${this.rogue.clues}/3 · ${this.rogue.zone.bossName} Lv.${this.rogue.zone.lv}`;
+    el.classList.add('on');
+    this.sfx('pop');
+    clearTimeout(this._letterT);
+    this._letterT = setTimeout(() => el.classList.remove('on'), 4200);
+  }
 
   /** 屏幕边缘的目标指示（实现见 hud.js） */
   updatePointer() { return updatePointer(this); }

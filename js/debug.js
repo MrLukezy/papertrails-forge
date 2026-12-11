@@ -51,6 +51,7 @@ export function installDebug(game) {
       log: game.log,
     }),
     start: () => game.start(),
+    reveal: () => { game.rogue.clues = 3; game.rogue.revealed = true; if (game.onClueComplete) game.onClueComplete(); return true; },
     god: (on = true) => (game.god = on),
     teleport: (x, z) => {
       game.player.x = x;

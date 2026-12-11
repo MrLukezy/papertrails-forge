@@ -48,6 +48,7 @@ class BossBase {
     this.flashCd = 0;
     this.slowT = 0;
     this.def = { dmg: spec.dmg ?? 2, score: 500, boss: true };
+    this.lv = spec.lv || 1;
     this.bar = null;
     this.knock = 0;
     this.kx = 0;
@@ -611,19 +612,236 @@ class InkBeast extends BossBase {
   }
 }
 
-const TYPES = { slimeking: SlimeKing, mothqueen: MothQueen, sporeking: SporeKing, lanternwraith: LanternWraith, inkbeast: InkBeast };
+// ---------------------------------------------------------------- 第六折 纸狼（群狼包抄）
+class PaperWolf extends BossBase {
+  constructor(x, z, loop) {
+    super('paperwolf', x, z, { key: 'paperwolf', name: '纸狼', hp: 300 * loop, dmg: 3 });
+    this.group = body([
+      part(P.ico1, INK, { y: 0.9, sx: 2.2, sy: 1.4, sz: 2.6 }),
+      part(P.cone4, BONE, { y: 1.6, x: -0.5, sx: 0.4, sy: 0.5, sz: 0.4 }),
+      part(P.cone4, BONE, { y: 1.6, x: 0.5, sx: 0.4, sy: 0.5, sz: 0.4 }),
+      part(P.box, RED, { x: -0.4, y: 1.1, z: 1.2, sx: 0.2, sy: 0.2, sz: 0.05 }),
+      part(P.box, RED, { x: 0.4, y: 1.1, z: 1.2, sx: 0.2, sy: 0.2, sz: 0.05 }),
+    ]);
+    this.r = 1.5;
+    this.hopT = 0;
+    this.split = false;
+  }
+  update(dt, game) {
+    this.stateT -= dt; this.cool -= dt;
+    const mul = this.slowT > 0 ? 0.55 : 1;
+    const phase = this.twoPhase;
+    if (phase !== this.phase) { this.phase = phase; game.onBossPhase(phase); this.state = 'roar'; this.stateT = 0.8; }
+    if (this.state === 'roar') {
+      this.y = Math.sin((1 - clamp(this.stateT / 0.8, 0, 1)) * Math.PI) * 0.5;
+      if (this.stateT <= 0) { this.state = 'hop'; this.stateT = 0.5; }
+    } else if (this.state === 'hop') {
+      const k = 1 - clamp(this.stateT / 0.5, 0, 1);
+      this.y = Math.sin(k * Math.PI) * 1.2;
+      const sp = (phase === 2 ? 6.2 : 4.2) * mul;
+      const a = this.faceTo(game.player.x, game.player.z);
+      this.x += Math.sin(a) * sp * dt; this.z += Math.cos(a) * sp * dt;
+      this.rot = angleDamp(this.rot, a, 8, dt);
+      if (this.stateT <= 0) {
+        this.y = 0;
+        this.ring(game, phase === 2 ? 12 : 8, 5.6);
+        if (phase === 2 && Math.random() < 0.6) game.spawnEnemy('slime', this.x + 2, this.z + 1);
+        this.state = 'hop'; this.stateT = 0.5;
+      }
+    } else { this.state = 'hop'; this.stateT = 0.5; }
+    if (!this.split && this.ratio <= 0.4) {
+      this.split = true; game.toast('纸狼唤群');
+      for (let i = 0; i < 4; i++) game.spawnEnemy('slime', this.x + Math.cos((i / 4) * TAU) * 2.6, this.z + Math.sin((i / 4) * TAU) * 2.6);
+    }
+    this.touch(dt, game); this.clampArena(game); this.finish(dt);
+  }
+}
 
-export function makeBoss(kind, x, z, loop = 1) {
+// ---------------------------------------------------------------- 第七折 墨蛟（蜿蜒冲撞+墨浪）
+class InkSerpent extends BossBase {
+  constructor(x, z, loop) {
+    super('inkserpent', x, z, { key: 'inkserpent', name: '墨蛟', hp: 340 * loop, dmg: 3 });
+    this.group = body([
+      part(P.ico1, INK, { y: 1.0, sx: 1.6, sy: 1.2, sz: 3.2 }),
+      part(P.ico1, INK2, { y: 1.2, z: -1.6, sx: 1.2, sy: 1.0, sz: 1.6 }),
+      part(P.box, GOLD, { x: -0.4, y: 1.4, z: 1.5, sx: 0.2, sy: 0.2, sz: 0.05 }),
+      part(P.box, GOLD, { x: 0.4, y: 1.4, z: 1.5, sx: 0.2, sy: 0.2, sz: 0.05 }),
+    ]);
+    this.r = 1.6; this.spiralA = 0; this.spiralT = 0;
+  }
+  update(dt, game) {
+    this.stateT -= dt; this.cool -= dt;
+    const mul = this.slowT > 0 ? 0.55 : 1;
+    const phase = this.twoPhase;
+    if (phase !== this.phase) { this.phase = phase; game.onBossPhase(phase); this.state = 'roar'; this.stateT = 0.8; }
+    if (this.state === 'roar') {
+      if (this.stateT <= 0) { this.state = 'spiral'; this.stateT = 1.6; }
+    } else if (this.state === 'spiral') {
+      this.rot += dt * 1.4;
+      this.spiralT -= dt; this.spiralA += dt * (2.8 + phase * 0.5);
+      while (this.spiralT <= 0) {
+        this.spiralT += 0.08;
+        const arms = phase === 2 ? 4 : 3;
+        for (let i = 0; i < arms; i++) {
+          const a = this.spiralA + (i / arms) * TAU;
+          game.bullets.fireInk(this.x, 0.9, this.z, Math.sin(a), Math.cos(a), 5.2 + phase * 0.4);
+        }
+      }
+      if (this.stateT <= 0) { this.state = 'tired'; this.stateT = 0.6; }
+    } else if (this.state === 'tired') {
+      if (this.stateT <= 0) { this.state = 'spiral'; this.stateT = 1.6; }
+    } else { this.state = 'spiral'; this.stateT = 1.6; }
+    this.touch(dt, game); this.clampArena(game); this.finish(dt);
+  }
+}
+
+// ---------------------------------------------------------------- 第八折 灯王（火环连爆）
+class LanternKing extends BossBase {
+  constructor(x, z, loop) {
+    super('lanternking', x, z, { key: 'lanternking', name: '灯王', hp: 380 * loop, dmg: 4 });
+    this.group = body([
+      part(P.ico1, INK, { y: 1.3, sx: 2.4, sy: 2.4, sz: 2.4 }),
+      part(P.cone4, GOLD, { y: 2.6, sx: 0.9, sy: 0.8, sz: 0.9, ry: Math.PI / 4 }),
+      part(P.box, RED, { x: -0.5, y: 1.4, z: 1.2, sx: 0.24, sy: 0.24, sz: 0.05 }),
+      part(P.box, RED, { x: 0.5, y: 1.4, z: 1.2, sx: 0.24, sy: 0.24, sz: 0.05 }),
+    ]);
+    this.r = 1.7; this.hopT = 0;
+  }
+  update(dt, game) {
+    this.stateT -= dt; this.cool -= dt;
+    const mul = this.slowT > 0 ? 0.55 : 1;
+    const phase = this.twoPhase;
+    if (phase !== this.phase) { this.phase = phase; game.onBossPhase(phase); this.state = 'roar'; this.stateT = 0.8; }
+    if (this.state === 'roar') {
+      if (this.stateT <= 0) { this.state = 'hop'; this.stateT = 0.6; }
+    } else if (this.state === 'hop') {
+      const k = 1 - clamp(this.stateT / 0.6, 0, 1);
+      this.y = Math.sin(k * Math.PI) * 1.4;
+      const sp = (phase === 2 ? 5.0 : 3.2) * mul;
+      const a = this.faceTo(game.player.x, game.player.z);
+      this.x += Math.sin(a) * sp * dt; this.z += Math.cos(a) * sp * dt;
+      this.rot = angleDamp(this.rot, a, 7, dt);
+      if (this.stateT <= 0) {
+        this.y = 0;
+        this.ring(game, phase === 2 ? 16 : 12, 6.0);
+        this.ring(game, phase === 2 ? 10 : 6, 3.4, 1.2);
+        this.state = 'hop'; this.stateT = 0.6;
+      }
+    } else { this.state = 'hop'; this.stateT = 0.6; }
+    this.touch(dt, game); this.clampArena(game); this.finish(dt);
+  }
+}
+
+// ---------------------------------------------------------------- 第九折 雪巫（寒环+冰锥）
+class SnowWitch extends BossBase {
+  constructor(x, z, loop) {
+    super('snowwitch', x, z, { key: 'snowwitch', name: '雪巫', hp: 420 * loop, dmg: 4 });
+    this.group = body([
+      part(P.taper, INK, { y: 1.2, sx: 1.6, sy: 2.2, sz: 1.6 }),
+      part(P.ico1, BONE, { y: 2.4, sx: 0.8, sy: 0.8, sz: 0.8 }),
+      part(P.cone4, INK2, { y: 3.0, sx: 0.7, sy: 0.6, sz: 0.7 }),
+      part(P.box, RED, { x: -0.3, y: 2.4, z: 0.7, sx: 0.16, sy: 0.16, sz: 0.04 }),
+      part(P.box, RED, { x: 0.3, y: 2.4, z: 0.7, sx: 0.16, sy: 0.16, sz: 0.04 }),
+    ]);
+    this.r = 1.5; this.spiralA = 0; this.spiralT = 0;
+  }
+  update(dt, game) {
+    this.stateT -= dt; this.cool -= dt;
+    const phase = this.twoPhase;
+    if (phase !== this.phase) { this.phase = phase; game.onBossPhase(phase); this.state = 'roar'; this.stateT = 0.8; }
+    if (this.state === 'roar') {
+      if (this.stateT <= 0) { this.state = 'spiral'; this.stateT = 1.8; }
+    } else if (this.state === 'spiral') {
+      this.spiralT -= dt; this.spiralA += dt * (2.2 + phase * 0.4);
+      while (this.spiralT <= 0) {
+        this.spiralT += 0.1;
+        const arms = phase === 2 ? 5 : 3;
+        for (let i = 0; i < arms; i++) {
+          const a = this.spiralA + (i / arms) * TAU;
+          game.bullets.fireInk(this.x, 0.9, this.z, Math.sin(a), Math.cos(a), 4.4 + phase * 0.3);
+        }
+      }
+      if (this.stateT <= 0) { this.state = 'tired'; this.stateT = 0.7; }
+    } else if (this.state === 'tired') {
+      if (this.stateT <= 0) { this.state = 'spiral'; this.stateT = 1.8; }
+    } else { this.state = 'spiral'; this.stateT = 1.8; }
+    this.touch(dt, game); this.clampArena(game); this.finish(dt);
+  }
+}
+
+// ---------------------------------------------------------------- 终折 墨源（百级门槛·全招）
+class OriginInk extends BossBase {
+  constructor(x, z, loop) {
+    super('originink', x, z, { key: 'originink', name: '墨源', hp: 600 * loop, dmg: 6 });
+    this.group = body([
+      part(P.ico1, INK, { y: 1.6, sx: 3.4, sy: 3.0, sz: 3.4 }),
+      part(P.ico1, INK2, { y: 2.2, x: -0.8, sx: 1.2, sy: 1.0, sz: 1.2 }),
+      part(P.ico1, INK2, { y: 2.2, x: 0.8, sx: 1.2, sy: 1.0, sz: 1.2 }),
+      part(P.cone4, GOLD, { y: 3.4, sx: 1.0, sy: 0.9, sz: 1.0, ry: Math.PI / 4 }),
+      part(P.box, RED, { x: -0.7, y: 1.8, z: 1.6, sx: 0.3, sy: 0.3, sz: 0.06 }),
+      part(P.box, RED, { x: 0.7, y: 1.8, z: 1.6, sx: 0.3, sy: 0.3, sz: 0.06 }),
+    ]);
+    this.r = 2.0; this.spiralA = 0; this.spiralT = 0; this.split = false;
+  }
+  update(dt, game) {
+    this.stateT -= dt; this.cool -= dt;
+    const mul = this.slowT > 0 ? 0.55 : 1;
+    const phase = this.twoPhase;
+    if (phase !== this.phase) { this.phase = phase; game.onBossPhase(phase); this.state = 'roar'; this.stateT = 0.9; }
+    if (this.state === 'roar') {
+      this.y = Math.sin((1 - clamp(this.stateT / 0.9, 0, 1)) * Math.PI) * 0.7;
+      if (this.stateT <= 0) { this.state = 'spiral'; this.stateT = 2.0; }
+    } else if (this.state === 'spiral') {
+      this.rot += dt * 1.0;
+      this.spiralT -= dt; this.spiralA += dt * (3.0 + phase * 0.6);
+      while (this.spiralT <= 0) {
+        this.spiralT += 0.07;
+        const arms = phase === 2 ? 5 : 4;
+        for (let i = 0; i < arms; i++) {
+          const a = this.spiralA + (i / arms) * TAU;
+          game.bullets.fireInk(this.x, 0.9, this.z, Math.sin(a), Math.cos(a), 5.6 + phase * 0.5);
+        }
+      }
+      if (this.stateT <= 0) { this.state = 'hop'; this.stateT = 0.6; }
+    } else if (this.state === 'hop') {
+      const k = 1 - clamp(this.stateT / 0.6, 0, 1);
+      this.y = Math.sin(k * Math.PI) * 1.6;
+      const sp = (phase === 2 ? 6.0 : 4.0) * mul;
+      const a = this.faceTo(game.player.x, game.player.z);
+      this.x += Math.sin(a) * sp * dt; this.z += Math.cos(a) * sp * dt;
+      this.rot = angleDamp(this.rot, a, 7, dt);
+      if (this.stateT <= 0) {
+        this.y = 0;
+        this.ring(game, phase === 2 ? 18 : 14, 6.2);
+        this.state = 'spiral'; this.stateT = 2.0;
+      }
+    } else { this.state = 'spiral'; this.stateT = 2.0; }
+    if (!this.split && this.ratio <= 0.35) {
+      this.split = true; game.toast('墨源裂解');
+      for (let i = 0; i < 5; i++) game.spawnEnemy('spitter', this.x + Math.cos((i / 5) * TAU) * 3, this.z + Math.sin((i / 5) * TAU) * 3);
+    }
+    this.touch(dt, game); this.clampArena(game); this.finish(dt);
+  }
+}
+
+const TYPES = {
+  slimeking: SlimeKing, mothqueen: MothQueen, sporeking: SporeKing, lanternwraith: LanternWraith, inkbeast: InkBeast,
+  paperwolf: PaperWolf, inkserpent: InkSerpent, lanternking: LanternKing, snowwitch: SnowWitch, originink: OriginInk,
+};
+
+export function makeBoss(kind, x, z, loop = 1, lv = 10) {
   const C = TYPES[kind] || InkBeast;
-  return new C(x, z, loop);
+  const b = new C(x, z, loop);
+  b.lv = lv;
+  // 等级缩放：血量/伤害随等级线性增长，形成难度曲线
+  b.maxHp = b.hp = Math.round(b.hp * (lv / 10));
+  b.def.dmg = Math.max(1, Math.round(b.def.dmg * (lv / 10)));
+  return b;
 }
 
 export const BOSS_NAMES = {
-  slimeking: '墨团巨像',
-  mothqueen: '纸蛾母',
-  sporeking: '墨菇王',
-  lanternwraith: '灯影',
-  inkbeast: '墨染巨兽',
+  slimeking: '墨团巨像', mothqueen: '纸蛾母', sporeking: '墨菇王', lanternwraith: '灯影', inkbeast: '墨染巨兽',
+  paperwolf: '纸狼', inkserpent: '墨蛟', lanternking: '灯王', snowwitch: '雪巫', originink: '墨源',
 };
 
 

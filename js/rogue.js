@@ -51,6 +51,8 @@ export class Rogue {
     this.merchant = null;
     this.puzzle = null;
     this.wildT = 4;
+    this.clues = 0;
+    this.revealed = false;
     this.recalc();
     this.applyZone(true);
   }
@@ -124,6 +126,8 @@ export class Rogue {
     this.boss = null;
     this.killsHere = 0;
     this.wildT = 3.5;
+    this.clues = 0;
+    this.revealed = false;
     g.clearLater();
     this.placeStele(first);
     this.placeMerchant(first);
@@ -131,13 +135,32 @@ export class Rogue {
     g.updateHud();
   }
 
-  /** 石碑：第一块 20-30 单位；之后 30-44 单位，真的要走一段去找 */
+  /** 石碑：第一块 20-30 单位；之后 45-70 单位，Boss 彼此远距，真的要走一段去找 */
   placeStele(first = false) {
     const g = this.game;
     const a = Math.random() * TAU;
-    const d = (first ? 20 : 30) + Math.random() * (first ? 10 : 14);
+    const d = (first ? 20 : 45) + Math.random() * (first ? 10 : 25);
     this.stele = { x: g.player.x + Math.sin(a) * d, z: g.player.z + Math.cos(a) * d, t: 0 };
     if (g.buildStele) g.buildStele(this.stele);
+  }
+
+  /** 箱子/房子搜刮给一条"信件"线索；集齐 3 条揭示下一只 Boss 位置并启用萤火虫指引 */
+  addClue() {
+    if (this.revealed) return null;
+    this.clues++;
+    const z = this.zone;
+    const texts = [
+      `信笺残页 · 其一：「${z.bossName}」徘徊于${z.name}深处，等级约 ${z.lv}。`,
+      `信笺残页 · 其二：其弱点与「${z.bossSub}」相关，切勿近身硬拼。`,
+      `信笺残页 · 其三：墨迹指向已明——萤火虫将为你引路。`,
+    ];
+    const text = texts[Math.min(this.clues - 1, 2)];
+    if (this.clues >= 3) {
+      this.revealed = true;
+      if (this.game.onClueComplete) this.game.onClueComplete();
+    }
+    if (this.game.updateHud) this.game.updateHud();
+    return text;
   }
 
   /** 商人：第一折必出，之后 60% 概率在探索路上摆摊 */
@@ -225,7 +248,7 @@ export class Rogue {
     const a = Math.random() * Math.PI * 2;
     const spec = this.zone.boss;
     const hpMul = 1 + this.zoneIndex * 0.12;
-    const rr = 12;
+    const rr = 14;
     let bx = g.player.x + Math.sin(a) * rr;
     let bz = g.player.z + Math.cos(a) * rr;
     const dx = bx - this.arena.x;
@@ -236,7 +259,7 @@ export class Rogue {
       bx = this.arena.x + (dx / d) * lim;
       bz = this.arena.z + (dz / d) * lim;
     }
-    const boss = makeBoss(spec, bx, bz, g.loop * hpMul);
+    const boss = makeBoss(spec, bx, bz, g.loop * hpMul, this.zone.lv);
     boss.hp = boss.maxHp = Math.round(boss.maxHp);
     g.scene.add(boss.group);
     g.enemies.push(boss);
@@ -437,6 +460,7 @@ export class Rogue {
     const kind = Math.random() < 0.72 ? 'slime' : 'moth';
     const e = g.spawnEnemy(kind, x, z, true);
     e.wild = true;
+    e.lv = Math.max(1, this.zone.lv - 5);
     e.hp = e.maxHp = Math.max(2, Math.round(e.maxHp * 0.7));
   }
 
@@ -481,6 +505,8 @@ export class Rogue {
     }
     if (lit === 3) {
       pz.open = true;
+      const clue = this.addClue();
+      if (clue && g.showLetter) g.showLetter(clue);
       const gold = Math.round((12 + this.zoneIndex * 3) * this.coinMul);
       this.gold += gold;
       g.toast(`纸符齐了 · 宝箱开启：${gold} 金币`);
@@ -496,7 +522,9 @@ export class Rogue {
 
   /** 供 HUD 用的一句话进度。 */
   get progress() {
-    if (this.stage === 'explore') return '探索中 · 找石碑圈地';
+    if (this.stage === 'explore') {
+      return this.revealed ? '萤火虫引路 · 去找 Boss' : `探索中 · 信件线索 ${this.clues}/3`;
+    }
     if (this.stage === 'boss') return '区域 Boss';
     if (this.stage === 'clear') return '领地正在消散…';
     const total = this.zone.waves.length;

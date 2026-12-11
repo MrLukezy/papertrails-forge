@@ -9,6 +9,11 @@ const EXPECT = [
   ['desert', '墨菇王'],
   ['snow', '灯影'],
   ['blossom', '墨染巨兽'],
+  ['meadow2', '纸狼'],
+  ['forest2', '墨蛟'],
+  ['desert2', '灯王'],
+  ['snow2', '雪巫'],
+  ['origin', '墨源'],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -59,7 +64,7 @@ try {
     check(`第 ${zi + 1} 折 Boss = ${bossName}`, s.boss && s.boss.name === bossName, s.boss && `${s.boss.name} hp=${s.boss.maxHp}`);
 
     // 打一阵，确认 Boss 会出招（场地变大 + 一阶段被削弱，多等一会儿）
-    await sleep(2800);
+    await sleep(3500);
     s = await page.evaluate(() => window.__pt.state());
     const acting = !!s.boss && s.boss.hp < s.boss.maxHp;
     check(`第 ${zi + 1} 折 Boss 会动会打`, acting, `hp=${s.boss && Math.round(s.boss.hp)}/${s.boss && s.boss.maxHp} state=${s.boss && s.boss.state}`);
@@ -82,7 +87,7 @@ try {
     } else {
       check('终章通关', s.state === 'win', `state=${s.state}`);
       const winInfo = await page.evaluate(() => document.getElementById('win-info').textContent);
-      check('胜利卡有内容', /五折通关/.test(winInfo), winInfo);
+      check('胜利卡有内容', /通关/.test(winInfo), winInfo);
     }
   }
 

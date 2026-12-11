@@ -44,7 +44,8 @@ try {
   const far = stele0 ? Math.hypot(stele0.x - s.x, stele0.z - s.z) : 0;
   check('石碑在需要走过去的距离外', far > 12, `${far.toFixed(1)} 单位`);
 
-  // 萤火虫指路：探索时断断续续飘向石碑
+  // 萤火虫指路：信件线索集齐后，探索时断断续续飘向石碑
+  await page.evaluate(() => window.__pt.reveal());
   await sleep(2600);
   const flyOn = await page.evaluate(() => window.__pt.game().flies.filter((f) => f.on).length);
   check('探索时有萤火虫指路', flyOn > 0, `${flyOn} 只`);
@@ -105,8 +106,12 @@ try {
   check('升级写入数值', Object.keys(s.upgrades).length > 0, JSON.stringify(s.upgrades));
   check('选卡后恢复游戏', s.state === 'play', `state=${s.state}`);
 
-  // 强制进 Boss
+  // 强制进 Boss（击杀经验可能弹选卡，先排空）
   await page.evaluate(() => window.__pt.bossNow());
+  for (let i = 0; i < 10; i++) {
+    const st = await page.evaluate(() => window.__pt.state());
+    if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(200); } else break;
+  }
   await page.waitForFunction("window.__pt.state().stage === 'boss'", { timeout: 15000 });
   s = await page.evaluate(() => window.__pt.state());
   check('区域 Boss 出场', !!s.boss && s.boss.name === '墨团巨像', `${s.boss && s.boss.name} hp=${s.boss && s.boss.maxHp}`);

@@ -478,6 +478,25 @@ export function draw() {
     hit(el('loot-btn'), x, y, bw, bh);
   }
 
+  // ---- 信笺（线索） ----
+  if (el('letter').classList.contains('on')) {
+    const bw = Math.min(340, W * 0.86), bh = 150;
+    const x = W / 2 - bw / 2, y = H / 2 - bh / 2;
+    ctx.fillStyle = PAPER_HI; rr(x, y, bw, bh, 4); ctx.fill();
+    ctx.strokeStyle = 'rgba(90,58,40,0.4)'; ctx.lineWidth = 1.5; rr(x + 0.75, y + 0.75, bw - 1.5, bh - 1.5, 4); ctx.stroke();
+    txt('信 笺', x + 18, y + 14, 15, '#b9603f', 'left', 700);
+    txt(el('letter-meta').textContent, x + 18, y + 40, 12, '#8a6a4a');
+    const body = el('letter-body').textContent;
+    // 简单换行
+    ctx.font = `400 14px ${SERIF}`;
+    let line = '', ly = y + 66;
+    for (const ch of body) {
+      if (ctx.measureText(line + ch).width > bw - 36) { txt(line, x + 18, ly, 14, INK); ly += 22; line = ch; }
+      else line += ch;
+    }
+    if (line) txt(line, x + 18, ly, 14, INK);
+  }
+
   // ---- 卡片 ----
   if (el('title').classList.contains('on')) drawTitle(W, H);
   if (el('death').classList.contains('on')) drawEnd(W, H, 'death');
