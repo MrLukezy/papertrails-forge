@@ -17,6 +17,7 @@ import { buildHud, updateHud, setHint, banner, toast, showTitle, drawMap, update
 import { bindInput, toggleMap, toggleNight, toggleMusic, cycleView, toggleLantern, scanHouse, lootHouse } from './input.js';
 import { installDebug } from './debug.js';
 import { Nameplates } from './nameplate.js';
+import { showRewardedAd } from './ad.js';
 import { enemyGeo } from './actors.js';
 import { flashMat } from './geo.js';
 
@@ -145,6 +146,7 @@ class Game {
     this.bars = new BarBatch(this.scene);
     this.blobs = new BlobBatch(this.scene, this.glowTex);
     this.plates = new Nameplates(this.scene);
+    this.checkpoints = [];
 
     // Boss 预警贴花
     this.telegraph = new THREE.Mesh(
@@ -283,6 +285,41 @@ class Game {
     this.runId++;
   }
 
+  /** 复活点：出生点 + 每次圈地石碑 */
+  addCheckpoint(x, z) {
+    this.checkpoints.push({ x, z });
+    if (this.checkpoints.length > 8) this.checkpoints.shift();
+  }
+
+  /** 死亡后复活：keep=看广告保留装备/构筑；否则等级/装备/构筑随机减半 */
+  revive(keep) {
+    this.clearLater();
+    for (const e of this.enemies) if (e.group) this.scene.remove(e.group);
+    this.enemies.length = 0;
+    this.boss = null;
+    this.bullets.clearInk();
+    this.pickups.clear();
+    this.shots.clear();
+    this.pools.clear();
+    if (!keep) this.rogue.halve();
+    const cp = this.checkpoints[this.checkpoints.length - 1] || { x: this.player.x, z: this.player.z };
+    this.player.x = cp.x;
+    this.player.z = cp.z;
+    this.player.dead = false;
+    this.player.inv = 2;
+    this.player.hp = this.rogue.stats.maxHp;
+    this.rogue.enterExplore(false);
+    this.syncHearts();
+    this.state = 'play';
+    this.stateT = 0;
+    $('death').classList.remove('on');
+    document.body.classList.remove('picking');
+    this.banner(keep ? '广告复活 · 装备保留' : '减半复活', keep ? '装备与构筑完整保留' : '等级/装备/构筑随机减半', 2.6);
+    this.ensureAudio();
+    this.startMusic();
+    this.updateHud();
+  }
+
   restart() {
     this.clearLater();
     for (const e of this.enemies) this.scene.remove(e.group);
@@ -306,6 +343,7 @@ class Game {
     $('shop').classList.remove('on');
     document.body.classList.remove('picking');
     this.rogue.reset(); // 内含随机出生点
+    this.checkpoints = [{ x: this.player.x, z: this.player.z }];
     this.player.hp = this.rogue.stats.maxHp;
     this.syncHearts();
     this.state = 'play';

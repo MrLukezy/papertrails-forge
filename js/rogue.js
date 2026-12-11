@@ -61,6 +61,23 @@ export class Rogue {
     return zoneAt(this.zoneIndex);
   }
 
+  /** 死亡减半：等级/装备/肉鸽构筑随机减半 */
+  halve() {
+    this.level = Math.max(1, Math.floor(this.level / 2));
+    this.xp = 0;
+    this.xpMax = xpNeed(this.level);
+    for (const k of Object.keys(this.taken)) {
+      const n = this.taken[k];
+      const h = Math.random() < 0.5 ? Math.floor(n / 2) : Math.ceil(n / 2);
+      if (h <= 0) delete this.taken[k];
+      else this.taken[k] = h;
+    }
+    for (const slot of Object.keys(this.equipped)) {
+      if (this.equipped[slot] && Math.random() < 0.5) this.equipped[slot] = null;
+    }
+    this.recalc();
+  }
+
   /** 数值 = 基础 + 已选升级（重放）+ 装备加成。换装 / 升级后统一重算。 */
   recalc() {
     const s = baseStats();
@@ -202,6 +219,7 @@ export class Rogue {
   activateStele() {
     if (!this.stele || this.stage !== 'explore') return false;
     const g = this.game;
+    if (g.addCheckpoint) g.addCheckpoint(this.stele.x, this.stele.z);
     // 触碑才切群系：Boss 倒下后原地保留旧群系，直到玩家找到下一块碑
     g.world.setZone(this.zone);
     this.arena = { x: this.stele.x, z: this.stele.z, r: ARENA_R };

@@ -1,6 +1,7 @@
 // 输入绑定 + 视角/昼夜/音乐/灯笼开关 + 房子搜刮交互。
 import { clamp } from './util.js';
 import { rollItem } from './gear.js';
+import { showRewardedAd } from './ad.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -18,7 +19,8 @@ export function bindInput(g) {
       return;
     }
     if (g.state === 'dead') {
-      if (k === 'enter' || k === 'r') g.restart();
+      if (k === 'enter') g.revive(false);
+      else if (k === 'r') g.restart();
       return;
     }
     if (g.state === 'win') {
@@ -73,6 +75,10 @@ export function bindInput(g) {
   $('pot-swift').addEventListener('click', () => g.rogue.usePotion('swift'));
   $('pot-fury').addEventListener('click', () => g.rogue.usePotion('fury'));
   $('loot-btn').addEventListener('click', () => lootHouse(g));
+  $('ad-revive').addEventListener('click', () => {
+    showRewardedAd(() => g.revive(true), () => { g.toast('广告未看完 · 改为减半复活'); g.revive(false); });
+  });
+  $('halve-revive').addEventListener('click', () => g.revive(false));
 }
 
 export function toggleMap(g, on) {

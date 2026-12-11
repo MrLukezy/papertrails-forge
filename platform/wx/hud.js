@@ -478,6 +478,15 @@ export function draw() {
     hit(el('loot-btn'), x, y, bw, bh);
   }
 
+  // ---- 模拟广告遮罩 ----
+  if (el('ad-mask').classList.contains('on')) {
+    ctx.fillStyle = 'rgba(10,6,2,0.85)';
+    ctx.fillRect(0, 0, W, H);
+    txt('模拟广告', W / 2, H / 2 - 40, 20, '#fff0d6', 'center', 700);
+    txt(el('ad-count').textContent, W / 2, H / 2, 34, '#ffc45a', 'center', 700);
+    txt('上线后为微信激励视频', W / 2, H / 2 + 44, 12, 'rgba(255,240,214,0.7)', 'center');
+  }
+
   // ---- 信笺（线索） ----
   if (el('letter').classList.contains('on')) {
     const bw = Math.min(340, W * 0.86), bh = 150;
@@ -557,7 +566,7 @@ function drawEnd(W, H, kind) {
   const w = Math.min(560, W * 0.9);
   const info = el(kind + '-info').textContent;
   const lines = wrapText(info, w - 48, 13);
-  const hEst = 150 + lines.length * 22 + (kind === 'win' ? 56 : 0);
+  const hEst = 150 + lines.length * 22 + (kind === 'win' ? 56 : 150);
   const c = cardFrame(W, H, w, hEst);
   hit(card, c.x, c.y, c.w, c.h, true);
   let y = c.y + 22;
@@ -566,7 +575,9 @@ function drawEnd(W, H, kind) {
   for (const ln of lines) { txt(ln, W / 2, y, 13, INK, 'center'); y += 22; }
   y += 10;
   if (kind === 'death') {
-    button(el('retry-btn'), '重新启程', W / 2 - 75, y, 150, 40);
+    button(el('ad-revive'), '看广告 · 保留装备复活', c.x + 20, y, w - 40, 40); y += 48;
+    button(el('halve-revive'), '减半复活', c.x + 20, y, w - 40, 36, true); y += 44;
+    button(el('retry-btn'), '从头再来', c.x + 20, y, w - 40, 36, true);
   } else {
     button(el('again-btn'), '下一周目', W / 2 - 130, y, 124, 40);
     button(el('again2-btn'), '从头再来', W / 2 + 6, y, 124, 40, true);
