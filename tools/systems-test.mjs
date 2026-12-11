@@ -98,25 +98,6 @@ try {
   check('嗑浓墨丸加攻击 buff', s.buffs.fury > 0, `fury=${s.buffs.fury}`);
   check('嗑轻身符加移速 buff', s.buffs.swift > 0, `swift=${s.buffs.swift}`);
 
-  // 死亡复活：不直接重开；减半复活 / 看广告保留
-  await page.evaluate(() => { window.__pt.god(false); window.__pt.game().player.inv = 0; window.__pt.hurtPlayer(999); });
-  await sleep(900);
-  let ds = await page.evaluate(() => window.__pt.state());
-  check('死亡进入死亡卡（不直接重开）', ds.state === 'dead', ds.state);
-  const lvBefore = ds.level;
-  await page.evaluate(() => document.getElementById('halve-revive').click());
-  await sleep(500);
-  ds = await page.evaluate(() => window.__pt.state());
-  check('减半复活回到游戏', ds.state === 'play', ds.state);
-  check('减半复活等级减半', ds.level <= Math.max(1, Math.floor(lvBefore / 2)), `${lvBefore} → ${ds.level}`);
-  await page.evaluate(() => { window.__pt.god(false); window.__pt.game().player.inv = 0; window.__pt.hurtPlayer(999); });
-  await sleep(900);
-  await page.evaluate(() => document.getElementById('ad-revive').click());
-  await sleep(3600);
-  ds = await page.evaluate(() => window.__pt.state());
-  check('广告复活保留并回到游戏', ds.state === 'play', `state=${ds.state} lv=${ds.level}`);
-  await page.evaluate(() => window.__pt.god(true));
-
   // 纸符解谜（踩亮三张；若路过商人开摊先关掉）
   const goldBeforePuzzle = await page.evaluate(() => window.__pt.state().gold);
   for (let i = 0; i < 10; i++) {
@@ -139,6 +120,35 @@ try {
   await sleep(2600);
   s = await page.evaluate(() => window.__pt.state());
   check('切白天（night→0）', s.night < 0.1, `night=${s.night}`);
+
+  // 死亡复活：不直接重开；减半复活 / 看广告保留（放在解谜后，避免复活重掷 puzzle 干扰）
+  for (let i = 0; i < 10; i++) {
+    const st = await page.evaluate(() => window.__pt.state());
+    if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(200); } else break;
+  }
+  await page.evaluate(() => { window.__pt.god(false); window.__pt.game().player.inv = 0; window.__pt.hurtPlayer(999); });
+  await sleep(900);
+  let ds = await page.evaluate(() => window.__pt.state());
+  check('死亡进入死亡卡（不直接重开）', ds.state === 'dead', ds.state);
+  const lvBefore = ds.level;
+  await page.evaluate(() => document.getElementById('halve-revive').click());
+  await sleep(500);
+  ds = await page.evaluate(() => window.__pt.state());
+  check('减半复活回到游戏', ds.state === 'play', ds.state);
+  check('减半复活等级减半', ds.level <= Math.max(1, Math.floor(lvBefore / 2)), `${lvBefore} → ${ds.level}`);
+  for (let i = 0; i < 10; i++) {
+    const st = await page.evaluate(() => window.__pt.state());
+    if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(200); continue; }
+    if (st.state === 'shop') { await page.evaluate(() => window.__pt.closeShop()); await sleep(200); continue; }
+    break;
+  }
+  await page.evaluate(() => { window.__pt.god(false); window.__pt.game().player.inv = 0; window.__pt.hurtPlayer(999); });
+  await sleep(900);
+  await page.evaluate(() => document.getElementById('ad-revive').click());
+  await sleep(3600);
+  ds = await page.evaluate(() => window.__pt.state());
+  check('广告复活保留并回到游戏', ds.state === 'play', `state=${ds.state} lv=${ds.level}`);
+  await page.evaluate(() => window.__pt.god(true));
   const desktopReveal = s.revealR;
 
   // 竖屏翻牌半径更大

@@ -4,14 +4,24 @@ import * as THREE from 'three';
 
 const W = 160, H = 44;
 
+// 手绘圆角矩形：微信 roundRect 的半径参数要求数组（传数字会 TypeError），web/真机统一用 arcTo
+function rrect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
 function drawPlate(ctx, e, isPlayer) {
   ctx.clearRect(0, 0, W, H);
   const name = isPlayer ? '纸灵' : (e.name || e.kind || '墨怪');
   const lv = e.lv || 1;
   // 背景纸片
   ctx.fillStyle = 'rgba(241,228,198,0.92)';
-  ctx.beginPath();
-  ctx.roundRect ? ctx.roundRect(2, 2, W - 4, H - 4, 6) : ctx.rect(2, 2, W - 4, H - 4);
+  rrect(ctx, 2, 2, W - 4, H - 4, 6);
   ctx.fill();
   ctx.strokeStyle = 'rgba(90,58,40,0.5)';
   ctx.lineWidth = 1.5;
