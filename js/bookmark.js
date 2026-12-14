@@ -52,15 +52,15 @@ export function restorePage(g, data) {
   if(path?.regions?.length===zoneIndex+1 && path.regions.every((s,i)=>s?.index===i && s.dens && s.stele && s.start)){
     g.player.x=path.x;g.player.z=path.z;g.camLook.set(path.x,.6,path.z);
     for(const s of path.regions){
-      s.landmarks=[s.start,s.letter,s.npc,s.shop,s.shrine,s.puzzle,s.monument,s.chimes,s.stele].filter(Boolean);
+      s.landmarks=[s.start,s.letter,s.npc,s.shop,s.shrine,s.stele].filter(Boolean);
       g.world.register(s,ZONES[s.index]);
     }
     const s=path.regions[zoneIndex];
-    Object.assign(r,{origin:s.start,route:s.route,stop:s,stele:s.stele,puzzle:s.puzzle,guide:null,letterSpot:null,firstTrail:false,
+    Object.assign(r,{origin:s.start,route:s.route,stop:s,stele:s.stele,guide:null,letterSpot:null,firstTrail:false,
       merchant:s.shop,wildSites:path.sites||[],lootedHouses:new Set(path.houses||[]),unread:path.unread.map(i=>ZONES[i]).filter(Boolean)});
     g.world.stop=s;g.world.locate(path.z);
     g.hideMerchant();if(s.shop)g.buildMerchant(s.shop);
-    g.buildStele(s.stele);g.buildPuzzle(s.puzzle);
+    g.buildStele(s.stele);
     g.vista.show(g.world.local,g.world.local.index);
     g.checkpoints=[{x:path.x,z:path.z}];
   }else r.enterExplore(false);

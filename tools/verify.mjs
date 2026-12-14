@@ -1,11 +1,10 @@
-// 一键验收：肉鸽流程 + 十折通关 + 手机竖屏 + 新系统（金币/装备/药水/商人/解谜/昼夜）
+// 一键验收：肉鸽流程 + 十折通关 + 手机竖屏 + 新系统（金币/装备/药水/商人/驿舍/昼夜）
 import { spawnSync } from 'node:child_process';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8806/?test=1';
 const suites = [
   ['怪群、纸兽网格与切区回收', 'tools/menagerie-test.mjs'],
   ['构筑成长与硬直抗性', 'tools/build-test.mjs'],
-  ['解谜规则与解法', 'tools/puzzle-test.mjs'],
   ['建筑布局与间距', 'tools/layout-test.mjs'],
   ['肉鸽流程', 'tools/rogue-test.mjs'],
   ['十折通关', 'tools/zones-test.mjs'],
@@ -13,7 +12,7 @@ const suites = [
   ['新系统', 'tools/systems-test.mjs'],
   ['视野与首领', 'tools/combat-test.mjs'],
   ['探索与围圈出怪', 'tools/encounter-test.mjs'],
-  ['驿路和谜题', 'tools/expedition-test.mjs'],
+  ['驿路与纸鹤', 'tools/expedition-test.mjs'],
   ['生态与站桩', 'tools/wildlife-test.mjs'],
   ['挂机临界经验与跨折投信', 'tools/road-test.mjs'],
   ['旧站与领地折返', 'tools/region-test.mjs'],

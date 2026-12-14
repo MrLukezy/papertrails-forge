@@ -21,7 +21,8 @@ for(const width of [1200,320]){
     return [items.length,images.length,document.documentElement.scrollWidth<=innerWidth];
   });
   console.log(width,inventory);
-  assert.ok(inventory[0]>=274&&inventory[1]>=213&&inventory[2]);
+  // 下线解谜后共 251 条、190 幅图（去掉 12 条机关、10 条奇观、1 条回声廊和对应的 23 幅图）。
+  assert.ok(inventory[0]>=250&&inventory[1]>=188&&inventory[2]);
   await page.screenshot({path:'logs/atlas-'+width+'.png'});
   await page.type('#q','叩山');
   await page.click('.shot img[alt="震山"]');

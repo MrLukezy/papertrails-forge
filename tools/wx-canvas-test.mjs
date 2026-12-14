@@ -260,21 +260,12 @@ try {
     assert.equal(await state(),'journal');
     await fold(218,401);await snap('dyes');
     assert.equal(await page.evaluate(()=>pt.game().bookMode),'dyes');
-    await fold(156,442);await fold(167,261);
+    await fold(165,415);await fold(167,261);
     assert.ok(await page.evaluate(()=>pt.game().rogue.goal===pt.game().rogue.stop.shrine));
     await page.evaluate(()=>{const s=pt.game().rogue.stop;pt.teleport(s.shrine.x,s.shrine.z+1.7);});
     await snap('workshop',780);
-    const walk=async i=>{
-      await page.evaluate(i=>{const q=pt.game().field.cell(i);pt.teleport(q.x,q.z);},i);
-      await page.waitForFunction(i=>pt.game().field.selected===i,{timeout:4000},i);
-      await new Promise(f=>setTimeout(f,90));
-      await page.evaluate(b=>tap(54,innerHeight-b-123),bottom);
-      await new Promise(f=>setTimeout(f,90));
-    };
-    assert.equal(await page.evaluate(()=>pt.game().field.kind),'patch');
-    await snap('patch');
-    for(const i of [0,3,4,4,1,1,2,5,5,5])await walk(i);
-    assert.ok(await page.evaluate(()=>pt.game().look===1&&pt.game().rogue.stop.shrine.looted));
+    await page.evaluate(b=>tap(58,innerHeight-b-115),bottom);
+    assert.ok(await page.evaluate(()=>pt.game().rogue.stop.shrine.looted && pt.game().rogue.clues===1));
     await page.evaluate(()=>{const p=pt.game().rogue.guide;pt.teleport(p.x,p.z);});
     await page.waitForFunction(()=>pt.state().state==='pick');
     await snap('pick');
@@ -289,17 +280,7 @@ try {
     assert.deepEqual(await swapStarters(),['multi','burst','frost']);
     await page.evaluate(()=>tap(innerWidth/2,innerHeight/2-70));
     assert.equal(await state(),'play');
-    await page.evaluate(()=>{pt.god();pt.game().rogue.stop.npc.visited=true;pt.puzzleNow();});
-    await snap('lamps',650);
-    for(const i of [0,2,5,7,8])await walk(i);
-    assert.ok(await page.evaluate(()=>pt.game().rogue.puzzle.open));
-    await page.evaluate(()=>{const p=pt.game().rogue.stop.chimes;pt.teleport(p.x,p.z+2);});
-    await snap('echo',600);
-    for(const seq of [[0,2,3,1],[2,1,3,0,2]]){
-      await page.waitForFunction(()=>pt.game().rogue.stop.chimes.board.beat===0,{timeout:12000});
-      for(const i of seq)await walk(i);
-    }
-    assert.ok(await page.evaluate(()=>pt.game().rogue.stop.chimes.done && !pt.game().rogue.locked));
+    await page.evaluate(()=>{pt.god();pt.game().rogue.stop.npc.visited=true;});
     await page.evaluate(()=>{pt.goStele();pt.bossNow();});
     await page.waitForFunction(()=>pt.state().boss?.hp<pt.state().boss?.maxHp,{timeout:9000});
     await snap('boss',140);
@@ -327,15 +308,11 @@ try {
     await snap('house',680);
     await page.evaluate(b=>tap(105,innerHeight-b-115),bottom);
     assert.ok(await page.evaluate(()=>pt.game().rogue.stop.shrine.looted));
-    await page.evaluate(()=>{const q=pt.game().rogue.puzzle;pt.teleport(q.x,q.z+2.4);});
-    await snap('line',810);
-    for(const i of [8,9,13,14,10,11,7,6,5,1,2,3])await walk(i);
-    assert.ok(await page.evaluate(()=>pt.game().rogue.puzzle.open));
     await page.evaluate(()=>{pt.game().rogue.placeMerchant(true);pt.shopNow();});
     await snap('shop');
     assert.equal(await state(),'shop');
     assert.deepEqual(errors,[]);
-    console.log('PASS 微信适配层',w,h,'start / multitouch / seal / audio / pause / route / dyes / workshop / upgrade / lamps / melody / boss / story / next / NPC / loot / path / shop');
+    console.log('PASS 微信适配层',w,h,'start / multitouch / seal / audio / pause / route / dyes / house / upgrade / boss / story / next / NPC / loot / shop');
     await page.close();
   }
 } finally { await browser.close(); }

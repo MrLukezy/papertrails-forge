@@ -21,18 +21,6 @@ export function updateCameraAndLights(g, dt) {
   let tx = p.x;
   let tz = p.z + fwdZ;
 
-  const q=g.rogue?.puzzle;
-  const f=g.field;
-  if(f?.active){
-    const w=clamp((8-Math.hypot(f.x-p.x,f.z-p.z))/3,0,1);
-    tx=lerp(tx,f.x,w);tz=lerp(tz,f.z+.62,w);
-    pitch=lerp(pitch,1.02,w);dist=lerp(dist,Math.min(34,Math.max(16,(f.cols*1.34+1.65)/(.69*asp))),w);
-  }else if(q && !q.open) {
-    const near=clamp((15-Math.hypot(q.x-p.x,q.z-p.z))/8,0,1);
-    dist*=1+.22*near;
-    tz-=1.7*near;
-    tx+=clamp(q.x-p.x,-2,2)*near*.35;
-  }
   // 竖屏优先把玩家和墨主一起留在可读区域，横移时限制跟随幅度。
   if (g.boss && !g.boss.dead) {
     const dx = g.boss.x - p.x, dz = g.boss.z - p.z;
@@ -82,7 +70,7 @@ export function updateCameraAndLights(g, dt) {
   g.lamp.position.set(p.x, 1.5, p.z);
   if(g.lampLook!==g.look){
     g.lampLook=g.look;
-    g.lamp.color.set(g.look===1?'#83ffec':g.look===2?'#ff98c5':'#ffbf64');
+    g.lamp.color.set(g.look?'#ff98c5':'#ffbf64');
   }
   const glow=g.rogue?.stats.glow || 0;
   g.lamp.intensity=glow ? lerp(.6,3.2,night)*glow : 0;

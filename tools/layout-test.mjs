@@ -20,10 +20,10 @@ try{
         pt.teleport(i%2?43:-63,32-i*137);
         r.zoneIndex=i;r.enterExplore(false);
       }
-      const s=r.stop,sites=[s.npc,s.shrine,s.shop,s.puzzle,s.chimes,s.stele].filter(Boolean);
+      const s=r.stop,sites=[s.npc,s.shrine,s.shop,s.stele].filter(Boolean);
       for(let j=0;j<sites.length;j++)for(let k=j+1;k<sites.length;k++)fixed=Math.min(fixed,dist(sites[j],sites[k]));
-      if(!i)gaps.push(...[dist(s.shrine,s.puzzle),dist(s.puzzle,s.chimes),dist(s.chimes,s.stele)].map(x=>+x.toFixed(2)));
-      const tx=Math.round(s.puzzle.x/TILE),tz=Math.round(s.puzzle.z/TILE),found=[];
+      if(!i)gaps.push(...[dist(s.shrine,s.crane),dist(s.crane,s.stele)].map(x=>+x.toFixed(2)));
+      const tx=Math.round(s.shrine.x/TILE),tz=Math.round(s.shrine.z/TILE),found=[];
       for(let x=tx-94;x<tx+94;x++)for(let z=tz-94;z<tz+94;z++){
         // 候选范围会跨越折界，核对该坐标所属的驿站。
         const owner=g.world.regionAt(z*TILE).stop;
@@ -43,6 +43,6 @@ try{
   });
   console.log(data);
   assert.ok(data.fixed>=32 && data.random>=30 && data.clear>=28 && data.visits>400);
-  assert.ok(data.gaps[0]>38 && data.gaps[1]>=50 && data.gaps[2]>=45);
+  assert.ok(data.gaps[0]>38 && data.gaps[1]>=45);
   console.log('LAYOUT PASS');
 }finally{await browser.close();}

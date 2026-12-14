@@ -1,12 +1,10 @@
 import {impact,tickBuild} from './impact.js';
-import {Ground} from './ground.js';
 import {Effects3D,signatures} from './spectacle.js';
 import {buildBoundary} from './boundary.js';
 // 主循环：摇杆走位、自动攻击、区域推进、肉鸽升级、HUD、音效
 import * as THREE from 'three';
 import { TILE, PLAYER, C, R_REVEAL } from './config.js';
 import { clamp, damp, angleDamp, TAU, rng, fmtTime } from './util.js';
-import { required } from './expedition.js';
 import { Wildlife } from './wildlife.js';
 import { Weather } from './weather.js';
 import { Vista } from './vista.js';
@@ -95,7 +93,6 @@ class Game {
     // 世界与实体
     this.world = new World(this.scene);
     this.vista = new Vista(this.scene);
-    this.field=new Ground(this);
     this.wildlife = new Wildlife(this.scene,window.__PT_LOW_END__);
     this.weather = new Weather(this.scene);
     this.playerGroup = makePlayer();
@@ -642,7 +639,7 @@ class Game {
     if (!p) return;
     if (d < 7.5) {
       this.nearStele = true;
-      p.textContent = this.rogue.locked ? '石碑封印中 · 返回'+required(this.rogue).name : d < 3.6 ? '触碰印记，唤醒墨主' : '碑旁传来脚步声';
+      p.textContent = d < 3.6 ? '触碰印记，唤醒墨主' : '碑旁传来脚步声';
       p.dataset.stele = '1';
       p.classList.add('on');
     } else if (this.nearStele) {
@@ -654,7 +651,7 @@ class Game {
     }
   }
 
-  // ------------------------------------------------------------------ 商人 / 解谜 / 商店
+  // ------------------------------------------------------------------ 商人 / 商店
 
   /** 纸摊商人：棚子 + 柜台 + 灯笼，走近自动开摊 */
   buildMerchant(m) {
@@ -697,65 +694,13 @@ class Game {
     if (this.state === 'shop') this.closeShop();
   }
 
-  /** 奇观前的机关匣，与谜题共用一个交互点 */
-  buildPuzzle(pz) {
-    this.hidePuzzle();
-    const grp = new THREE.Group();
-    const chest = new THREE.Group();
-    const body = new THREE.Mesh(
-      merge([
-        part(P.box, '#b98a5e', { y: 0.32, sx: 1.0, sy: 0.62, sz: 0.7 }),
-        part(P.box, '#8a6238', { y: 0.32, sx: 1.04, sy: 0.1, sz: 0.74 }),
-        part(P.box, '#d9a441', { y: 0.34, z: 0.36, sx: 0.16, sy: 0.2, sz: 0.05 }),
-      ]),
-      paperMat(true)
-    );
-    body.castShadow = true;
-    const lid = new THREE.Mesh(
-      merge([part(P.box, '#c9a97e', { y: 0.09, sx: 1.06, sy: 0.18, sz: 0.76 })]),
-      paperMat(true)
-    );
-    lid.position.set(0, 0.63, -0.36);
-    lid.castShadow = true;
-    const glow = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: this.glowTex, color: '#ffc45a', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
-    );
-    glow.scale.set(3.4, 3.4, 1);
-    glow.position.set(0, 0.9, 0);
-    chest.add(body, lid, glow);
-    chest.position.set(pz.x, 0, pz.z);
-    grp.add(chest);
-    this.scene.add(grp);
-    this.puzzleMesh = grp;
-    this.puzzleMesh.userData = { chest, lid, glow };
-  }
-
-  hidePuzzle() {
-    if (!this.puzzleMesh) return;
-    this.scene.remove(this.puzzleMesh);
-    this.puzzleMesh.traverse((o) => {
-      if (o.isMesh && o.geometry) o.geometry.dispose();
-      if (o.isSprite && o.material) o.material.dispose();
-    });
-    this.puzzleMesh = null;
-  }
-
-  /** 商人灯笼与开箱动画 */
+  /** 商人灯笼 */
   updateWorldProps(dt) {
     const night = this.world.night;
     const m = this.merchantMesh;
     const mm = this.rogue && this.rogue.merchant;
     if (m && mm) {
       m.userData.lantern.material.opacity = (0.4 + 0.35 * night) + 0.12 * Math.sin(mm.t * 3);
-    }
-    const pz = this.rogue && this.rogue.puzzle;
-    const pm = this.puzzleMesh;
-    if (pm && pz) {
-      const u = pm.userData;
-      if (pz.open) {
-        u.lid.rotation.x = Math.min(1.9, u.lid.rotation.x + dt * 3);
-        u.glow.material.opacity = 0.5 + 0.2 * Math.sin(pz.t * 3);
-      }
     }
   }
 
@@ -1421,7 +1366,6 @@ class Game {
     if(this.world.page.userData.lightTime)this.world.page.userData.lightTime.value=this.time;
     this.world.update(dt, p.x, p.z, this.camera, this.boss);
     this.vista.update(this,dt);
-    this.field.update(dt);
     this.world.setGlows(this.lanterns, this.time);
 
     // ---- 导演 / 敌人 ----

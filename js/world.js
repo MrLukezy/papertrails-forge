@@ -544,11 +544,8 @@ export class World {
       (p.x-s.stele.x)**2+(p.z-s.stele.z)**2<9 ||
       (s.letter && (p.x-s.letter.x)**2+(p.z-s.letter.z)**2<5) ||
       (s.shop && (p.x-s.shop.x)**2+(p.z-s.shop.z)**2<5) ||
-      (s.chimes && (p.x-s.chimes.x)**2+(p.z-s.chimes.z)**2<46) ||
       (Math.abs(p.x-s.ford.x)<5.1 && Math.abs(p.z-s.ford.z)<6.9) ||
-      (p.x-s.puzzle.x)**2+(p.z-s.puzzle.z)**2<36 ||
-      (p.x-s.monument.x)**2+(p.z-s.monument.z)**2<19 ||
-      (p.x-s.shrine.x)**2+(p.z-s.shrine.z)**2<(s.shrine.turns?32:6) ||
+      (p.x-s.shrine.x)**2+(p.z-s.shrine.z)**2<6 ||
       (p.x-s.npc.x)**2+(p.z-s.npc.z)**2<5 ||
       ((p.x-s.terrain.x)/6)**2+((p.z-s.terrain.z)/4)**2<1;
   }

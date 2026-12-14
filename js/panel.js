@@ -247,23 +247,9 @@ export function drawBrief(c,W,H,bottom,el,bind) {
   const b=el('brief');
   if(!b.classList.contains('on'))return;
   const {title,body,mode}=b.dataset;
-  const w=Math.min(305,W-110),x=10,y=H-bottom-90-(mode==='letter'?94:118)+(mode==='house'||mode==='puzzle'?24:0);
-  if(mode==='ground'){
-    const y=H-bottom-184;
-    pill(c,x,y-5,w,91,'rgba(16,54,49,.94)');
-    text(c,title,x+w/2,y+9,12,gold,'center');
-    text(c,body,x+w/2,y+29,Math.min(12,(w-12)/Math.max(1,body.length)),cream,'center');
-    let bx=x+4;
-    for(const [id,part] of [['loot-btn',.46],['field-back',.27],['talk-alt',.27]]){
-      const b=el(id),bw=(w-8)*part;
-      pill(c,bx+1,y+43,bw-2,36,id==='loot-btn'?red:'#ffe7b3');
-      text(c,b.textContent,bx+bw/2,y+61,12,id==='loot-btn'?cream:ink,'center');
-      bind(b,bx,y+40,bw,43);bx+=bw;
-    }
-    return;
-  }
+  const w=Math.min(305,W-110),x=10,y=H-bottom-90-(mode==='letter'?94:118)+(mode==='house'||mode==='sign'?24:0);
   const h=mode==='talk'?118:94;
-  if(mode==='house'||mode==='puzzle'){
+  if(mode==='house'||mode==='sign'){
     c.save();c.translate(x,y);
     const ivory='#fff2ce';
     poly(c,'#714125',2,3,w-3,1,w-4,93,6,98);
@@ -291,7 +277,10 @@ export function drawBrief(c,W,H,bottom,el,bind) {
   cut(0,4,'#674126');cut(0,1,gold);cut(1,-1,'#fff1cb');
   poly(c,'#d9ad6d',x+w-15,y,x+w,y+13,x+w-15,y+13);
   pill(c,x+8,y+5,w-30,22,ink);
-  text(c,title,x+34,y+16,title.length>15?10:12,cream);
+  // 标题过长时逐级缩小，最小 10.5 像素，不再一刀切成 10 像素。
+  let size=12;
+  for(;size>10.5 && c.measureText(title).width>w-48;size-=.5)c.font='700 '+size+'px '+font;
+  text(c,title,x+34,y+16,size,cream);
   star(c,x+21,y+16,8,gold);
   let line='',row=0;
   const n=mode==='letter'&&w<245?11.3:12;

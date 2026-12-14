@@ -71,8 +71,8 @@ dt,dd{overflow-wrap:anywhere;white-space:pre-line;margin:0}dt{color:#865133;font
 const {items,pics,zones}=/*CATALOG*/;
 const $=s=>document.querySelector(s);
 const el=(tag,txt,cls)=>{const node=document.createElement(tag);if(txt!=null)node.textContent=txt;if(cls)node.className=cls;return node};
-const cats=['全部','十折故事','生灵','植物','地貌与渡口','场景物件','驿客与奇观','机关','墨怪与异兽','领地首领','区域首领','战场边界','构筑','装备与补给','交互界面','系统配置'];
-const params={kind:'类型',n:'边长',rocks:'障碍',guide:'参考路线',count:'数量',start:'初始位图',plots:'分区编号',pieces:'砝码数量',mass:'重量',heat:'火苗',hp:'基础生命',r:'碰撞半径',speed:'移动速度',dmg:'基础伤害',score:'得分',color:'颜色'};
+const cats=['全部','十折故事','生灵','植物','地貌与渡口','场景物件','驿客与奇观','墨怪与异兽','领地首领','区域首领','战场边界','构筑','装备与补给','交互界面','系统配置'];
+const params={hp:'基础生命',r:'碰撞半径',speed:'移动速度',dmg:'基础伤害',score:'得分',color:'颜色'};
 const fmt=value=>Array.isArray(value)?value.map(v=>Array.isArray(v)?v.join(' / '):fmt(v)).join(value.some(v=>typeof v!=='number')?'\n':' · '):value&&typeof value==='object'?Object.entries(value).map(([k,v])=>k+'　'+fmt(v)).join('\n'):String(value);
 let cat='十折故事';
 const palette=['#dce6bd','#bddecb','#f3d295','#ccdfee','#f5cbd1','#ead6b1','#b8e0d7','#f3bd96','#cfceea','#e5c4aa'];
@@ -85,7 +85,7 @@ function art(r){
  div.style.setProperty('--t',palette[r.region[0]??(items.indexOf(r)%10)]);
  if(r.img){
   if(r.img.startsWith('screen'))div.classList.add('screen');
-  if(/^(style|board|patch|echo|lake|frozen)/.test(r.img))div.classList.add('shot');
+  if(/^(style|lake|frozen)/.test(r.img))div.classList.add('shot');
   const im=new Image();im.loading='lazy';im.alt=r.name;im.src=pics[r.img];div.append(im);
  }else div.append(el('strong',r.name.slice(-2)));
  return div;

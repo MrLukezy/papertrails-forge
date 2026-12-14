@@ -24,11 +24,8 @@ try{
     g.restart();pt.god();r.wildT=0;
     const s=r.stop;
     pt.teleport(s.npc.x,s.npc.z);run(2);g.lootHouse();
-    pt.teleport(s.shrine.x,s.shrine.z+1.5);run(2);
-    for(const k of [0,3,4,4,1,1,2,5,5,5]){
-      const a=g.field.cell(k);pt.teleport(a.x,a.z);run(2);g.lootHouse();
-    }
-    const repaired=s.shrine.looted && g.look===1;
+    pt.teleport(s.shrine.x,s.shrine.z+1.5);run(2);g.lootHouse();
+    const looted=s.shrine.looted && r.clues===1;
     r.wildSites=[{x:1e5,z:1e5},{x:1e5,z:0}];
     pt.teleport(s.crane.x,s.crane.z+3);pt.move(0,-1);run(1);pt.move(0,0);
     const e=g.enemies.find(m=>m.rare===0);
@@ -37,14 +34,14 @@ try{
     pt.goStele();pt.bossNow();run(5);pt.hurtBoss(100000);run(45);
     while(g.state==='pick')pt.pickUpgrade(0);
     run(30*24);
-    return {still,resumed,repaired,next:r.goal?.name,delivery:r.stop.npc.delivery,departure:r.stop.depart,banner:document.getElementById('banner-title').textContent,
+    return {still,resumed,looted,next:r.goal?.name,delivery:r.stop.npc.delivery,departure:r.stop.depart,banner:document.getElementById('banner-title').textContent,
       visible:document.getElementById('banner').classList.contains('on')};
   });
   console.log(report);
   assert.deepEqual(report.still,{level:1,xp:19,pending:2,kills:1,active:0,state:'play'});
   assert.deepEqual(report.resumed,{level:2,pending:0,state:'pick'});
   assert.equal(report.next,'邮差阿翎');
-  assert.ok(report.repaired && report.delivery && report.departure && !report.visible && report.banner.includes('松林'));
+  assert.ok(report.looted && report.delivery && report.departure && !report.visible && report.banner.includes('松林'));
   await page.reload();await page.waitForFunction('window.__ready');await page.tap('#continue-btn');
   const advanced=await page.evaluate(()=>{
     const pt=window.__pt,g=pt.game(),r=g.rogue,s=r.stop;
@@ -53,7 +50,7 @@ try{
     window.jump=(x,z,t=36)=>{pt.teleport(x,z);for(let i=0;i<t;i++)g.step(1/30);render(g.scene,g.camera);};
     window.g=g;window.r=r;
     jump(s.npc.x,s.npc.z+1.86);
-    return r.zoneIndex===1 && !s.depart && g.look===1 && r.cargo?.to===1 && s.npc.delivery;
+    return r.zoneIndex===1 && !s.depart && r.cargo?.to===1 && s.npc.delivery;
   });
   assert.ok(advanced);
   const shot=async name=>{await new Promise(f=>setTimeout(f,200));await page.screenshot({path:'logs/road-'+name+'.png'});};
@@ -61,8 +58,8 @@ try{
   await page.tap('#talk-alt');
   assert.ok(await page.evaluate(()=>!r.cargo && r.tales[1]==='b'));
   for(let i=5;i<=9;i++){
-    await page.evaluate(i=>{r.zoneIndex=i;r.enterExplore(false);jump(r.puzzle.x,r.puzzle.z+4.2);},i);
-    await shot('vista'+i);
+    await page.evaluate(i=>{r.zoneIndex=i;r.enterExplore(false);jump(r.stop.shrine.x,r.stop.shrine.z+3);},i);
+    await shot('shrine'+i);
   }
   assert.deepEqual(errors,[]);
   console.log('ROAD TEST: PASS');

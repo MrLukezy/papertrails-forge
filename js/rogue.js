@@ -1,11 +1,11 @@
 import {registerRegion,guardArea,leaveDen} from './regions.js';
 import {savePage} from './bookmark.js';
 // 肉鸽流程：
-//   无限纸页世界探索（零散野怪 / 商人 / 奇观解谜 / 宝箱）→ 找到石碑触发「圈地」
+//   无限纸页世界探索（零散野怪 / 商人 / 驿舍 / 纸鹤）→ 找到石碑触发「圈地」
 //   → 三波小怪 → 区域 Boss → 领地消散 → 回到世界自己找下一块石碑（换群系、换 Boss）。
 // 没有传送门：关卡之间靠走路探索衔接。领地只在石碑被触发后才存在。
 
-import { makeStop, objective, updateStop, updateLandscape, RARE, point, required, recoverMail } from './expedition.js';
+import { makeStop, objective, updateStop, updateLandscape, RARE, point, recoverMail } from './expedition.js';
 import { zoneAt, isFinalZone, waveCount, waveLimit } from './zones.js';
 import { baseStats, rollUpgrades, UPGRADES, xpNeed, applyPaths, applyGrowth, pathOf, points } from './upgrades.js';
 import { makeBoss } from './bosses.js';
@@ -71,7 +71,6 @@ export class Rogue {
     this.buffs = { swift: 0, fury: 0 };
     // 探索内容
     this.merchant = null;
-    this.puzzle = null;
     this.clues = 0;
     this.revealed = false;
     this.recalc();
@@ -148,12 +147,11 @@ export class Rogue {
     this.enterExplore(first);
   }
 
-  /** 进入探索态：清场 + 放石碑 / 商人 / 解谜。不切群系、不挪玩家（Boss 后原地保留） */
+  /** 进入探索态：清场 + 放石碑 / 商人 / 驿站。不切群系、不挪玩家（Boss 后原地保留） */
   enterExplore(first = false, retry = false) {
     const g = this.game;
     this.stele = null;
     this.merchant = null;
-    this.puzzle = null;
     g.mobs.prepare(this.zoneIndex);
     g.bullets.clearInk();
     for (const e of g.enemies) g.removeEnemy(e);
@@ -164,7 +162,6 @@ export class Rogue {
     g.chainT=0;
     if (g.hideStele) g.hideStele();
     if (g.hideMerchant) g.hideMerchant();
-    if (g.hidePuzzle) g.hidePuzzle();
     g.player.hp = Math.min(g.player.hp, this.stats.maxHp);
     this.pending.length = 0;
     this.spawnT = 0;
@@ -181,10 +178,9 @@ export class Rogue {
     this.terrainSpeed = 1;
     this.stop = null;
     this.returning = retry;
-    this.blocked = false;
     this.pressT = 0;
     g.world.stop = null;
-    g.nearHouse = g.nearNpc = g.nearPuzzle = null;
+    g.nearHouse = g.nearNpc = null;
     if(first)this.lootedHouses.clear();
     document.getElementById('letter').classList.remove('on');
     this.clues = 0;
@@ -198,7 +194,7 @@ export class Rogue {
     this.exitPoint=null;
     if(!retry){
       this.placeMerchant(first);
-      this.placePuzzle(first);
+      this.placeStop();
       registerRegion(this);
       g.world.locate(g.player.z);
       if(g.world.local===this.stop)updateStop(this,0);
@@ -208,7 +204,7 @@ export class Rogue {
     g.updateHud();
   }
 
-  /** 石碑：首折沿故事路线布置在回声廊以北，后续为商人与奇遇留出岔路 */
+  /** 石碑：首折沿故事路线布置在远处，后续为商人与奇遇留出岔路 */
   placeStele(first = false) {
     const g = this.game;
     const a = Math.PI + (Math.random() - 0.5) * (first ? .4 : 1.05);
@@ -221,7 +217,7 @@ export class Rogue {
     if (g.buildStele) g.buildStele(this.stele);
   }
 
-  /** 搜寻驿舍和解谜获得残页，集齐三条发放捎信奖励 */
+  /** 搜寻驿舍获得残页，集齐三条发放捎信奖励 */
   addClue() {
     if (this.revealed) return null;
     this.clues++;
@@ -253,30 +249,19 @@ export class Rogue {
     if (g.buildMerchant) g.buildMerchant(this.merchant);
   }
 
-  /** 每折只生成一座可解的奇观。 */
-  placePuzzle() {
+  /** 每折的驿客、驿舍和纸鹤都挂在同一个地点上。 */
+  placeStop() {
     this.stop = makeStop(this);
     this.game.world.stop = this.stop;
-    this.puzzle = this.stop.puzzle;
-    this.game.buildPuzzle(this.puzzle);
   }
 
   get goal() { return objective(this); }
-  get locked() { return this.stage==='explore' && !!required(this); }
 
   /** 触摸石碑：切到本折群系 + 围墙拔地而起，开始第一波 */
   activateStele() {
     if (!this.stele || this.stage !== 'explore') return false;
     this.debugEnter=false;
     const g = this.game;
-    if (this.locked) {
-      if (!this.blocked) {
-        this.blocked = true;
-        this.stop.detour=null;
-        g.banner('石碑尚未解封','请返回'+required(this).name+' · 点行程查看',2.5);
-      }
-      return false;
-    }
     leaveDen(this);
     const retry = this.retryBoss;
     this.retryBoss = false;
@@ -300,9 +285,7 @@ export class Rogue {
     // 圈地后野怪让位给战斗
     for (const e of g.enemies) if (e.wild) e.dead = true;
     g.hideMerchant();
-    g.hidePuzzle();
     this.merchant = null;
-    this.puzzle = null;
     g.pickups.clear();
     g.player.inv = Math.max(g.player.inv, 0.55);
     g.shake(0.5);
@@ -629,19 +612,15 @@ export class Rogue {
     // 只有玩家主动走出距离才允许触发，出生点也不例外。
     if (!p.moving || !this.wildSteps) return;
     this.wildT = Math.max(0, this.wildT - dt);
-    const firstRare=this.firstTrail && this.puzzle?.open && !this.stop?.hunted;
-    if (occupied || (this.wildT > 0 && !firstRare)) return;
+    if (occupied || this.wildT > 0) return;
     const s = this.stele, letter = this.letterSpot, m = this.merchant;
     if ((s.x-p.x)**2 + (s.z-p.z)**2 < STELE_REST**2) return;
     if (letter && (letter.x-p.x)**2 + (letter.z-p.z)**2 < LETTER_REST**2) return;
     if (m && (m.x-p.x)**2 + (m.z-p.z)**2 < 5**2) return;
-    const q=this.puzzle, npc=this.stop?.npc;
-    if(q && (q.x-p.x)**2+(q.z-p.z)**2<10**2) return;
+    const npc=this.stop?.npc;
     if(npc && (npc.x-p.x)**2+(npc.z-p.z)**2<5**2) return;
     const house=this.stop?.shrine;
     if(house && (house.x-p.x)**2+(house.z-p.z)**2<5**2) return;
-    const c=this.stop?.chimes;
-    if(c && (c.x-p.x)**2+(c.z-p.z)**2<13**2)return;
     // 后续折从上一个首领战场出发，先给玩家走出战场的时间。
     if (!opening && !sites.length && nearStart) return;
     // 兼容旧书签中的单个出生点和击败点。新书签记录整组，绕圈不会刷第二队。
@@ -650,18 +629,18 @@ export class Rogue {
       return near(site)||near(site.spawn)||near(site.kill)||site.spawns?.some(near)||site.kills?.some(near);
     });
     if(blocked(p.x,p.z,TRAIL_SPACING))return;
-    const rare=!opening && this.stop && !this.stop.hunted &&
-      (firstRare || sites.length>=2 || !this.firstTrail);
+    // 首折先给一只教学怪和一支常规小队，第三队起才有异兽；后续折第一队就是异兽。
+    const rare=!opening && this.stop && !this.stop.hunted && (!this.firstTrail || sites.length>=2);
     const site={x:p.x,z:p.z,spawns:[]};
     const a=this.route+(opening?0:(Math.random()-.5)*.6);
     const d=opening?5.8:6.25+Math.random()*1.1;
     const group=opening?['slime']:rare?['courier','skitter','moth']:
       sites.length%2?['slime','skitter','moth']:['skitter','slime','spitter','moth'];
     if(!opening&&this.zoneIndex>=3)group.push(this.zoneIndex%2?'moth':'slime');
-    // 横向错开，近战先接触。不给第一封信、谜题和对话区域塞怪。
+    // 横向错开，近战先接触。不给第一封信和对话区域塞怪。
     const keepOut=(x,z)=>{
       const near=(pt,r)=>pt&&(pt.x-x)**2+(pt.z-z)**2<r*r;
-      return near(letter,LETTER_REST)||near(m,4)||near(s,6)||near(q,7)||near(npc,4)||near(house,4)||near(c,9)||blocked(x,z,TRAIL_SPACING);
+      return near(letter,LETTER_REST)||near(m,4)||near(s,6)||near(npc,4)||near(house,4)||blocked(x,z,TRAIL_SPACING);
     };
     const slots=[0,-.43,.43,-.78,.78,-1.14,1.14,-1.62,1.62,-2.12,2.12,Math.PI];
     for(const offset of slots){
@@ -715,45 +694,13 @@ export class Rogue {
     }
   }
 
-  finishPuzzle(place,s=this.stop) {
-    const g=this.game;
-    if(this.stage!=='explore'||!s||!place?.board.solved)return;
-    if(place===s.chimes){
-      if(place.done || required(this)!==place)return;
-      place.done=true;
-      g.banner('回声廊 · 双曲相和','风铃念出了阿笺的名字 · 去碑前听回声',3.2);
-      g.log.push({ev:'chimes',t:g.time});
-    }else{
-      if(place!==s.puzzle || place.open)return;
-      place.open=true;
-      // 机关藏有整封家书。维持旧版三枚印记的线索与补给总量。
-      while(s===this.stop && !this.revealed && this.clues<3)this.addClue();
-      const gold=Math.round((12+s.index*3)*this.coinMul);
-      this.gold+=gold;
-      this.addPotion(['heal','swift','fury'][(Math.random()*3)|0]);
-      if(Math.random()<.4)this.equipItem(rollItem(s.index,(this.stats.luck||0)+.15));
-      g.toast('宝匣已开 · '+gold+' 金与补给');
-      g.banner(place.name+' · '+place.board.rule.name,s!==this.stop?'旧日谜题已解 · 宝物已收好':this.firstTrail?'塔里传来风铃声 · 去回声廊':'宝物已收好 · 前往'+this.zone.name+'碑',2.6);
-      g.log.push({t:g.time,ev:'puzzle',zone:zoneAt(s.index).key,kind:place.board.rule.kind});
-    }
-    s.detour=null;
-    g.fx.wave(place.x,place.z,5,0xffce65);
-    g.sealFlash=.38;
-    document.getElementById('letter').classList.remove('on');
-    g.sfx('win');
-    g.confetti.burst(place.x,.8,place.z,30,['#ffc45a','#d9a441','#fbf6ea'],6,1.3);
-    g.updateHud();
-  }
-
   /** 供 HUD 用的一句话进度。 */
   get progress() {
     if (this.stage === 'explore') {
       if(this.guard)return this.guard.name+' · '+Math.ceil(Math.hypot(this.guard.x-this.game.player.x,this.guard.z-this.game.player.z))+' 步';
-      const target=this.goal, q=this.puzzle;
+      const target=this.goal;
       if(!target) return '寻碑';
       const d=Math.ceil(Math.hypot(this.game.player.x-target.x,this.game.player.z-target.z));
-      if(this.game.field?.active)return '走上机关 · 站定操作';
-      if(target===this.stop?.chimes && d<=5)return '回声廊 · 听铃';
       return (target===this.stele?this.zone.name+'碑':target.name)+' · '+d+' 步';
     }
     if (this.stage === 'boss') return this.zone.chapter + ' · 墨主';
@@ -796,18 +743,16 @@ export class Rogue {
         else this.terrainSpeed=1;
         if(this.stop?.depart && Math.hypot(hero.x-this.origin.x,hero.z-this.origin.z)<34)this.stop.depart=false;
       }
-      if(!this.guard && !g.field?.active && local===this.stop){
+      if(!this.guard && local===this.stop){
         this.updateWild(dt);
         this.updateMerchant(dt);
       }
       if (g.state !== 'play') return;
-      if(this.puzzle)this.puzzle.t+=dt;
       const s = this.stele;
       if (s) {
         s.t += dt;
         const d = Math.hypot(g.player.x - s.x, g.player.z - s.z);
-        if(d>8)this.blocked=false;
-        if (d < STELE_NEAR && (this.locked || this.returning || this.debugEnter)) {
+        if (d < STELE_NEAR && (this.returning || this.debugEnter)) {
           this.debugEnter=false;this.activateStele();
         }
         else if (this.guide && Math.hypot(g.player.x-this.guide.x,g.player.z-this.guide.z)<3.05) {

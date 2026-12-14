@@ -30,7 +30,7 @@ try {
       ][route];
       const pages = [];
       let choices=0, firstPick=0, begin=0, deaths=0, maxEnemies=0, maxInk=0;
-      let seals=0,repairs=0,echoes=0,rare=0,wonders=0;
+      let seals=0, rare=0;
       let lastRare=null;
       const defeats=[];
       let bossAt, phase=0, attacks=0, last='', lastMove='';
@@ -54,26 +54,11 @@ try {
           if(r.unread.length){r.readReward();continue;}
           if(g.atStone){g.lootHouse();g.step(1/24);continue;}
           if(g.nearNpc)g.lootHouse();
-          const c=r.stop?.chimes;
+          if(g.nearHouse)g.lootHouse();
           if(r.stop?.hunted && lastRare!==r.stop){rare++;lastRare=r.stop;}
-          if(c?.done)echoes=1;
-          let goal=r.goal;
-          const f=g.field;
-          if(f.active){
-            let target=-1;
-            const b=f.active.board;
-            if(f.kind==='patch')target=f.active.turns.findIndex(v=>v);
-            else if(f.kind==='echo'){
-              if(b.beat<=0)target=[[0,2,3,1],[2,1,3,0,2]][b.round][b.actions.length];
-            }else target=b.rule.guide[b.actions.length+(b.path.length?1:0)];
-            if(target<0){pt.move(0,0);g.step(1/24);continue;}
-            goal=f.cell(target);
-            if(f.selected===target && Math.hypot(goal.x-p.x,goal.z-p.z)<.48){
-              pt.move(0,0);const kind=f.kind;g.lootHouse();
-              if(!f.active){if(kind==='patch')repairs++;else if(kind!=='echo')wonders++;}
-              g.step(1/24);continue;
-            }
-          }
+          // 灯路图把驿舍列为主线上的一站：主线指向石碑时顺路搜一次，再去唤醒墨主。
+          const shrine=r.stop?.shrine;
+          const goal=r.goal===r.stele && shrine && !shrine.looted ? shrine : r.goal;
           const a = Math.atan2(goal.x-p.x, goal.z-p.z) + 0.13*Math.sin(g.time*3);
           pt.move(Math.sin(a),Math.cos(a));
         } else if (r.arena) {
@@ -116,15 +101,13 @@ try {
       }
       const near=g.world.list.flatMap(t=>t.colliders).filter(c=>Math.hypot(c.x-g.player.x,c.z-g.player.z)<2.6);
       const stalled=g.state==='win'?null:{time:g.time,target:[r.goal?.x,r.goal?.z],near};
-      return {route,stalled,wonders,repairs,echoes,rare,location:r.progress,pos:[g.player.x,g.player.z],seals,defeats,state:g.state,zone:r.zone.name,firstPick,deaths,maxEnemies,maxInk,pages,build:r.taken};
+      return {route,stalled,rare,location:r.progress,pos:[g.player.x,g.player.z],seals,defeats,state:g.state,zone:r.zone.name,firstPick,deaths,maxEnemies,maxInk,pages,build:r.taken};
     },Number(route));
     console.log(JSON.stringify(summary));
     await page.close();
     assert.equal(summary.state,'win');
     assert.ok(summary.build[['multi','burst','frost','impact','bolt','moon'][Number(route)]]>0);
     assert.equal(summary.pages.length,10);
-    assert.equal(summary.wonders,10);
-    assert.equal(summary.repairs,1);assert.equal(summary.echoes,1);
     assert.ok(summary.rare>=5);
     assert.ok(summary.firstPick>0 && summary.firstPick < 25);
     assert.ok(summary.pages[0].at < 180);

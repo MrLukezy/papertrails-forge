@@ -258,8 +258,7 @@ export class Wildlife {
       const above=a.y>.44;
       const water=(!a.water && (this.biome===0||this.biome===5) && !above &&
         ((a.x-pond.x)/5.48)**2+((a.z-pond.z)/3.55)**2<1);
-      const obscure=water || (!above && ((a.x-this.stop.puzzle.x)**2+(a.z-this.stop.puzzle.z)**2<28 ||
-        (a.x-this.stop.shrine.x)**2+(a.z-this.stop.shrine.z)**2<3));
+      const obscure=water || (!above && (a.x-this.stop.shrine.x)**2+(a.z-this.stop.shrine.z)**2<3);
       const size=a.size*a.fade*(obscure?0:1);
       this.place[a.i].set(a.x,a.y,a.z,size);
       this.pose[a.i].set(Math.sin(a.a),Math.cos(a.a),wing,tail);

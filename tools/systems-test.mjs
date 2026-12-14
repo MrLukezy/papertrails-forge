@@ -1,4 +1,4 @@
-// 新系统自检：金币 / 装备 / 药水 / 商人 / 奇观解谜 / 零散野怪 / 昼夜 / 竖屏探索半径
+// 新系统自检：金币 / 装备 / 药水 / 商人 / 驿舍 / 零散野怪 / 昼夜 / 竖屏探索半径
 // 用法：node tools/systems-test.mjs [url]
 import puppeteer from 'puppeteer-core';
 
@@ -42,8 +42,8 @@ try {
   check('出生点每次随机', Math.hypot(spawn1.x - spawn2.x, spawn1.z - spawn2.z) > 1, `${spawn1.x},${spawn1.z} → ${spawn2.x},${spawn2.z}`);
   s = await page.evaluate(() => window.__pt.state());
 
-  // 确定性：强制放置解谜/商人，避免随机未生成导致偶发失败
-  await page.evaluate(() => { window.__pt.game().rogue.placePuzzle(true); window.__pt.game().rogue.placeMerchant(true); });
+  // 确定性：强制放置驿站和商人，避免随机未生成导致偶发失败
+  await page.evaluate(() => { window.__pt.game().rogue.placeStop(); window.__pt.game().rogue.placeMerchant(true); });
 
   // 数值锚点：1 级怪不可秒杀；升一级要杀约 10 只同级怪
   const bal = await page.evaluate(() => {
@@ -148,24 +148,17 @@ try {
   check('嗑浓墨丸加攻击 buff', s.buffs.fury > 0, `fury=${s.buffs.fury}`);
   check('嗑轻身符加移速 buff', s.buffs.swift > 0, `swift=${s.buffs.swift}`);
 
-  // 先取信、修补灯芯，再操作真实的九宫灯阵。
-  const goldBeforePuzzle=await page.evaluate(()=>{
+  // 驿舍：走到门口开柜，给金币、回血药和一条线索。
+  const house=await page.evaluate(()=>{
     const pt=window.__pt,g=pt.game(),r=g.rogue;
     const near=p=>{pt.teleport(p.x,p.z+1);g.step(1/30);};
     if(r.guide)near(r.guide);
     while(g.state==='pick')pt.pickUpgrade(0);
-    near(r.stop.npc);near(r.stop.shrine);
-    const press=k=>{const c=g.field.cell(k);pt.teleport(c.x,c.z);g.step(1/30);g.lootHouse();};
-    for(const k of [0,3,4,4,1,1,2,5,5,5])press(k);
-    const gold=r.gold;
-    near(r.puzzle);
-    for(const k of [0,2,5,7,8])press(k);
-    return gold;
+    const gold=r.gold,heal=r.potions.heal;
+    near(r.stop.shrine);g.lootHouse();
+    return {looted:r.stop.shrine.looted,gold:r.gold-gold,heal:r.potions.heal-heal,clues:r.clues};
   });
-  s=await page.evaluate(()=>window.__pt.state());
-  check('九宫灯阵解开宝匣',s.puzzle?.open && s.puzzle.moves===5,JSON.stringify(s.puzzle));
-  check('解谜集齐线索',await page.evaluate(()=>window.__pt.game().rogue.revealed));
-  check('开箱给金币',s.gold>goldBeforePuzzle,goldBeforePuzzle+' → '+s.gold);
+  check('驿舍开柜给金币、回血药和线索',house.looted&&house.gold===12&&house.heal===1&&house.clues===1,JSON.stringify(house));
 
   // 昼夜
   await page.evaluate(() => window.__pt.setNight(true));
@@ -177,7 +170,7 @@ try {
   s = await page.evaluate(() => window.__pt.state());
   check('切白天（night→0）', s.night < 0.1, `night=${s.night}`);
 
-  // 死亡复活：不直接重开；减半复活 / 看广告保留（放在解谜后，避免复活重掷 puzzle 干扰）
+  // 死亡复活：不直接重开；减半复活 / 看广告保留（放在探索之后，避免复活重掷驿站干扰）
   for (let i = 0; i < 10; i++) {
     const st = await page.evaluate(() => window.__pt.state());
     if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(200); } else break;

@@ -1,7 +1,7 @@
 import { initRanks } from './rank.js';
 // 输入绑定 + 视角/昼夜/音乐/灯笼开关 + 房子搜刮交互。
 import { initJournal } from './journal.js';
-import { chooseStop,required } from './expedition.js';
+import { chooseStop } from './expedition.js';
 import { drawBrief } from './panel.js';
 import { clamp } from './util.js';
 import { rollItem } from './gear.js';
@@ -105,8 +105,7 @@ export function bindInput(g) {
   $('pot-swift').addEventListener('click', () => g.rogue.usePotion('swift'));
   $('pot-fury').addEventListener('click', () => g.rogue.usePotion('fury'));
   $('loot-btn').addEventListener('click', () => lootHouse(g));
-  $('talk-alt').addEventListener('click', () => g.field.active?g.field.act(8):g.nearNpc ? chooseStop(g.rogue,true) : lootHouse(g,true));
-  $('field-back').addEventListener('click',()=>g.field.act(7));
+  $('talk-alt').addEventListener('click', () => g.nearNpc ? chooseStop(g.rogue,true) : lootHouse(g,true));
   $('ad-revive').addEventListener('click', () => {
     g.revive(true);
   });
@@ -173,37 +172,23 @@ export function scanHouse(g) {
   g.nearHouse=npc?null:best;
   g.nearNpc=npc;
   const el=$('brief'),btn=$('loot-btn'),alt=$('talk-alt');
-  const q=r.stop?.puzzle,c=r.stop?.chimes;
-  const near=v=>v && !v.done && !v.open && (p.x-v.x)**2+(p.z-v.z)**2<5.6**2;
-  const site=g.state==='play' && !npc && !best ? near(q)?q:near(c)?c:null : null;
-  const locked=site && r.firstTrail && required(r)!==site;
-  g.nearPuzzle=locked?null:site;
-  g.atStone=!!(g.state==='play' && r.stage==='explore' && r.stele && !r.locked && Math.hypot(p.x-r.stele.x,p.z-r.stele.z)<3.6);
-  const patch=!!best?.turns;
-  g.letterReward=!!(g.state==='play'&&r.stage==='explore'&&r.unread.length&&!r.guard&&!npc&&!site&&!best&&r.stop?.depart);
-  const field=g.state==='play'&&g.field.active?g.field.instructions():null;
-  const mode=field?'ground':g.letterReward?'puzzle':g.atStone?'puzzle':npc?'talk':best?'house':site&&!locked?'puzzle':site || (g.state==='play' && $('letter').classList.contains('on'))?'letter':'';
-  const title=field?field.title:g.letterReward?r.unread[0].chapter+' · 家书落在你手心':g.atStone?r.zone.chapter+' · '+r.zone.bossName:npc?npc.name+(npc.delivery?' · 异兽来信':' · 驿路奇遇'):best?patch?'补灯坊 · 第一封印':'驿舍 · 选一处搜寻':
-    site?site.name+' · '+(r.firstTrail?site===q?'第二封印':'第三封印':'可选奇观'):mode?$('letter-meta').textContent:'';
-  const body=field?field.body:g.letterReward?'可继续探索，稍后从行程拆信。':g.atStone?'唤醒墨主将升起结界，可稍后回来。':npc?npc.ask:best?patch?'窗纸破了，灯芯断成了六截。':'柜里有药香，桌上压着一封信。':
-    locked?'机关尚未醒来，先去'+required(r).name+'。':site?site.board.rule.name+(site.board.actions.length?' · 可继续':' · 等你解开'):mode?$('letter-body').textContent:'';
-  const key=mode?mode+title+body+(field?.verb||'')+window.innerWidth+','+window.innerHeight:'';
+  g.atStone=!!(g.state==='play' && r.stage==='explore' && r.stele && Math.hypot(p.x-r.stele.x,p.z-r.stele.z)<3.6);
+  g.letterReward=!!(g.state==='play'&&r.stage==='explore'&&r.unread.length&&!r.guard&&!npc&&!best&&r.stop?.depart);
+  const mode=g.letterReward?'sign':g.atStone?'sign':npc?'talk':best?'house':(g.state==='play' && $('letter').classList.contains('on'))?'letter':'';
+  const title=g.letterReward?r.unread[0].chapter+' · 家书落在你手心':g.atStone?r.zone.chapter+' · '+r.zone.bossName:npc?npc.name+(npc.delivery?' · 异兽来信':' · 驿路奇遇'):best?(best.name||'驿舍')+' · 选一处搜寻':
+    mode?$('letter-meta').textContent:'';
+  const body=g.letterReward?'可继续探索，稍后从行程拆信。':g.atStone?'唤醒墨主将升起结界，可稍后回来。':npc?npc.ask:best?'柜里有药香，桌上压着一封信。':mode?$('letter-body').textContent:'';
+  const key=mode?mode+title+body+window.innerWidth+','+window.innerHeight:'';
   if(g.briefKey===key)return;
   g.briefKey=key;
   Object.assign(el.dataset,{mode,title,body});
   el.classList.toggle('on',!!mode);
   document.body.classList.toggle('reading',!!mode);
-  btn.classList.toggle('on',!!npc||!!best||!!g.nearPuzzle||g.atStone||g.letterReward);
-  alt.classList.toggle('on',!!npc||!!best&&!patch||!!site&&!r.firstTrail);
-  $('field-back').classList.toggle('on',!!field);
+  btn.classList.toggle('on',!!npc||!!best||g.atStone||g.letterReward);
+  alt.classList.toggle('on',!!npc||!!best);
   if(!mode)return;
-  btn.textContent=g.letterReward?'拆信选牌':g.atStone?'唤醒墨主':npc?npc.a:site?(site===c?'听铃应和':site.board.actions.length?'继续解谜':'打开机关'):patch?'推门 · 接灯芯':'开药柜';
-  alt.textContent=npc?npc.b:site&&!r.firstTrail?'去石碑':best&&!patch?'读旧信':'';
-  if(field){
-    btn.classList.add('on');alt.classList.add('on');
-    btn.textContent=field.verb;alt.textContent=field.help;
-    $('field-back').textContent=field.undo;
-  }
+  btn.textContent=g.letterReward?'拆信选牌':g.atStone?'唤醒墨主':npc?npc.a:'开药柜';
+  alt.textContent=npc?npc.b:best?'读旧信':'';
   if(window.__PT_MOBILE__)return;
   const w=window.innerWidth,dpr=Math.min(2,window.devicePixelRatio||1);
   el.width=w*dpr; el.height=222*dpr;
@@ -216,28 +201,12 @@ export function scanHouse(g) {
 }
 
 export function lootHouse(g,mail=false) {
-  if(g.field.active)return g.field.act(mail?8:0);
   if(g.letterReward){g.rogue.readReward();return true;}
   if(g.atStone && g.rogue.stele && Math.hypot(g.player.x-g.rogue.stele.x,g.player.z-g.rogue.stele.z)<3.6)return g.rogue.activateStele();
   if(g.nearNpc) { chooseStop(g.rogue,false); return true; }
-  const pr = g.nearHouse;
-  if(g.state!=='play'||g.rogue.stage!=='explore')return false;
-  const site=g.nearPuzzle,r=g.rogue;
-  if(site && !pr && !site.done && !site.open && Math.hypot(site.x-g.player.x,site.z-g.player.z)<5.6){
-    if(r.firstTrail && required(r)!==site)return false;
-    if(mail && !r.firstTrail){
-      site.skipped=true;
-      r.stop.detour=null;
-      g.updateHud();
-      g.toast('已追踪石碑 · 可从行程返回');
-    }else g.setHint('走上地面的机关，再操作');
-    return true;
-  }
+  const pr = g.nearHouse, r=g.rogue;
+  if(g.state!=='play'||r.stage!=='explore')return false;
   if(!pr || pr.looted || Math.hypot(pr.x-g.player.x,pr.z-g.player.z)>3.6)return false;
-  if(pr.turns?.some(Boolean)){
-    g.setHint('走到窗格上接通灯芯');
-    return true;
-  }
   g.rogue.lootedHouses.add(houseKey(pr));
   pr.looted = true;
   const gold = mail?30:12;
@@ -254,10 +223,9 @@ export function lootHouse(g,mail=false) {
   g.confetti.burst(pr.x, 0.8, pr.z, 14, ['#d9a441', '#fbf6ea', '#ffc45a'], 4, 1);
   g.sfx('pick');
   g.fx.wave(pr.x,pr.z,1.65);
-  g.toast(`驿舍 · ${gold} 金${extra}`);
+  g.toast(`${pr.name||'驿舍'} · ${gold} 金${extra}`);
   const clue = g.world.local===r.stop?r.addClue():null;
-  if(pr.turns)g.showLetter('阿笺在窗角画了十字。悬灯塔里的灯也这样，点一盏，四邻跟着变。','补灯坊 · 青萤灯已点亮');
-  else g.showLetter(mail?(clue||'信里是一张旧船票。背面有妹妹歪斜的签名。'):'桌上的药方写着，纸灯一盏，归人两个。','驿舍 · '+gold+' 金'+extra);
+  g.showLetter(mail?(clue||'信里是一张旧船票。背面有妹妹歪斜的签名。'):'桌上的药方写着，纸灯一盏，归人两个。',(pr.name||'驿舍')+' · '+gold+' 金'+extra);
   g.nearHouse = null;
   const btn = $('loot-btn');
   if (btn) btn.classList.remove('on');

@@ -1,7 +1,7 @@
 // 用一张 512 图集、一个动态网格绘制拖尾、印圈、暴击、飘字和飞花。
 import * as THREE from 'three';
 import { TAU, rng } from './util.js';
-const LIGHT=10, FLASH=11, ARC=12, RING=13, LEAF=14, TAIL=15, GLYPH=16, WING=17, BADGE=18, LETTER=19, DROP=20, LANTERN=21, BOLT=22, COMET=23;
+const LIGHT=10, FLASH=11, ARC=12, RING=13, LEAF=14, TAIL=15, GLYPH=16, WING=17, BADGE=18, LETTER=19, DROP=20, BOLT=22, COMET=23;
 const white=0xffffff, amber=0xffcf55, frost=0x78eaff, mint=0x79ffdc, vermilion=0xff6941;
 const color=new THREE.Color();
 const quadX=[-.5,.5,.5,-.5],quadY=[-.5,-.5,.5,.5];
@@ -64,12 +64,6 @@ function makeAtlas() {
     } else if(k===DROP){
       c.fillStyle='rgba(255,255,255,.87)';
       path(0,30,-5,15,0,-31,4,15);
-    } else if(k===LANTERN) {
-      c.fillStyle='#d25832';path(-15,-22,15,-22,22,-8,18,16,10,21,-10,21,-18,16,-22,-8);
-      c.fillStyle='#ffd878';path(-9,-22,9,-22,13,-4,7,22,-7,22,-12,-4);
-      c.fillStyle='#fffdd5';path(0,-18,6,-1,0,15,-6,-1);
-      c.fillStyle='#844333';c.fillRect(-16,-24,32,5);c.fillRect(-9,19,18,4);
-      c.fillStyle='#f1a22b';c.fillRect(-2,23,4,7);
     } else if(k===BOLT){
       path(4,-30,-18,4,-3,4,-10,30,20,-6,4,-6,16,-30);
     } else if(k===COMET){
@@ -222,32 +216,9 @@ export class InkFX {
     const r=g.rogue, w=g.weather;
     const goal=r.goal;
     if(goal) {
-      const local=g.world.local||r.stop,c=local?.chimes;
-      if(c && !g.field.active && !c.done && (c.x-p.x)**2+(c.z-p.z)**2<18**2){
-        for(let i=0;i<4;i++){
-          const x=c.x+(i-1.5)*1.44, y=2+i*.16;
-          this.draw(LIGHT,x,y,c.z-2.4,1.9,2.4,amber,.54+.2*Math.sin(2*t-i),0,false);
-        }
-        this.draw(GLYPH,c.x,.14,c.z,3.6,3.6,mint,.86,t*.22,true);
-      }
-      const q=local?.puzzle;
-      const tower=local?.monument;
-      if(tower && (tower.x-p.x)**2+(tower.z-p.z)**2<19**2 && p.z>tower.z-1.3){
-        for(let j=0;j<(g.quality?9:4);j++){
-          const y=(t*(q.open?1.85:.63)+j*3.64)%9;
-          const dx=(j%2?1:-1)*(2.8+.81*Math.sin(j*2.7+t)),x=tower.x+dx;
-          const v=Math.min(1,y,9-y),z=tower.z+.19+j*.25;
-          this.draw(LIGHT,x,y,z,1.82,2.1,amber,v*.56,0,false);
-          this.draw(LANTERN,x,y,z,.9,1.17,white,v,.09*Math.sin(t*2+j),false);
-        }
-      }
-      if(q && !g.field.active && !q.open && (p.x-q.x)**2+(p.z-q.z)**2<19**2) {
-        this.draw(GLYPH,q.x,.12,q.z,3.85,3.85,amber,.87,t*.19,true);
-        this.draw(LIGHT,q.x,.5,q.z,3.5,3.4,amber,.61+.14*Math.sin(2*t),0,false);
-        this.draw(FLASH,q.x,1.44+.18*Math.sin(2*t),q.z,1,1,amber,.98,-t*.35,false);
-      }
+      const local=g.world.local||r.stop;
       const f=local?.crane;
-      if(f && f.step<3 && (q?.open||!r.firstTrail) && (f.x-p.x)**2+(f.z-p.z)**2<16**2) {
+      if(f && f.step<3 && (f.x-p.x)**2+(f.z-p.z)**2<16**2) {
         const y=1.25+.22*Math.sin(t*4)+Math.sin(f.travel*Math.PI)*1.15;
         this.draw(GLYPH,f.x,.1,f.z,2.55,2.55,mint,.87,t*.68,true);
         this.draw(LIGHT,f.x,y,f.z,2.6,2.7,mint,.79,0,false);
@@ -293,7 +264,7 @@ export class InkFX {
       this.draw(LIGHT,boss.x,boss.y+1.8,boss.z,glow,glow,0xff6131,f*.75,0,false);
     }
     if(g.rogue.stats.ward && g.rogue.wardT<=0) this.draw(GLYPH,p.x,.15,p.z,2.2,2.2,frost,.87,t*.85,true);
-    const dye=g.look===1?mint:g.look===2?0xff82bd:amber;
+    const dye=g.look?0xff82bd:amber;
     const st=r.stats,glow=st.glow;
     if(st.moons){
       const starRadius=st.orbitRadius,full=t<r.eclipseUntil,sz=full?.91:.68;
@@ -317,7 +288,7 @@ export class InkFX {
       if(t<e.markUntil)this.draw(COMET,e.x,y+.31,e.z,.56,.56,0xff83d2,.99,t,false);
     }
     if(glow>=2 && g.look){
-      const petal=g.look===2;
+      const petal=g.look===1;
       const sparks=glow===3?(g.quality?6:3):2;
       for(let j=0;j<sparks;j++){
         const a=TAU*j/sparks+t*1.95,d=.68+.21*Math.sin(t*2+j);

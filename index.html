@@ -647,9 +647,9 @@
     #journal button{position:absolute;opacity:0;touch-action:manipulation}
     #brief{display:none;position:fixed;left:0;bottom:var(--safe-b);width:100%;height:222px;pointer-events:none;z-index:7}
       #brief.on{display:block}
-      #loot-btn,#talk-alt,#field-back{display:none;transform:none;bottom:auto;right:auto;position:fixed;opacity:0;box-sizing:border-box;z-index:8;touch-action:manipulation;padding:0}
-      #loot-btn.on,#talk-alt.on,#field-back.on{display:block}
-      body.picking #field-back,body.picking #brief,body.picking #talk-alt,body.picking #loot-btn,body.reading #hint,body.reading #prompt,body.reading #banner,#letter.on{display:none}
+      #loot-btn,#talk-alt{display:none;transform:none;bottom:auto;right:auto;position:fixed;opacity:0;box-sizing:border-box;z-index:8;touch-action:manipulation;padding:0}
+      #loot-btn.on,#talk-alt.on{display:block}
+      body.picking #brief,body.picking #talk-alt,body.picking #loot-btn,body.reading #hint,body.reading #prompt,body.reading #banner,#letter.on{display:none}
         #chapter-ad{display:none}#chapter-ad.on{display:block;margin:7px auto}
     #rank{display:none;position:fixed;inset:0;z-index:100;touch-action:none}
     #rank.on{display:block}
@@ -790,7 +790,6 @@
     <canvas id="brief" aria-live="polite"></canvas>
     <button id="loot-btn" type="button">搜寻物资</button>
     <button id="talk-alt" type="button"></button>
-    <button id="field-back" type="button"></button>
 
     <div id="letter">
       <div class="letter-paper">

@@ -40,7 +40,7 @@ export class Weather {
   update(g,dt){
     const i=g.world.local?.index??g.rogue.zoneIndex,t=g.time;
     this.kind=i%5;
-    this.name=STOPS[i][2];
+    this.name=STOPS[i][1];
     const cool=this.kind===1 || this.kind===3;
     this.storm=i===6||i===8;
     this.dusk=i===5||i===7;

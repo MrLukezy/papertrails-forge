@@ -80,7 +80,7 @@ try {
       const grown=r.stats.range===6.6 && r.stats.lightRadius===5.2 && r.stats.glow===3;
       r.pick({id:'range'});r.recalc();
       const aimed=r.stats.range===7.5;
-      g.look=2;g.restart();r.wildT=500;run(2);
+      g.look=1;g.restart();r.wildT=500;run(2);
       const reset=r.stats.range===2.6&&!r.stats.glow&&!g.lamp.intensity;
       pt.goStele();pt.bossNow();
       run(84);

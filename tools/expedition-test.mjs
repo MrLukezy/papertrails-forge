@@ -1,4 +1,4 @@
-// 以实际游戏交互解封首折并验证离场后的下一站。截图覆盖小屏与长屏。
+// 以实际游戏交互走完首折并验证离场后的下一站。截图覆盖小屏与长屏。
 import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,43 +28,34 @@ try {
       run(85);
     });
     const shot=async name=>{await new Promise(f=>setTimeout(f,100));await page.screenshot({path:'logs/field-'+width+'-'+name+'.png'});};
+    // 石碑不再封印：开局不拾信、不拜访驿客，直接唤醒。
+    await page.evaluate(()=>near(r.stele,0,5));
+    assert.equal(await page.evaluate(()=>r.stage),'explore');
+    await page.tap('#loot-btn');
+    assert.equal(await page.evaluate(()=>r.stage),'waves');
+    await page.evaluate(()=>{g.restart();pt.god();r.wildT=1000;run(85);});
     await page.tap('#route-btn');
     await shot('map');
     assert.equal(await page.evaluate(()=>g.state),'journal');
     await page.tap('#fold-8');await shot('lamps');
     await page.tap('#fold-9');await page.tap('#fold-7');
-    await page.evaluate(()=>near(r.stele));
-    assert.equal(await page.evaluate(()=>r.stage==='explore'&&r.locked),true);
     await page.evaluate(()=>{near(r.guide);pt.pickUpgrade(0);run(90);near(r.stop.npc,1.6);});
     await shot('npc');
     await page.tap('#talk-alt');
     assert.equal(await page.evaluate(()=>r.tales[0]),'b');
-    await page.evaluate(()=>{run(2);near(r.stop.shrine,1.9);});
+    // 补灯坊和沿途驿舍一样：走到门口开柜，没有机关。
+    assert.deepEqual(await page.evaluate(()=>{
+      const s=r.stop.shrine,gold=r.gold,heal=r.potions.heal;
+      near(s,1.9);
+      return {looted:!!s.looted,gold:r.gold-gold,heal:r.potions.heal-heal,title:document.getElementById('brief').dataset.title};
+    }),{looted:false,gold:0,heal:0,title:'补灯坊 · 选一处搜寻'});
     await shot('house');
-    const press=async k=>{
-      await page.evaluate(i=>{const c=g.field.cell(i);pt.teleport(c.x,c.z);run(2);},k);
-      await page.tap('#loot-btn');
-    };
-    await shot('patch');
-    assert.equal(await page.evaluate(()=>g.field.kind),'patch');
-    await page.tap('#talk-alt');
-    assert.ok(await page.evaluate(()=>r.stop.shrine.turns[0]===3&&r.stop.shrine.tip===0));
-    await press(0);
-    await page.evaluate(()=>near(r.stop.npc));
-    assert.ok(await page.evaluate(()=>!g.field.active && r.stop.shrine.turns[0]===0));
-    await page.evaluate(()=>near(r.stop.shrine,1.6));
-    for(const k of [3,4,4,1,1,2,5,5,5])await press(k);
-    assert.ok(await page.evaluate(()=>{run(3);return g.look===1&&r.stop.shrine.looted&&!g.lootHouse();}));
-    await page.evaluate(()=>near(r.puzzle,3.3));
-    await shot('wonder');
-    assert.ok(await page.evaluate(()=>!r.puzzle.open&&g.field.active===r.puzzle&&g.state==='play'));
-    await press(4);await page.tap('#field-back');
-    assert.equal(await page.evaluate(()=>r.puzzle.board.bits),150);
-    for(const k of [0,2,5,7,8])await press(k);
-    assert.ok(await page.evaluate(()=>r.puzzle.open&&r.locked&&r.goal===r.stop.chimes));
+    await page.tap('#loot-btn');
+    await page.evaluate(()=>run(2));
+    assert.deepEqual(await page.evaluate(()=>({looted:r.stop.shrine.looted,clues:r.clues,mode:document.getElementById('brief').dataset.mode})),{looted:true,clues:1,mode:'letter'});
     const crane=await page.evaluate(()=>{
       const f=r.stop.crane,initial=r.gold;
-      // 点亮悬灯塔会触发信使队。分开统计沿途击杀掉落，避免将队伍金币算入奇遇奖励。
+      // 分开统计沿途击杀掉落，避免将队伍金币算入奇遇奖励。
       let combat=0;
       const kill=r.onKill;
       r.onKill=function(e){const start=this.gold;const events=kill.call(this,e);combat+=this.gold-start;return events;};
@@ -79,21 +70,7 @@ try {
       return [f.step,r.gold-initial-combat];
     });
     assert.deepEqual(crane,[3,16]);
-    await page.evaluate(()=>{near(r.stele,0,1);});
-    assert.ok(await page.evaluate(()=>r.locked));
-    await page.evaluate(()=>{window.c=r.stop.chimes;near(c,3.5,29);});
-    await shot('bells');
-    assert.equal(await page.evaluate(()=>g.field.kind),'echo');
-    await page.evaluate(()=>run(150));
-    await press(2);
-    assert.equal(await page.evaluate(()=>c.board.actions.length),0);
-    await page.tap('#talk-alt');
-    for(const seq of [[0,2,3,1],[2,1,3,0,2]]){
-      await page.evaluate(()=>run(192));
-      for(const k of seq)await press(k);
-    }
-    assert.ok(await page.evaluate(()=>c.done && !r.locked && r.goal===r.stele));
-    await page.evaluate(()=>near(r.stele,0,5));
+    await page.evaluate(()=>{near(r.stele,0,5);});
     assert.equal(await page.evaluate(()=>r.stage),'explore');
     await page.tap('#loot-btn');
     assert.equal(await page.evaluate(()=>r.stage),'waves');
@@ -104,15 +81,11 @@ try {
     await page.evaluate(()=>{near(r.stop.terrain,1.4,90);});
     await shot('rain');
     for(let i=1;i<10;i++){
-      await page.evaluate(i=>{r.zoneIndex=i;r.enterExplore(false);r.wildT=1000;near(r.stop.npc,1,3);near(r.puzzle,1.2,55);},i);
+      await page.evaluate(i=>{r.zoneIndex=i;r.enterExplore(false);r.wildT=1000;near(r.stop.npc,1,3);near(r.stop.shrine,1.5,20);},i);
       if(width===390)await shot('vista'+i);
-      assert.equal(await page.evaluate(()=>g.field.active===r.puzzle&&g.state==='play'),true);
-      const seq=await page.evaluate(()=>{const b=r.puzzle.board;return b.rule.guide.slice(b.path.length);});
-      await shot('puzzle'+i);
-      for(const k of seq)await press(k);
       assert.ok(await page.evaluate(()=>{
-        const earned=r.gold;r.finishPuzzle(r.puzzle);
-        return earned===r.gold && r.puzzle.open && g.state==='play' && r.goal===r.stele;
+        const s=r.stop;
+        return g.state==='play' && g.vista.meshes.length===4 && !s.puzzle && !s.chimes && !s.monument && document.getElementById('brief').dataset.mode==='house';
       }));
     }
     if(width===390) {
@@ -130,7 +103,7 @@ try {
       assert.ok(await page.evaluate(()=>g.enemies.some(e=>e.rare===0)));
     }
     assert.deepEqual(errors,[]);
-    console.log('PASS',width,'stele lock / dialogue / house / 10 wonders / echo / transition / weather');
+    console.log('PASS',width,'no seal / dialogue / house / crane / transition / weather');
     await page.close();
   }
 }finally{await browser.close();}

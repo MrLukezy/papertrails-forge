@@ -56,8 +56,8 @@ try{
     g.chooseUpgrade(0);
     complete({isEnded:true});
     const stale=g.state==='play' && !r.adUses.reroll;
-    click('route-btn');click('fold-8');click('fold-2');await wait();complete({isEnded:true});
-    const dyed=g.look===2 && r.trial===2 && r.adUses.dye===1 && g.collection.active===0;
+    click('route-btn');click('fold-8');click('fold-1');await wait();complete({isEnded:true});
+    const dyed=g.look===1 && r.trial===1 && r.adUses.dye===1 && g.collection.active===0;
     click('fold-9');click('fold-9');r.zoneIndex=1;r.enterExplore(false);
     const expired=g.look===0 && !r.trial;
     const pageReward=r.zone;

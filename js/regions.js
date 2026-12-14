@@ -41,7 +41,7 @@ export function guardArea(r){
     }
     return;
   }
-  if(!s?.dens||r.returning||g.field?.active)return;
+  if(!s?.dens||r.returning)return;
   for(const d of s.dens){
     if(d.down)continue;
     const dist=(d.x-p.x)**2+(d.z-p.z)**2;

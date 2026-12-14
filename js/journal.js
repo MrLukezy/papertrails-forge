@@ -1,13 +1,14 @@
-// 行程、补灯坊和灯彩共用一张折页。只在打开和选择时绘制，不占战斗帧。
+// 行程和灯彩共用一张折页。只在打开和选择时绘制，不占战斗帧。
 import { canWatch,watch } from './ad.js';
 import { crest } from './panel.js';
 import { RARE } from './expedition.js';
 const $=id=>document.getElementById(id);
 const KEY='pt.lamps.1', cream='#fff1c8', ink='#133f3b', gold='#ffcd72', red='#b74527';
-const colors=['#ffc74d','#56eedc','#ff89bd'];
-const lamps=['初照','青萤','绯樱'];
+const colors=['#ffc74d','#ff89bd'];
+const lamps=['初照','绯樱'];
+const crestColors=['#aa4325','#bc4a74'];
 const font='px Georgia,"Songti SC","STSong","SimSun",serif';
-const labels=['家书','裁云婆婆','补灯坊','悬灯塔','回声廊','草甸碑'];
+const labels=['家书','裁云婆婆','补灯坊','草甸碑'];
 function remember(g){
   try{
     const value=JSON.stringify(g.collection);
@@ -16,48 +17,45 @@ function remember(g){
   }catch{g.toast('灯彩已更换 · 本机无法保存');}
 }
 function badges(g){
-  const c=g.collection;
-  return [true,c.repaired,c.pages.length>=3];
+  return [true,g.collection.pages.length>=3];
 }
-export function collect(g,kind){
+// 旧存档的灯彩序号：1 是已下线的青萤，2 是绯樱（现为 1）。
+function loadCollection(){
+  let c;
+  try{c=JSON.parse(typeof wx!=='undefined'?wx.getStorageSync(KEY):localStorage.getItem(KEY));}catch{}
+  if(!c || !Array.isArray(c.pages))return {active:0,pages:[]};
+  return {active:c.active===2?1:0,pages:c.pages.filter(Number.isInteger)};
+}
+export function collect(g){
   const c=g.collection;
-  if(kind==='patch'){
-    if(c.repaired)return;
-    c.repaired=true;
-    g.look=c.active=1;
-  }else{
-    const i=g.world.local?.index??g.rogue.zoneIndex;
-    if(c.pages.includes(i))return;
-    c.pages.push(i);
-    if(c.pages.length===3)g.look=c.active=2;
-  }
+  const i=g.world.local?.index??g.rogue.zoneIndex;
+  if(c.pages.includes(i))return;
+  c.pages.push(i);
+  if(c.pages.length===3)g.look=c.active=1;
   remember(g);
 }
 
 function road(g){
   const r=g.rogue,s=r.stop;
   const goal=r.goal;
-  const list=r.firstTrail?labels:[s.npc.name,s.wonder,r.zone.name+'碑'];
-  const steps=[s.npc.choice||s.npc.met,s.puzzle.open,false];
-  if(r.firstTrail)steps.splice(0,3,!r.guide,steps[0],s.shrine.looted,s.puzzle.open,s.chimes.done,false);
+  const met=s.npc.choice||s.npc.met;
+  const list=r.firstTrail?labels:[s.npc.name,r.zone.name+'碑'];
+  const steps=r.firstTrail?[!r.guide,met,s.shrine.looted,false]:[met,false];
   const rows=[];
   const side=(name,place,finished,info)=>{
     const d=Math.round(Math.hypot(place.x-g.player.x,place.z-g.player.z));
     rows.push({name,info,place,tail:finished?'已完成':d+' 步  ›',done:!!finished});
   };
   if(!s.npc.choice)side(s.npc.name,s.npc,false,s.npc.delivery?'归还异兽的信':'听一则驿路异闻');
-  side(s.shrine.name,s.shrine,s.shrine.looted,r.firstTrail?'拼接灯芯 · 青萤灯':'搜寻药草或残信');
+  side(s.shrine.name,s.shrine,s.shrine.looted,'搜寻药草或残信');
   if(r.merchant)side('纸摊商人',r.merchant,false,'补给与纸具');
-  if(s.puzzle.open||!r.firstTrail)side('青羽纸鹤',s.crane,s.crane.step>=3,'追踪三站 · 收集灯彩');
-  else rows.push({name:'青羽纸鹤',info:'塔后有一封信',tail:'解印后',done:true});
-  return {list,steps,rows,goal,unread:r.unread.length,optional:r.firstTrail?null:s.puzzle,zone:r.zone.name,weather:s.weather,
+  side('青羽纸鹤',s.crane,s.crane.step>=3,'追踪三站 · 收集灯彩');
+  return {list,steps,rows,goal,unread:r.unread.length,track:s.detour,zone:r.zone.name,weather:s.weather,
     progress:r.progress,rare:RARE[s.rarity]+' · '+(s.caught?'已击败':s.hunted?'曾现身':'沿途出没')};
 }
 
 export function initJournal(g){
-  let c;
-  try{c=JSON.parse(typeof wx!=='undefined'?wx.getStorageSync(KEY):localStorage.getItem(KEY));}catch{}
-  g.collection=c && Array.isArray(c.pages)?c:{active:0,pages:[],repaired:false};
+  g.collection=loadCollection();
   g.look=badges(g)[g.collection.active]?g.collection.active:0;
   const panel=$('journal');
 
@@ -92,7 +90,7 @@ export function initJournal(g){
       return;
     }
     if(g.bookMode==='dyes'){
-      if(i>2)return;
+      if(i>1)return;
       if(badges(g)[i]){
         g.collection.active=g.look=i;r.trial=0;remember(g);g.sfx('chain');paint();
       }else if(canWatch(g,'dye')){
@@ -103,7 +101,7 @@ export function initJournal(g){
     }
     if(i===5){close();r.readReward();return;}
     if(i===8){g.bookMode='dyes';paint();return;}
-    const row=i===6 && !r.firstTrail ? {name:s.wonder,place:s.puzzle,done:s.puzzle.open}:panel.model.road.rows[i];
+    const row=panel.model.road.rows[i];
     if(i!==7 && (!row||row.done))return;
     s.detour=i===7?null:row.place;
     close();
@@ -129,7 +127,7 @@ export function initJournal(g){
   let rev=0;
   window.addEventListener('resize',()=>paint());
   $('route-btn').addEventListener('click',()=>open('route'));
-  g.collect=kind=>collect(g,kind);
+  g.collect=()=>collect(g);
   g.closeBook=()=>act(9);
 
 }
@@ -181,16 +179,13 @@ export function drawJournal(c,W,H,top,bottom,panel,bind){
     label('当前目标   '+d.progress,165,104,16,red);
     const dx=247/(d.list.length-1);
     c.fillStyle='#b99156';c.fillRect(41,135,248,2);
+    const hot=d.steps.findIndex(b=>!b);
     d.list.forEach((s,i)=>{
-      const x=41+i*dx,hot=d.optional ? (d.goal===d.optional ? i===1 : d.goal?.name==='石碑'?i===2:i===0) : i===d.steps.findIndex(b=>!b);
-      if(i===1 && d.optional && !d.optional.open){
-        c.fillStyle='#ffe8aa';c.fillRect(x-53,143,106,26);
-        hit(6,'追踪'+s,x-53,122,106,48);
-        s+=' · 追踪';
-      }
-      dot(x,136,hot?10:7,hot?red:d.steps[i]?ink:'#c29b63');
+      const x=41+i*dx;
+      if(i===hot){c.strokeStyle=red;c.lineWidth=1.5;c.beginPath();c.arc(x,136,13.5,0,2*Math.PI);c.stroke();}
+      dot(x,136,i===hot?9:7,i===hot?red:d.steps[i]?ink:'#c29b63');
       dot(x,136,3,cream);
-      label(s,x,159,d.list.length>3?10.7:13,hot?red:ink);
+      label(s,x,159,d.list.length>3?10.7:13,i===hot?red:ink);
     });
     label('沿 途 可 访',28,189,13,ink,'left');
     if(d.unread)btn(5,'拆信选牌 ×'+d.unread,175,171,132,29,red);
@@ -206,19 +201,19 @@ export function drawJournal(c,W,H,top,bottom,panel,bind){
     btn(7,'跟随主线',22,380,139,44,red);btn(8,'纸灯彩铺',168,380,138,44);
     label('收起行程',165,448,14);hit(9,'收起行程',45,428,240,43);
   }else{
-    for(let i=0;i<3;i++){
-      const y=99+94*i,own=m.unlocked[i],active=m.active===i;
-      c.fillStyle=active?ink:'#fff9e3';c.fillRect(23,y,284,84);
-      for(let j=0;j<5;j++)dot(35+11*j,y+60-32*Math.sin(j*.57),3+j*.68,colors[i]);
-      crest(c,60,y+47,21,'lamp',['#aa4325','#147e79','#bc4a74'][i]);
-      label(lamps[i],99,y+23,18,active?cream:ink,'left');
-      label(['旅人初始灯火','接通补灯坊金线','三折追鹤  '+Math.min(m.pages,3)+'/3'][i],98,y+57,11.4,active?gold:'#785132','left');
-      if(active)label(own?'已点亮':'本折试用',251,y+43,14,cream);
-      else if(own||m.ad)btn(i,own?'点亮':'看视频试用',205,y+20,95,44,red);
-      else label('尚未解锁',250,y+42,13,'#936841');
+    for(let i=0;i<2;i++){
+      const y=110+112*i,own=m.unlocked[i],active=m.active===i;
+      c.fillStyle=active?ink:'#fff9e3';c.fillRect(23,y,284,98);
+      for(let j=0;j<5;j++)dot(35+11*j,y+72-36*Math.sin(j*.57),3+j*.68,colors[i]);
+      crest(c,62,y+54,24,'lamp',crestColors[i]);
+      label(lamps[i],103,y+28,19,active?cream:ink,'left');
+      label(['旅人初始灯火','三折追鹤  '+Math.min(m.pages,3)+'/3'][i],102,y+67,12,active?gold:'#785132','left');
+      if(active)label(own?'已点亮':'本折试用',251,y+50,14,cream);
+      else if(own||m.ad)btn(i,own?'点亮':'看视频试用',205,y+26,95,46,red);
+      else label('尚未解锁',250,y+50,13,'#936841');
     }
-    label(m.notice||(m.ad?'看完可试用至本折结束 · 完成探索永久解锁':'完成对应探索，即可在本机永久点亮'),165,399,12);
-    btn(9,'回到灯路图',81,423,168,40,red);
+    label(m.notice||(m.ad?'看完可试用至本折结束 · 完成探索永久解锁':'完成对应探索，即可在本机永久点亮'),165,364,12);
+    btn(9,'回到灯路图',81,394,168,42,red);
   }
   c.restore();
 }
