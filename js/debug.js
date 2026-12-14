@@ -4,7 +4,6 @@ import { BUILD } from './build.js';
 
 export function installDebug(game) {
   const api = {
-    game,
     state: () => ({
       state: game.state,
       mode: game.mode,
@@ -37,7 +36,7 @@ export function installDebug(game) {
       buffs: { swift: +game.rogue.buffs.swift.toFixed(1), fury: +game.rogue.buffs.fury.toFixed(1) },
       equipped: Object.fromEntries(Object.entries(game.rogue.equipped).map(([k, it]) => [k, it ? { name: it.name, rarity: it.rarity, slot: it.slot } : null])),
       merchant: game.rogue.merchant ? { x: +game.rogue.merchant.x.toFixed(2), z: +game.rogue.merchant.z.toFixed(2), stock: game.rogue.merchant.stock.length } : null,
-      puzzle: game.rogue.puzzle ? { open: game.rogue.puzzle.open, lit: game.rogue.puzzle.runes.filter((r) => r.on).length } : null,
+      puzzle: game.rogue.puzzle ? { open: game.rogue.puzzle.open, kind: game.rogue.puzzle.board.rule.kind, moves: game.rogue.puzzle.board.actions.length } : null,
       wild: game.enemies.filter((e) => e.wild && !e.dead).length,
       revealR: game.world.revealR,
       biome: game.world.forceBiome,
@@ -68,11 +67,11 @@ export function installDebug(game) {
     setNight: (on) => { game.nightMode = !!on; game.world.nightTarget = on ? 1 : 0; game.nightHold = 45; },
     move: (x, z) => { game.stick.vec.x = x; game.stick.vec.z = z; },
     mobs: (n = 20) => {
-      const kinds = ['slime', 'moth', 'spitter'];
+      const kinds = ['slime', 'moth', 'spitter','skitter'];
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2;
         const r = 5 + (i % 4) * 1.6;
-        game.spawnEnemy(kinds[i % 3], game.player.x + Math.sin(a) * r, game.player.z + Math.cos(a) * r, true);
+        game.spawnEnemy(kinds[i % kinds.length], game.player.x + Math.sin(a) * r, game.player.z + Math.cos(a) * r, true);
       }
       return game.enemies.length;
     },
@@ -97,16 +96,25 @@ export function installDebug(game) {
     puzzleNow: () => {
       const pz = game.rogue.puzzle;
       if (!pz) return false;
-      const r = pz.runes.find((q) => !q.on) || pz.runes[0];
-      game.player.x = r.x;
-      game.player.z = r.z;
+      game.player.x = pz.x;
+      game.player.z = pz.z+2;
       return true;
     },
     stele: () => (game.rogue.stele ? { x: +game.rogue.stele.x.toFixed(2), z: +game.rogue.stele.z.toFixed(2) } : null),
     goStele: () => {
       const s = game.rogue.stele;
       if (!s) return false;
+      // 流程用例跳到已解封的碑。解谜和锁定判定另在实走用例覆盖。
+      if(game.rogue.locked) {
+        game.rogue.guide=null;
+        game.rogue.stop.shrine.looted=true;
+        game.rogue.stop.npc.visited=true;
+        if(game.rogue.stop.chimes)game.rogue.stop.chimes.done=true;
+        const q=game.rogue.puzzle;
+        q.open=true;
+      }
       const a = Math.random() * Math.PI * 2;
+      game.rogue.debugEnter=true;
       game.player.x = s.x + Math.sin(a) * 1.6;
       game.player.z = s.z + Math.cos(a) * 1.6;
       return true;

@@ -39,6 +39,12 @@ const server = http.createServer((req, res) => {
     }
     const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
     const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+    // 局域网只提供游戏入口和运行时模块，跳过构建包、预览码和本地测试记录。
+    if (rel !== 'index.html' && !/^(js|vendor)\/[\w.-]+\.js$/.test(rel)) {
+      res.writeHead(404);
+      res.end('404 not found');
+      return;
+    }
     const abs = path.resolve(ROOT, rel);
     if (abs !== ROOT && !abs.startsWith(ROOT + path.sep)) {
       res.writeHead(403);

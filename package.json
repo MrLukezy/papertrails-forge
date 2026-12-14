@@ -3,13 +3,18 @@
   "private": true,
   "type": "module",
   "version": "1.1.0",
-  "description": "纸片人大冒险 —— 立体书纸艺风格的无限纸页肉鸽（摇杆走位 / 自动攻击 / 五折区域 Boss，three.js）",
+  "description": "纸片人大冒险 · 拾灯记，立体书纸艺风格的十折肉鸽闯关，微信小游戏与网页共用游戏逻辑",
   "scripts": {
     "serve": "node tools/server.mjs 8806",
     "stamp": "node tools/stamp.mjs",
     "test:rogue": "node tools/rogue-test.mjs",
     "test:zones": "node tools/zones-test.mjs",
     "test:mobile": "node tools/mobile-test.mjs",
+    "build:web": "node tools/build-web.mjs",
+    "build:wx": "node tools/build-wx.mjs --minify",
+    "test:wx": "npm run build:wx && node tools/wx-canvas-test.mjs",
+    "test:platform": "npm run build:wx && node tools/wx-canvas-test.mjs --rank && node tools/wx-canvas-test.mjs --ads",
+    "test:journey": "node tools/journey-test.mjs",
     "verify": "node tools/verify.mjs"
   },
   "devDependencies": {

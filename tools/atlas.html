@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>拾灯记 · 十折山河图鉴</title>
+<style>
+*{box-sizing:border-box}
+:root{color:#193c39;background:#f6f2e8;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;--paper:#fffaf0;--rust:#ae4026;--edge:#e3dbc7;--ink:#133f3c}
+body{margin:0;background:radial-gradient(ellipse at 60% 0,#fffdf4,transparent 55%)}
+button,select,input{color:inherit;font:inherit;cursor:pointer}input{cursor:text}
+header{background:linear-gradient(116deg,#103d3a,#29615a);color:#fff8e6;border-bottom:4px solid #d6995b;overflow:hidden}
+.wrap{width:min(1200px,93%);margin:auto}
+.lead{position:relative;padding:36px 0 30px;isolation:isolate}
+.lead:after{content:"";position:absolute;top:6%;right:9%;width:192px;height:192px;border-radius:100%;background:#ffc876;z-index:-2;box-shadow:0 0 0 13px #fdd99d15,0 0 0 29px #fdd99d10}
+.lead img{position:absolute;width:260px;bottom:-12px;right:6%;filter:drop-shadow(0 8px 10px #17232255);z-index:-1}
+h1,h2{font-family:Georgia,STSong,SimSun,serif;line-height:1.3;margin:0}
+h1{font-size:clamp(30px,4vw,50px);letter-spacing:.07em;margin:10px 0}
+.lead small{color:#ffcd7d;letter-spacing:.21em;font-weight:650}
+.lead p{margin:0;color:#e3eddc}
+.tools{display:flex;gap:10px;align-items:center;margin:22px 0 16px}
+input,select,#save{padding:10px 14px;border:1px solid #c9c8b8;border-radius:9px;background:var(--paper);min-width:0}
+input{flex:1}
+#save{color:var(--rust);text-decoration:none;white-space:nowrap}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav button{padding:5px 12px;border-radius:22px;background:#ebe7da;border:none;font-size:14px;white-space:nowrap}
+nav button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+nav span{opacity:.68;font-size:12px;padding-left:6px}
+.bar{display:flex;align-items:center;justify-content:space-between;margin:22px auto 12px;color:#65736a}
+h2{font-size:23px;color:#153732}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;padding-bottom:40px}
+.card{border-radius:13px;overflow:hidden;border:1px solid var(--edge);background:var(--paper);padding:0;box-shadow:0 3px 4px #49320b05;text-align:left;display:flex;flex-direction:column;transition:transform .2s}
+.card:hover{transform:translateY(-3px);box-shadow:0 7px 24px #49320b15}
+.art{width:100%;aspect-ratio:1.38;position:relative;display:grid;place-items:center;background:linear-gradient(155deg,#ffffff75,transparent),var(--t,#dae5d9);overflow:hidden}
+.art:before{content:"";position:absolute;width:70%;aspect-ratio:1;border-radius:50%;border:1px solid #fff9;box-shadow:0 0 0 10px #fff2}
+.art img{position:absolute;width:100%;height:100%;object-fit:contain;filter:drop-shadow(1px 8px 5px #29281930)}
+.shot img{object-fit:cover;filter:none}
+.art strong{font-size:38px;color:#93502e;font-family:Georgia,serif;letter-spacing:2px}
+.card .caption{padding:12px 14px 16px;width:100%}
+.caption span,.tag{color:var(--rust);font-size:12px;font-weight:600;letter-spacing:.06em}
+.caption b{font-size:18px;display:block;margin:1px 0}
+.caption small{display:block;font-size:13px;color:#52665e;overflow-wrap:anywhere}
+dialog{width:min(510px,94%);max-height:88dvh;overscroll-behavior:contain;background:var(--paper);color:inherit;border:none;border-radius:18px;padding:0}
+dialog::backdrop{background:#071b1bd1}
+dialog .art{aspect-ratio:1.9}
+dialog .shot{aspect-ratio:1.25}
+.art.screen{aspect-ratio:1/1.45}
+dialog .screen{aspect-ratio:unset;height:65dvh}
+#close{position:sticky;top:10px;margin:10px 10px -50px auto;display:block;width:40px;height:40px;border:none;background:#163a36;border-radius:100%;color:white;font-size:22px;z-index:2}
+.detail{padding:18px 22px 28px}
+.detail h2{font-size:26px;margin:3px 0}
+.detail p{font-size:14px;margin:2px 0 14px;color:#52665e}
+dl{margin:0}dl div{border-top:1px solid var(--edge);padding:9px 0;display:grid;grid-template-columns:minmax(76px,29%) 1fr;gap:10px}
+dt,dd{overflow-wrap:anywhere;white-space:pre-line;margin:0}dt{color:#865133;font-size:14px}
+@media(max-width:630px){
+ .lead{padding:22px 0 18px}.lead:after{width:94px;height:94px;right:0;top:22px}.lead img{width:116px;right:-13px;bottom:9px}
+ .lead small{font-size:11px}.lead p{font-size:12px;max-width:61%}
+ h1{font-size:24px;letter-spacing:0;margin:6px 0}
+ .tools{margin:14px 0 10px;gap:6px}input,select,#save{padding:9px 7px;font-size:13px}select{max-width:30%}
+ nav{gap:4px}nav button{font-size:12px;padding:5px 9px}nav span{display:none}.bar{font-size:12px;margin-top:14px}
+ #list{grid-template-columns:1fr 1fr;gap:10px}.card .caption{padding:8px 10px 12px}.caption b{font-size:16px}.caption small{font-size:12px}
+}
+</style></head>
+<body>
+<header><div class="wrap lead"><small>纸片人大冒险　/　设计图鉴</small><h1>拾灯记 · 十折山河</h1><p id="summary"></p><img id="cover" alt="拾灯人"></div></header>
+<main class="wrap">
+<div class="tools"><input id="q" type="search" aria-label="搜索图鉴" placeholder="搜名称、招式或故事"><select id="region" aria-label="筛选区域"><option value="">全部区域</option></select><a id="save" download="拾灯记-配置.json">导出配置</a></div>
+<nav id="tabs" aria-label="图鉴分类"></nav><div class="bar"><h2 id="chapter"></h2><span id="count" aria-live="polite"></span></div>
+<section id="list"></section>
+</main>
+<dialog id="sheet"><button id="close" aria-label="关闭详情">×</button><article></article></dialog>
+<script>
+const {items,pics,zones}=/*CATALOG*/;
+const $=s=>document.querySelector(s);
+const el=(tag,txt,cls)=>{const node=document.createElement(tag);if(txt!=null)node.textContent=txt;if(cls)node.className=cls;return node};
+const cats=['全部','十折故事','生灵','植物','地貌与渡口','场景物件','驿客与奇观','机关','墨怪与异兽','领地首领','区域首领','战场边界','构筑','装备与补给','交互界面','系统配置'];
+const params={kind:'类型',n:'边长',rocks:'障碍',guide:'参考路线',count:'数量',start:'初始位图',plots:'分区编号',pieces:'砝码数量',mass:'重量',heat:'火苗',hp:'基础生命',r:'碰撞半径',speed:'移动速度',dmg:'基础伤害',score:'得分',color:'颜色'};
+const fmt=value=>Array.isArray(value)?value.map(v=>Array.isArray(v)?v.join(' / '):fmt(v)).join(value.some(v=>typeof v!=='number')?'\n':' · '):value&&typeof value==='object'?Object.entries(value).map(([k,v])=>k+'　'+fmt(v)).join('\n'):String(value);
+let cat='十折故事';
+const palette=['#dce6bd','#bddecb','#f3d295','#ccdfee','#f5cbd1','#ead6b1','#b8e0d7','#f3bd96','#cfceea','#e5c4aa'];
+$('#cover').src=pics.hero;
+$('#summary').textContent=items.length+' 条设计　·　'+Object.keys(pics).length+' 幅图　·　点开查看数值和规则';
+$('#save').href=URL.createObjectURL(new Blob([JSON.stringify({zones,items},null,2)],{type:'application/json'}));
+zones.forEach((z,i)=>$('#region').add(new Option((i+1)+' · '+z,i)));
+function art(r){
+ const div=el('div',null,'art');
+ div.style.setProperty('--t',palette[r.region[0]??(items.indexOf(r)%10)]);
+ if(r.img){
+  if(r.img.startsWith('screen'))div.classList.add('screen');
+  if(/^(style|board|patch|echo|lake|frozen)/.test(r.img))div.classList.add('shot');
+  const im=new Image();im.loading='lazy';im.alt=r.name;im.src=pics[r.img];div.append(im);
+ }else div.append(el('strong',r.name.slice(-2)));
+ return div;
+}
+function show(r){
+ const card=el('div',null,'detail');
+ card.append(el('div',r.cat+'　/　'+(r.region.map(i=>zones[i]).join(' · ')||'通用'),'tag'),el('h2',r.name),el('p',r.sub));
+ const dl=el('dl');
+ for(const [k,v] of Object.entries(r.params)){
+   const line=el('div');line.append(el('dt',params[k]||k),el('dd',fmt(v)));dl.append(line)
+ }
+ card.append(dl);$('#sheet article').replaceChildren(art(r),card);$('#sheet').showModal();$('#sheet').scrollTop=0;
+}
+$('#close').onclick=()=>$('#sheet').close();
+$('#sheet').onclick=e=>{if(e.target===$('#sheet'))$('#sheet').close()};
+function paint(){
+ const query=$('#q').value.trim().toLowerCase(),region=$('#region').value;
+ const visible=items.filter(r=>(!region||r.region.includes(+region))&&(!query||JSON.stringify(r).toLowerCase().includes(query)));
+ const rows=visible.filter(r=>cat==='全部'||r.cat===cat);
+ $('#chapter').textContent=cat;$('#count').textContent='共 '+rows.length+' 条';
+ $('#list').replaceChildren(...rows.map(r=>{
+    const b=el('button',null,'card'),d=el('div',null,'caption');
+    d.append(el('span',r.cat),el('b',r.name),el('small',r.sub));b.append(art(r),d);b.onclick=()=>show(r);return b;
+ }));
+ if(!rows.length)$('#list').append(el('p','没有匹配项。可切换全部区域或清空搜索。'));
+ for(const [i,n] of Array.from($('#tabs').children).entries()){
+  n.setAttribute('aria-pressed',cat===cats[i]);n.lastChild.textContent=i?visible.filter(r=>r.cat===cats[i]).length:visible.length;
+ }
+}
+cats.forEach(c=>{const b=el('button',c);b.append(el('span'));b.onclick=()=>{cat=c;paint()};$('#tabs').append(b)});
+$('#q').oninput=()=>{cat='全部';paint()};$('#region').onchange=()=>{cat='全部';paint()};paint();
+</script></body></html>

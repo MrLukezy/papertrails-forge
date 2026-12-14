@@ -6,25 +6,30 @@ import * as hud from './hud.js';
 const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
 let winW = info.windowWidth;
 let winH = info.windowHeight;
-const IS_DEVTOOLS = info.platform === 'devtools';
+const IS_DEVTOOLS = (wx.getDeviceInfo?.().platform || info.platform) === 'devtools';
 const DPR = IS_DEVTOOLS ? 1 : Math.min(info.pixelRatio || 1, 2);
 
 // 渲染降档旗标：软件渲染 / 低端机关 MSAA、限 DPR、起步降阴影（game.js 读取）
 let lowEnd = IS_DEVTOOLS;
 try {
-  const di = wx.getDeviceInfo ? wx.getDeviceInfo() : null;
+  const di = wx.getDeviceInfo ? wx.getDeviceInfo() : info;
   if (di && typeof di.benchmarkLevel === 'number' && di.benchmarkLevel > 0 && di.benchmarkLevel < 20) lowEnd = true;
 } catch (e) {}
 const PT_FLAGS = {
-  __PT_NO_MSAA__: lowEnd,
-  __PT_DPR_CAP__: IS_DEVTOOLS ? 1 : 2,
+  __PT_NO_MSAA__: true,
+  __PT_MOBILE__: true,
+  __PT_BOTTOM__: Math.max(0, winH - (info.safeArea?.bottom || winH)),
+  __PT_TOP__: Math.max(info.safeArea?.top || 0, wx.getMenuButtonBoundingClientRect?.()?.bottom || 0),
+  __PT_SELFTEST__: typeof __PT_SELFTEST__ !== 'undefined' && __PT_SELFTEST__,
+  __PT_DIRTY__: hud.isDirty,
+  __PT_DPR_CAP__: lowEnd ? 1 : 1.6,
   __PT_LOW_END__: lowEnd,
   __PT_SOFTWARE__: IS_DEVTOOLS,
 };
 
 // 启动阶段标记：落盘便于外部诊断（不依赖 evaluate）
 const BUILD_ID = typeof __BUILD_ID__ !== 'undefined' ? __BUILD_ID__ : 'dev';
-function stage(s) { try { wx.setStorageSync('__ptStage', s + '|' + BUILD_ID); } catch (e) {} }
+function stage(s) { if (!PT_FLAGS.__PT_SELFTEST__) return; try { wx.setStorageSync('__ptStage', s + '|' + BUILD_ID); } catch (e) {} }
 stage('adapter-start');
 try { wx.showLoading({ title: '纸片人大冒险 加载中', mask: false }); } catch (e) {}
 // 早期注册看门狗与镜像：即使后续适配代码卡死，也能弹窗报告卡住阶段 + 设备信息
@@ -82,16 +87,6 @@ if (IS_DEVTOOLS) {
   atlasEl.getContext = (type, attrs) => mainCanvas.getContext(type, Object.assign({}, attrs, { antialias: false }));
 }
 
-// WebGL2 预检：three r187 必需；缺失时给出可操作提示（iOS 需微信>=8.0.45 高性能+ / iOS15+ 高性能）
-// 注意：必须在 mainCanvas 之后创建，否则预检 canvas 会抢走"首块上屏 canvas"
-try {
-  const pc = wx.createCanvas();
-  const gl2 = pc.getContext('webgl2');
-  if (!gl2) {
-    showBootError('当前环境不支持 WebGL2。请升级微信到 8.0.45 以上；iOS 需系统 14+（高性能+模式）或 15+（高性能模式）。机型/微信版本请截图反馈。');
-  }
-} catch (e) {}
-
 // ---------------------------------------------------------------- window / document
 const winListeners = {};
 function dispatchWin(t, e) {
@@ -131,12 +126,6 @@ const documentObj = {
 // 宿主可能已注入 getter-only 的 window/document（模拟器/新基础库），自适应安装
 function installGlobal(name, obj) {
   const d = Object.getOwnPropertyDescriptor(globalThis, name);
-  try {
-    wx.setStorageSync('__ptDesc_' + name, JSON.stringify(d ? {
-      get: !!d.get, set: !!d.set, configurable: !!d.configurable, writable: !!d.writable,
-      type: typeof globalThis[name],
-    } : null));
-  } catch (_) {}
   if (!d) { globalThis[name] = obj; return obj; }
   if (d.configurable) {
     Object.defineProperty(globalThis, name, { value: obj, writable: true, configurable: true });
@@ -156,7 +145,7 @@ stage('globals');
 
 // ---------------------------------------------------------------- 触摸 → pointer/touch 事件
 function mkEv(list) {
-  const ts = list.map((t) => ({
+  const ts = (list || []).map((t) => ({
     clientX: t.clientX, clientY: t.clientY,
     pageX: t.clientX, pageY: t.clientY,
     pointerId: t.identifier,
@@ -165,52 +154,48 @@ function mkEv(list) {
 }
 wx.onTouchStart((e) => {
   const t = e.changedTouches[0];
+  if (!t) return;
   const ev = mkEv(e.changedTouches);
   if (hud.hitTest(t.clientX, t.clientY, ev)) return; // 卡片 / 按钮消费
   const zone = hud.el('stickZone');
   zone.dispatch('pointerdown', ev);
-  zone.dispatch('touchstart', ev);
+
 });
 wx.onTouchMove((e) => {
   const ev = mkEv(e.changedTouches);
   dispatchWin('pointermove', ev);
-  dispatchWin('touchmove', ev);
+
 });
 wx.onTouchEnd((e) => {
   const ev = mkEv(e.changedTouches);
   dispatchWin('pointerup', ev);
-  dispatchWin('touchend', ev);
+
 });
 wx.onTouchCancel((e) => {
   const ev = mkEv(e.changedTouches);
   dispatchWin('pointercancel', ev);
-  dispatchWin('touchend', ev);
+
 });
+wx.onHide(() => dispatchWin('pagehide'));
+wx.onShow(() => dispatchWin('pageshow'));
 stage('touch');
 
 // ---------------------------------------------------------------- 窗口变化
 wx.onWindowResize((res) => {
   winW = res.windowWidth;
   winH = res.windowHeight;
-  hud.resize(winW, winH, DPR);
+  hud.resize(winW, winH, Math.min(DPR, lowEnd ? 1.25 : 1.65));
   dispatchWin('resize', {});
 });
 
 // ---------------------------------------------------------------- HUD 合成
-// 注意：three r187 的 WebGLRenderer.render / setSize 都是构造函数里赋的实例属性，
-// 改 prototype 无效。改用 Object3D.prototype.onBeforeRender（真原型钩子，
-// 渲染每个 mesh 时传入 renderer 实例）捕获 renderer，再在实例上包装 render。
-let rendererRef = null, sceneRef = null;
-const origOBR = THREE.Object3D.prototype.onBeforeRender;
-THREE.Object3D.prototype.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
-  if (!rendererRef && renderer && renderer.isWebGLRenderer) {
-    rendererRef = renderer;
-    sceneRef = scene;
-    const orig = renderer.render;
-    renderer.__ptOrigRender = orig;
-    renderer.render = (s, c) => { orig.call(renderer, s, c); afterFrame(); };
-  }
-  return origOBR.call(this, renderer, scene, camera, geometry, material, group);
+// 显式挂接首帧，避免依赖场景有可见网格或修改 Three 原型。
+let rendererRef = null;
+installedWindow.__PT_ATTACH__ = renderer => {
+  rendererRef = renderer;
+  const orig = renderer.render;
+  renderer.__ptOrigRender = orig;
+  renderer.render = (s,c) => { orig.call(renderer,s,c); afterFrame(); };
 };
 stage('patch');
 
@@ -219,9 +204,11 @@ let ovW = 0, ovH = 0, hooked = false, __frameN = 0;
 
 function buildOverlay() {
   hud.init();
-  hud.resize(winW, winH, DPR);
+  hud.resize(winW, winH, Math.min(DPR, lowEnd ? 1.25 : 1.65));
   hudTex = new THREE.CanvasTexture(hud.canvas());
   hudTex.colorSpace = THREE.SRGBColorSpace;
+  hudTex.generateMipmaps = false;
+  hudTex.minFilter = THREE.LinearFilter;
   overlayScene = new THREE.Scene();
   overlayCam = new THREE.OrthographicCamera(-winW / 2, winW / 2, winH / 2, -winH / 2, 0.1, 10);
   overlayCam.position.z = 5;
@@ -235,24 +222,43 @@ function buildOverlay() {
   ovW = winW; ovH = winH;
 }
 
+// 好友数据不回传主域。共享画布仅在看榜时作为独立纹理直接绘制到上屏画布。
+let rankMesh=null;
+function syncRank(surface) {
+  if (rankMesh && rankMesh.material.map.image!==surface?.canvas) {
+    overlayScene.remove(rankMesh);
+    rankMesh.geometry.dispose();
+    rankMesh.material.map.dispose();
+    rankMesh.material.dispose();
+    rankMesh=null;
+  }
+  if(!surface)return;
+  if(!rankMesh){
+    const map=new THREE.CanvasTexture(surface.canvas);
+    map.colorSpace=THREE.SRGBColorSpace;
+    map.minFilter=THREE.LinearFilter;
+    map.generateMipmaps=false;
+    const material=new THREE.MeshBasicMaterial({map,transparent:true,depthTest:false,depthWrite:false});
+    rankMesh=new THREE.Mesh(new THREE.PlaneGeometry(1,1),material);
+    rankMesh.renderOrder=1000;
+    rankMesh.frustumCulled=false;
+    overlayScene.add(rankMesh);
+  }
+  const {x,y,w,h}=surface;
+  rankMesh.scale.set(w,h,1);
+  rankMesh.position.set(x+w/2-winW/2,winH/2-y-h/2,0);
+  rankMesh.material.map.needsUpdate=true;
+}
+
+let lastUpload = 0;
 function afterFrame() {
   if (!rendererRef) return;
   __frameN++;
-  if (__frameN % 30 === 0) { try { wx.setStorageSync('__ptFrames', __frameN); } catch (e) {} }
+  if (SELFTEST && __frameN % 30 === 0) { try { wx.setStorageSync('__ptFrames', __frameN); } catch (e) {} }
   if (!hooked) {
     hooked = true;
     stage('first-render');
-    if (IS_DEVTOOLS) {
-      rendererRef.setPixelRatio(1);
-      rendererRef.shadowMap.type = THREE.PCFShadowMap;
-      if (sceneRef) sceneRef.traverse((o) => {
-        if (o.isDirectionalLight && o.castShadow) {
-          o.shadow.mapSize.set(1024, 1024);
-          if (o.shadow.map) { o.shadow.map.dispose(); o.shadow.map = null; }
-        }
-      });
-      rendererRef.setSize(winW, winH, false);
-    }
+    try { wx.hideLoading(); } catch {}
   }
   if (!overlayScene) buildOverlay();
   if (ovW !== winW || ovH !== winH) {
@@ -263,11 +269,14 @@ function afterFrame() {
     overlayCam.updateProjectionMatrix();
     ovW = winW; ovH = winH;
   }
-  if (hud.isDirty()) {
+  const now = Date.now();
+  if (hud.isDirty() && (hud.urgent() || now - lastUpload >= (lowEnd ? 62 : 42))) {
+    lastUpload = now;
     hud.draw();
     hudTex.needsUpdate = true;
     hud.clearDirty();
   }
+  if(hud.rankSurface || rankMesh)syncRank(hud.rankSurface);
   const ac = rendererRef.autoClear;
   rendererRef.autoClear = false;
   rendererRef.__ptOrigRender.call(rendererRef, overlayScene, overlayCam);
@@ -278,31 +287,14 @@ function afterFrame() {
 globalThis.__wxAdapter = { hud, window: windowObj, document: documentObj };
 stage('adapter-done');
 
-// 把 boot 结果镜像到 storage，外部可直接读盘诊断
+// 正式包不做周期性同步存储。诊断包才写入帧快照。
 let __ticks = 0;
-setInterval(() => {
-  __ticks++;
-  stage('alive' + __ticks);
-  if (installedWindow.__ready) {
-    stage('ready');
-    try { wx.hideLoading(); } catch (e) {}
-  }
-  if (installedWindow.__bootError) {
-    try { wx.setStorageSync('__ptBootError', String(installedWindow.__bootError).slice(0, 2000)); } catch (e) {}
-    showBootError(installedWindow.__bootError);
-  }
-  // 性能镜像：每 2 秒采样一次，落盘供外部分析卡顿
-  if (__ticks % 2 === 0 && installedWindow.__pt) {
-    try {
-      const s = installedWindow.__pt.state();
-      const log = JSON.parse(wx.getStorageSync('__ptPerfLog') || '[]');
-      log.push({ t: __ticks, fps: s.fps, q: s.quality, tiles: s.tiles, en: s.enemies.length, darts: s.darts, state: s.state });
-      if (log.length > 60) log.shift();
-      wx.setStorageSync('__ptPerfLog', JSON.stringify(log));
-    } catch (e) {}
-  }
-  if (SELFTEST) selftestTick(__ticks);
-}, 1000);
+if (typeof __PT_SELFTEST__ !== 'undefined' && __PT_SELFTEST__) {
+  const timer = setInterval(() => {
+    selftestTick(++__ticks);
+    if (__ticks >= 32) clearInterval(timer);
+  }, 1000);
+}
 
 // ---------------------------------------------------------------- 内置自检（--selftest 构建）
 // 不依赖 automator（其连接会冻住小游戏线程）：脚本化走核心玩法，
@@ -314,25 +306,53 @@ function selftestTick(t) {
   const pt = installedWindow.__pt;
   if (!pt) return;
   const steps = {
+    1: () => { wantSnap = 6; hud.dirty(); },
     2: () => { pt.start(); pt.god(true); },
-    5: () => pt.move(0.8, 0.3),
-    8: () => { pt.move(0, 0); wantSnap = 1; },
+    5: () => pt.move(0.25, 0.3),
+    8: () => { pt.move(0, 0); wantSnap = 1; hud.dirty(); },
     9: () => pt.shopNow(),
-    11: () => { wantSnap = 4; },
+    11: () => { wantSnap = 4; hud.dirty(); },
     12: () => pt.closeShop(),
-    13: () => pt.bossNow(),
+    13: () => { pt.goStele(); pt.bossNow(); },
     14: () => pt.mobs(14),
-    16: () => { wantSnap = 2; },
+    16: () => { wantSnap = 2; hud.dirty(); },
     17: () => pt.xp(40),
-    19: () => { wantSnap = 3; },
+    19: () => { wantSnap = 3; hud.dirty(); },
     20: () => { if (installedWindow.__pt.state().state === 'pick') pt.pickUpgrade(0); },
     21: () => { if (installedWindow.__pt.state().state === 'pick') pt.pickUpgrade(0); },
     22: () => { if (installedWindow.__pt.state().state === 'pick') pt.pickUpgrade(0); },
     23: () => { if (installedWindow.__pt.state().state === 'pick') pt.pickUpgrade(0); },
     24: () => { if (installedWindow.__pt.state().state === 'pick') pt.pickUpgrade(0); },
     25: () => { if (installedWindow.__pt.state().state === 'pick') pt.pickUpgrade(0); },
-    26: () => { pt.giveGold(200); pt.givePotion('heal'); pt.giveItem(2); wantSnap = 5; },
-    29: () => { stage('selftest-done'); try { wx.setStorageSync('__ptFinal', JSON.stringify(pt.state()).slice(0, 6000)); } catch (e) {} },
+    26: () => {
+      pt.giveGold(200); pt.givePotion('heal'); pt.giveItem(2);
+      pt.game().releaseLight();
+      setTimeout(()=>{wantSnap=5;hud.dirty();},215);
+    },
+    // 仅自检包在开发者工具验证真实的开放数据域和共享画布。无需访问任何账户数据。
+    28: () => {
+      const g=pt.game();
+      if(g.state==='pick')pt.pickUpgrade(0);
+      if(g.state==='play')g.togglePause();
+      hud.el('rank-pause').dispatch('click');
+      hud.el('rank').model.available=true;
+      wantSnap=7;hud.dirty();
+    },
+    29: () => {
+      const m=hud.el('rank').model,ctx=wx.getOpenDataContext();
+      m.remote=ctx.canvas;m.available=true;
+      m.remote.width=576;m.remote.height=436;
+      ctx.postMessage({channel:'papertrails.rank',action:'probe'});
+      hud.dirty();
+    },
+    // 共享画布只上屏，不尝试回读。自检检查是否提交了榜单绘制且未发生 WebGL 错误。
+    30: () => {
+      if(rankMesh && rendererRef.getContext().getError()===0 && hud.rankSurface)
+        wx.setStorageSync('__ptRankDraw',BUILD_ID);
+      hud.dirty();
+    },
+    31: () => {pt.game().closeRank();if(pt.game().state==='pause')pt.game().togglePause();},
+    32: () => { try { wx.setStorageSync('__ptFinal', JSON.stringify({...pt.state(), log:[], build:BUILD_ID,audioBuffers:pt.game().audio.cache.size,fx:pt.game().fx.count})); stage('selftest-done'); } catch (e) {} },
   };
   const fn = steps[t];
   if (fn) { try { fn(); } catch (e) { try { wx.setStorageSync('__ptSelfErr', String(e && e.stack || e).slice(0, 1200)); } catch (_) {} } }
@@ -344,12 +364,12 @@ function captureSnap(n) {
     const c2 = snapCanvas.getContext('2d');
     c2.clearRect(0, 0, winW, winH);
     c2.drawImage(mainCanvas, 0, 0, winW, winH);
-    if (hud.canvas()) c2.drawImage(hud.canvas(), 0, 0, winW, winH);
+
     const url = snapCanvas.toDataURL('image/png');
     const b64 = url.slice(url.indexOf(',') + 1);
     // USER_PATH 在部分运行时不可用：base64 直接落 storage，外部解码验收
     wx.setStorageSync('__ptSnapPng' + n, b64);
-    wx.setStorageSync('__ptSnap' + n, JSON.stringify(installedWindow.__pt.state()).slice(0, 3000));
+    wx.setStorageSync('__ptSnapBuild' + n, BUILD_ID);
   } catch (e) {
     try { wx.setStorageSync('__ptSnapErr', String(e && e.stack || e).slice(0, 600)); } catch (_) {}
   }

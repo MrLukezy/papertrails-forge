@@ -1,6 +1,7 @@
 // 角色：小旅人、小怪、Boss、子弹、纸屑粒子、补给
 import * as THREE from 'three';
-import { P, part, merge, paperMat, flashMat, makeGlowTexture } from './geo.js';
+import {KINDS,smallModel,envoyModel,wingPaper} from './menagerie.js';
+import { P, part, poly, merge, paperMat, makeGlowTexture } from './geo.js';
 import { TAU, clamp, lerp, damp, angleDamp, easeOutBack, rng } from './util.js';
 import { PLAYER, C } from './config.js';
 import { enemyHp, enemyDmg, applyDefense } from './balance.js';
@@ -26,10 +27,14 @@ export function makePlayer() {
   const g = new THREE.Group();
   const body = mesh(
     merge([
+      // 飘起的双层信使披肩和帽缨
+      part(P.box, '#ae3020', { y: 0.58, z: -0.31, sx: 0.45, sy: 0.1, sz: 0.62, rx: -0.34, ry: 0.28 }),
+      part(P.box, '#ed642e', { x:-0.13, y: 0.52, z: -0.52, sx: 0.19, sy: 0.07, sz: 0.46, ry: 0.45 }),
+      part(P.ico, '#b52a1f', { y:1.16, sx:0.14, sy:0.14, sz:0.14 }),
       part(P.taper, '#c8552a', { y: 0.34, sx: 0.5, sy: 0.62, sz: 0.42 }),
       part(P.taper, '#a8452a', { y: 0.2, sx: 0.56, sy: 0.34, sz: 0.48 }),
       part(P.ico1, '#fbf6ea', { y: 0.76, sx: 0.34, sy: 0.34, sz: 0.34 }),
-      part(P.cone4, '#d9a441', { y: 1.0, sx: 0.62, sy: 0.26, sz: 0.62, ry: Math.PI / 4 }),
+      part(P.cone4, '#d9a441', { y: 1.0, sx: 0.81, sy: 0.29, sz: 0.81, ry: Math.PI / 4 }),
       part(P.box, '#f1e4c6', { y: 0.6, z: 0.06, sx: 0.34, sy: 0.1, sz: 0.3 }),
       part(P.box, '#7c5634', { y: 0.44, z: -0.24, sx: 0.3, sy: 0.34, sz: 0.16 }),
       part(P.box, '#2a1a12', { x: -0.11, y: 0.04, z: 0.02, sx: 0.12, sy: 0.09, sz: 0.18 }),
@@ -43,121 +48,107 @@ export function makePlayer() {
     ])
   );
   g.add(body);
-  // 纸扇刃（右手）
-  const blade = mesh(
-    merge([
-      part(P.box, '#fbf6ea', { x: 0.0, y: 0, z: 0.42, sx: 0.05, sy: 0.2, sz: 0.78 }),
-      part(P.box, '#e8d3ac', { x: 0.0, y: 0, z: 0.42, sx: 0.06, sy: 0.06, sz: 0.8 }),
-      part(P.box, '#5a3a28', { x: 0.0, y: 0, z: 0.0, sx: 0.07, sy: 0.07, sz: 0.16 }),
-    ])
-  );
-  blade.position.set(-0.3, 0.46, 0.1);
+  // 朱砂折扇。红边、扇骨和黄铜扇钉合在一套几何里。
+  const leaves=[part(P.box,'#66381f',{z:-.06,sx:.092,sy:.1,sz:.37})];
+  const vertex=(a,r)=>[Math.sin(a)*r,Math.cos(a)*r];
+  for(let i=0;i<9;i++){
+    const a=(i-4.5)*.175,b=a+.175;
+    for(const [inner,outer,tint] of [[.24,.81,i%2?'#ffd48d':'#fff7df'],[.81,.97,'#df3824']]){
+      leaves.push(poly([vertex(a,inner),vertex(a,outer),vertex(b,outer),vertex(b,inner)].reverse(),tint,.008));
+    }
+    leaves.push(part(P.box,'#a55d2f',{x:Math.sin(a)*.45,z:Math.cos(a)*.45,ry:a,sx:.026,sy:.04,sz:.91}));
+  }
+  leaves.push(part(P.ico1,'#ffb631',{sx:.155,sy:.14,sz:.155}));
+  const blade=mesh(merge(leaves));
+  blade.position.set(-.32,.46,.1);
   g.add(blade);
   g.userData = { body, blade, bladeBase: blade.position.clone() };
   return g;
 }
 
 // ---------------------------------------------------------------- 小怪
-const ENEMY_GEO = {
-  slime: () =>
-    merge([
-      part(P.ico1, INK, { y: 0.3, sx: 0.95, sy: 0.72, sz: 0.95 }),
-      part(P.ico, INK2, { x: -0.2, y: 0.5, z: -0.1, sx: 0.3, sy: 0.22, sz: 0.3 }),
-      part(P.box, '#fffaf2', { x: -0.17, y: 0.38, z: 0.4, sx: 0.15, sy: 0.17, sz: 0.06 }),
-      part(P.box, '#fffaf2', { x: 0.17, y: 0.38, z: 0.4, sx: 0.15, sy: 0.17, sz: 0.06 }),
-      part(P.box, '#c8552a', { x: -0.17, y: 0.37, z: 0.435, sx: 0.07, sy: 0.08, sz: 0.02 }),
-      part(P.box, '#c8552a', { x: 0.17, y: 0.37, z: 0.435, sx: 0.07, sy: 0.08, sz: 0.02 }),
-    ]),
-  moth: () => {
-    const wing = (sx) => [
-      part(P.box, INK2, { x: sx * 0.36, y: 0.0, sx: 0.6, sy: 0.03, sz: 0.46, ry: sx * -0.25 }),
-      part(P.box, '#fffaf2', { x: sx * 0.46, y: 0.02, z: 0.06, sx: 0.16, sy: 0.035, sz: 0.16, ry: sx * -0.25 }),
-      part(P.box, INK, { x: sx * 0.28, y: 0.0, z: -0.3, sx: 0.34, sy: 0.03, sz: 0.26, ry: sx * 0.3 }),
-    ];
-    return merge([
-      part(P.box, INK, { y: 0, sx: 0.14, sy: 0.14, sz: 0.6 }),
-      part(P.ico, '#c8552a', { y: 0.02, z: 0.34, sx: 0.2, sy: 0.18, sz: 0.2 }),
-      part(P.box, '#fffaf2', { x: -0.07, y: 0.1, z: 0.42, sx: 0.03, sy: 0.12, sz: 0.03, rz: 0.4 }),
-      part(P.box, '#fffaf2', { x: 0.07, y: 0.1, z: 0.42, sx: 0.03, sy: 0.12, sz: 0.03, rz: -0.4 }),
-      ...wing(1),
-      ...wing(-1),
-    ]);
-  },
-  spitter: () =>
-    merge([
-      part(P.taper, '#f1e4c6', { y: 0.3, sx: 0.36, sy: 0.6, sz: 0.36 }),
-      part(P.dome, INK, { y: 0.52, sx: 1.05, sy: 0.72, sz: 1.05 }),
-      part(P.cyl, INK2, { y: 0.56, sx: 0.28, sy: 0.3, sz: 0.28, rx: -0.5 }),
-      part(P.ico, '#fffaf2', { x: 0.28, y: 0.92, z: 0.1, sx: 0.14, sy: 0.07, sz: 0.14 }),
-      part(P.ico, '#fffaf2', { x: -0.24, y: 0.95, z: -0.12, sx: 0.12, sy: 0.06, sz: 0.12 }),
-      part(P.ico, '#ef8a3c', { x: 0.02, y: 1.06, z: 0.22, sx: 0.11, sy: 0.06, sz: 0.11 }),
-      part(P.box, '#2a1a12', { x: -0.1, y: 0.3, z: 0.18, sx: 0.05, sy: 0.09, sz: 0.02 }),
-      part(P.box, '#2a1a12', { x: 0.1, y: 0.3, z: 0.18, sx: 0.05, sy: 0.09, sz: 0.02 }),
-    ]),
-  boss: () => {
-    const parts = [
-      part(P.ico1, INK, { y: 1.25, sx: 3.3, sy: 2.7, sz: 3.0 }),
-      part(P.ico1, '#1c130d', { y: 0.7, sx: 3.7, sy: 1.5, sz: 3.3 }),
-      part(P.ico, INK2, { x: -1.25, y: 2.2, z: -0.5, sx: 1.3, sy: 1.0, sz: 1.2 }),
-      part(P.ico, INK2, { x: 1.3, y: 2.1, z: -0.4, sx: 1.2, sy: 1.0, sz: 1.2 }),
-      part(P.cone, '#f1e4c6', { x: -1.05, y: 2.75, z: 0.2, sx: 0.5, sy: 1.2, sz: 0.5, rz: 0.5 }),
-      part(P.cone, '#f1e4c6', { x: 1.05, y: 2.75, z: 0.2, sx: 0.5, sy: 1.2, sz: 0.5, rz: -0.5 }),
-      part(P.cone, '#f1e4c6', { x: -0.5, y: 2.95, z: -0.2, sx: 0.34, sy: 0.8, sz: 0.34, rz: 0.2 }),
-      part(P.cone, '#f1e4c6', { x: 0.5, y: 2.95, z: -0.2, sx: 0.34, sy: 0.8, sz: 0.34, rz: -0.2 }),
-      // 獠牙与嘴
-      part(P.box, '#1c130d', { y: 0.95, z: 1.42, sx: 1.7, sy: 0.5, sz: 0.3 }),
-      part(P.cone4, '#fbf6ea', { x: -0.6, y: 0.92, z: 1.56, sx: 0.2, sy: 0.36, sz: 0.2, rx: Math.PI }),
-      part(P.cone4, '#fbf6ea', { x: 0.6, y: 0.92, z: 1.56, sx: 0.2, sy: 0.36, sz: 0.2, rx: Math.PI }),
-      part(P.cone4, '#fbf6ea', { x: -0.2, y: 1.2, z: 1.56, sx: 0.16, sy: 0.3, sz: 0.16 }),
-      part(P.cone4, '#fbf6ea', { x: 0.2, y: 1.2, z: 1.56, sx: 0.16, sy: 0.3, sz: 0.16 }),
-    ];
-    // 背上的纸刺
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5 - 0.5) * 1.9;
-      parts.push(part(P.cone4, i % 2 ? '#c8552a' : '#d9a441', { x: Math.sin(a) * 1.2, y: 2.7 - Math.abs(a) * 0.35, z: -0.9, sx: 0.34, sy: 0.8, sz: 0.34, rx: -0.5 }));
-    }
-    return merge(parts);
-  },
-};
+export {envoyModel as courierGeometry, smallModel as enemyGeo} from './menagerie.js';
 
 export const ENEMY = {
+  courier: { hp: 12, r: .78, speed: 3.1, dmg: 2, score: 90, color: '#cd6537' },
+  skitter: {hp: 2.6, r: .46, speed: 3.45, dmg: 1, score: 15, color:'#973f38'},
   slime: { hp: 3, r: 0.5, speed: 2.4, dmg: 1, score: 10, color: INK },
   moth: { hp: 2, r: 0.42, speed: 3.7, dmg: 1, score: 15, color: INK2 },
   spitter: { hp: 4, r: 0.55, speed: 1.5, dmg: 1, score: 20, color: INK },
   boss: { hp: 150, r: 1.75, speed: 2.3, dmg: 2, score: 500, color: INK },
 };
 
-export function makeEnemy(kind) {
-  const g = new THREE.Group();
-  const body = mesh(enemyGeo(kind));
-  g.add(body);
-  if (kind === 'boss') {
-    const eyes = new THREE.Mesh(
-      merge([
-        part(P.box, '#ef8a3c', { x: -0.62, y: 1.72, z: 1.36, sx: 0.44, sy: 0.26, sz: 0.1, rz: 0.25 }),
-        part(P.box, '#ef8a3c', { x: 0.62, y: 1.72, z: 1.36, sx: 0.44, sy: 0.26, sz: 0.1, rz: -0.25 }),
-        part(P.box, '#ffc45a', { x: -0.6, y: 1.72, z: 1.42, sx: 0.14, sy: 0.16, sz: 0.04, rz: 0.25 }),
-        part(P.box, '#ffc45a', { x: 0.6, y: 1.72, z: 1.42, sx: 0.14, sy: 0.16, sz: 0.04, rz: -0.25 }),
-      ]),
-      new THREE.MeshBasicMaterial({ vertexColors: true })
-    );
-    g.add(eyes);
-    g.userData.eyes = eyes;
+// 用实例矩阵和顶点色打散队列中的同类个体。这里只改变绘制，判定半径和招式一致。
+const variants=[
+  [1.04,.96,1.72,1.03,.91],
+  [.95,1.09,1.08,1.41,1.15],
+  [1.02,1.03,1.31,.93,1.43],
+  [1,1,1,1,1]
+];
+// 每个槽只保留本区的一套模型。过区换网格，避免所有地区的模型同时驻留。
+export class MobBatch {
+  constructor(scene) {
+    this.scene=scene;
+    this.meshes={};
+    this.batches=[];
+    this.wings=wingPaper(.17,0,15);
+    this.envoyWings=wingPaper(.42,.87,7);
+    this.prepare(0);
   }
-  g.userData.body = body;
-  return g;
-}
-
-// 几何缓存：每种怪只构建一次，避免每次刷怪重建几何+上传 GPU（卡顿尖峰源）
-const _geoCache = {};
-export function enemyGeo(kind) {
-  return _geoCache[kind] || (_geoCache[kind] = ENEMY_GEO[kind]());
+  prepare(area){
+    for(const kind of KINDS)this.batch(kind,area);
+  }
+  batch(key,area){
+    let im=this.meshes[key];
+    if(im?.userData.area===area)return im;
+    const rare=typeof key==='number';
+    const geo=rare?envoyModel(key,area):smallModel(key,area);
+    if(!im){
+      const mat=key==='moth'?this.wings:key===1?this.envoyWings:paperMat();
+      im=new THREE.InstancedMesh(geo,mat,rare?3:32);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.setColorAt(0,_c.set('#ffffff'));
+      im.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      im.frustumCulled=false;
+      im.receiveShadow=true;
+      im.visible=false;im.count=0;
+      this.scene.add(im);
+      this.meshes[key]=im;
+      this.batches.push(im);
+    }else{
+      im.geometry.dispose();
+      im.geometry=geo;
+    }
+    im.userData.area=area;
+    return im;
+  }
+  sync(list,time){
+    this.wings.userData.pulse.value=this.envoyWings.userData.pulse.value=time;
+    for(const im of this.batches)im.count=0;
+    for(const e of list){
+      if(e.dead||e.kind==='boss'||e.kind==='courier'&&e.rare===undefined)continue;
+      const im=this.batch(e.rare??e.kind,e.rare===undefined?e.area??0:e.den?.area??-1);
+      if(im.count>=im.instanceMatrix.count)continue;
+      e.group.updateMatrix();
+      const style=variants[e.rare===undefined?e.id%4:3];
+      _m.copy(e.group.matrix).scale(_s.set(style[0],style[1],style[0]));
+      im.setMatrixAt(im.count,_m);
+      if(e.hitT>0)_c.setRGB(3.5,3.1,2.8);
+      else if(e.slowT>0)_c.setRGB(.65,1.65,2.8);
+      else _c.setRGB(style[2],style[3],style[4]);
+      im.setColorAt(im.count++,_c);
+    }
+    for(const im of this.batches){
+      im.visible=!!im.count;
+      if(im.visible)im.instanceMatrix.needsUpdate=im.instanceColor.needsUpdate=true;
+    }
+  }
 }
 
 // ---------------------------------------------------------------- 血条（实例化：全部怪的血条 2 个 drawcall）
 const barGeo = new THREE.PlaneGeometry(1, 1);
-const barBg = new THREE.MeshBasicMaterial({ color: '#2a1a12', transparent: true, opacity: 0.75, depthTest: false });
-const barFg = new THREE.MeshBasicMaterial({ color: '#c8552a', depthTest: false });
+const barBg = new THREE.MeshBasicMaterial({ color: '#2a1a12', transparent: true, opacity: 0.82, depthWrite:false, depthTest: false });
+const barFg = new THREE.MeshBasicMaterial({ color: '#ff9158', transparent:true, depthWrite:false, depthTest: false });
 const BAR_MAX = 96;
 export class BarBatch {
   constructor(scene) {
@@ -323,16 +314,16 @@ export class Bullets {
     ]);
     // 墨弹提亮加自发光，正常深度测试；遮挡问题靠「挡路的树变半透明」解决（见 world.js）
     this.planeMesh = new THREE.InstancedMesh(planeGeo, paperMat(true), 48);
-    const inkGeo = new THREE.IcosahedronGeometry(0.26, 1);
-    this.inkMesh = new THREE.InstancedMesh(inkGeo, new THREE.MeshLambertMaterial({ color: '#5b4b9e', emissive: '#2a1a6a', flatShading: true }), 220);
+    const inkGeo = new THREE.IcosahedronGeometry(0.26, 0);
+    this.inkMesh = new THREE.InstancedMesh(inkGeo, new THREE.MeshLambertMaterial({ color: '#ca4778', emissive: '#792039', flatShading: true }), 96);
     for (const im of [this.planeMesh, this.inkMesh]) {
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.count = 0;
       im.frustumCulled = false;
-      im.castShadow = true;
+      im.castShadow = false;
       scene.add(im);
     }
-    this.glowTex = makeGlowTexture();
+    this.freeInk = [];
   }
 
   firePlane(x, y, z, dx, dz) {
@@ -341,8 +332,8 @@ export class Bullets {
   }
 
   fireInk(x, y, z, dx, dz, speed, dmg = 1) {
-    if (this.inks.length >= 220) return;
-    this.inks.push({ x, y, z, vx: dx * speed, vz: dz * speed, life: 4.2, dmg, t: 0 });
+    if (this.inks.length >= 96) return;
+    this.inks.push(Object.assign(this.freeInk.pop() || {}, { x, y, z, vx: dx * speed, vz: dz * speed, life: 3.9, dmg, t: 0 }));
   }
 
   update(dt) {
@@ -354,6 +345,7 @@ export class Bullets {
         b.life -= dt;
         b.t += dt;
         if (b.life <= 0) {
+          if (list === this.inks) this.freeInk.push(b);
           list[i] = list[list.length - 1];
           list.pop();
         }
@@ -384,7 +376,8 @@ export class Bullets {
   }
 
   clearInk() {
-    this.inks.length = 0;
+    for (const b of this.inks) this.freeInk.push(b);
+    this.inks.length = this.inkMesh.count = 0;
   }
 }
 
@@ -439,13 +432,14 @@ export class Pickups {
   }
 
   spawn(x, z) {
+    if (this.list.length >= 6) return;
     const m = mesh(HEART_GEO);
     m.position.set(x, 0.5, z);
     this.scene.add(m);
     this.list.push({ m, t: 0 });
   }
 
-  update(dt, px, pz, onTake) {
+  update(dt, px, pz, onTake, radius = 2) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       p.t += dt;
@@ -455,7 +449,8 @@ export class Pickups {
       p.m.scale.setScalar(Math.max(0.01, s));
       const dx = p.m.position.x - px;
       const dz = p.m.position.z - pz;
-      if (p.t > 0.3 && dx * dx + dz * dz < 1.0) {
+      if (p.t > 14) { this.scene.remove(p.m); this.list.splice(i, 1); continue; }
+      if (p.t > 0.3 && dx * dx + dz * dz < radius * radius) {
         onTake(p.m.position.x, p.m.position.z);
         this.scene.remove(p.m);
         this.list.splice(i, 1);
@@ -492,6 +487,7 @@ export class Enemy {
     this.age = 0;
     this.hitT = 0;
     this.flashCd = 0;
+    this.slowT = 0;
     this.knock = 0;
     this.kx = 0;
     this.kz = 0;
@@ -508,9 +504,9 @@ export class Enemy {
     this.chain = 0;
     this.stun = 0;
     this.deathT = 0;
-    this.group = makeEnemy(kind);
+    this.group = new THREE.Object3D();
     this.group.position.set(x, 0, z);
-    this.setFlash(false);
+
   }
 
   /** 按等级重算血量/伤害（超线性，越级打不动） */
@@ -519,11 +515,6 @@ export class Enemy {
     const base = ENEMY[this.kind];
     this.def = { ...base, dmg: enemyDmg(base.dmg, lv) };
     this.maxHp = this.hp = Math.round(enemyHp(base.hp, lv) * this.loopMul);
-  }
-
-  setFlash(on) {
-    const b = this.group.userData.body;
-    b.material = on ? flashMat : paperMat();
   }
 
   damage(n, dirX, dirZ, game) {
@@ -541,13 +532,7 @@ export class Enemy {
     if (this.flashCd <= 0) {
       this.hitT = 0.08;
       this.flashCd = 0.5;
-      this.setFlash(true);
-    }
-    if (this.kind !== 'boss') {
-      this.knock = 0.16;
-      const k = this.kind === 'spitter' ? 3 : 7;
-      this.kx = dirX * k;
-      this.kz = dirZ * k;
+
     }
     if (this.hp <= 0) this.kill(game);
   }
@@ -566,9 +551,14 @@ export class Enemy {
     this.age += dt;
     if (this.hitT > 0) {
       this.hitT -= dt;
-      if (this.hitT <= 0) this.setFlash(false);
+
     }
     if (this.flashCd > 0) this.flashCd -= dt;
+    // 硬直暂停移动、蓄力和接触伤害。击退按真实时间积分，帧率不影响总距离。
+    const elapsed=dt;
+    const locked=this.stun>0;
+    if(locked){this.stun=Math.max(0,this.stun-dt);this.t-=dt;}
+    if (this.slowT > 0) { this.slowT -= dt; dt *= 0.55; }
     let dx = px - this.x;
     let dz = pz - this.z;
     let d = Math.hypot(dx, dz) || 0.001;
@@ -580,7 +570,104 @@ export class Enemy {
     let sy = 1;
     let sz = 1;
 
-    if (this.kind === 'slime') {
+    if(locked){
+      y=this.y;face=this.rot;
+      const bend=Math.min(1,this.stun*9);
+      sy=1-.2*bend;sx=sz=1+.14*bend;
+    }else if (this.kind==='courier') {
+      y=this.rare===1?.56+.22*Math.sin(6*this.t):.08*Math.abs(Math.sin(6*this.t));
+      if(this.state==='dash') {
+        this.x+=this.ddx*dt*13;
+        this.z+=this.ddz*dt*13;
+        this.stateT-=dt;
+        face=this.rot;
+        if(this.stateT<=0){
+          if(this.den&&!this.backDash){this.ddx*=-1;this.ddz*=-1;this.backDash=true;this.stateT=.33;}
+          else {this.backDash=false;this.state='chase';}
+        }
+      } else if(this.state==='wind'){
+        this.stateT-=dt;
+        sy=.78; sx=sz=1.15;
+        face=this.rot;
+        if(this.stateT<=0){
+          this.state='chase';
+          this.cool=1.65;
+          if(this.aspect && ++this.denCast%2===0){
+            const [name,kind,offsets]=this.aspect;
+            for(const [x,z] of offsets)game.pools.spawn(this.tx+x,this.tz+z,1.19,2.1,kind);
+            game.toast(name+' · 闪开落点');
+          }
+          if(this.rare===0) {
+            this.state='dash';this.stateT=.52;
+          } else if(this.rare===1) {
+            for(let j=-2;j<=2;j++) {
+              const a=this.rot+j*.36;
+              game.bullets.fireInk(this.x,1,this.z,Math.sin(a),Math.cos(a),6.1);
+            }
+            if(this.den)for(let j=-2;j<2;j++){
+              const a=this.rot+(j+.5)*.36;game.bullets.fireInk(this.x,1,this.z,Math.sin(a),Math.cos(a),3.9);
+            }
+          } else {
+            game.pools.spawn(this.tx,this.tz,2.4,2.5,'seal');
+            if(this.den)for(const j of [-1,1])game.pools.spawn(this.tx+j*3.8,this.tz,1.58,2.35,'seal');
+          }
+          game.sfx('slam');
+        }
+      } else {
+        const v=d>4.2 || !this.inView ? 3.7 : d<2.8 ? -1 : 0;
+        this.x+=ux*v*dt; this.z+=uz*v*dt;
+        if(this.inView && d<6.2 && (this.cool-=dt)<=0) {
+          this.state='wind'; this.stateT=.85;
+          this.rot=face;this.ddx=ux;this.ddz=uz;
+          this.tx=px;this.tz=pz;
+          game.sfx('warn');
+        }
+      }
+    } else if((this.kind==='slime'||this.kind==='moth') && (this.rushT>0 || this.swoop>0)){
+      const wing=this.kind==='moth';
+      face=this.rushAngle;
+      if(this.rushT>0){
+        this.rushT-=dt;sy=.7;sx=1.24;y=wing?1.12:.05;
+        if(this.rushT<=0)this.swoop=wing?.43:.37;
+      }else{
+        this.swoop-=dt;
+        const f=1-this.swoop/(wing?.43:.37);
+        const v=wing?11:7;
+        this.x+=Math.sin(face)*v*dt;this.z+=Math.cos(face)*v*dt;
+        y=wing?.87-.51*Math.sin(f*Math.PI):Math.sin(Math.PI*f)*1.01;
+        if(this.swoop<=0){
+          game.sparks.burst(this.x,this.z,wing?0xebbaf4:0xd98046,wing?1:0);
+          if(!wing)game.fx.wave(this.x,this.z,1.05,0xe47539);
+        }
+      }
+    } else if (this.kind === 'skitter') {
+      // 从侧翼绕到近处再向锁定点横掠。出手后不追踪，扑空留出反击时间。
+      const side=this.id%2?1:-1;
+      if(this.swoop>0){
+        this.swoop=Math.max(0,this.swoop-dt);
+        face=this.rushAngle;
+        this.x+=Math.sin(face)*dt*10;this.z+=Math.cos(face)*dt*10;
+        sx=1.22;sy=.72;sz=1.1;
+        if(!this.swoop){this.recover=.5;game.sparks.burst(this.x,this.z,0xff8a36,0);}
+      }else if(this.rushT>0){
+        this.rushT=Math.max(0,this.rushT-dt);
+        face=this.rushAngle;sy=.6;sx=1.18;
+        if(!this.rushT)this.swoop=.35;
+      }else if(this.recover>0){
+        this.recover-=dt;sy=.78;
+      }else{
+        const flank=this.inView&&d<5.7&&d>2;
+        const along=flank?.64:1,across=flank?side*.77:0;
+        this.x+=(ux*along-uz*across)*this.def.speed*dt;
+        this.z+=(uz*along+ux*across)*this.def.speed*dt;
+        face-=across*.47;
+        y=.045+.06*Math.abs(Math.sin(this.t*12));
+        if(this.inView&&d<4.1&&d>1.25&&(this.cool-=dt)<=0){
+          this.rushT=.64;this.rushAngle=Math.atan2(ux,uz);this.cool=1.85;
+          game.fx.add(15,this.x+ux*1.75,.13,this.z+uz*1.75,1.45,3.6,0xff7629,.64,this.rushAngle-1.57,true,.93);
+        }
+      }
+    } else if (this.kind === 'slime') {
       const hop = (this.t * 1.7) % 1;
       const moving = hop < 0.62;
       const sp = this.def.speed * (moving ? 1 : 0.1);
@@ -596,10 +683,10 @@ export class Enemy {
       this.x += (ux * this.def.speed + -uz * wob * 0.8) * dt;
       this.z += (uz * this.def.speed + ux * wob * 0.8) * dt;
       y = 1.05 + Math.sin(this.t * 5) * 0.16 + side * 0.05;
-      sy = 0.6 + Math.abs(Math.sin(this.t * 22)) * 0.5;
+      sy=.96+.04*Math.sin(this.t*9);
       face += Math.sin(this.t * 3.1) * 0.3;
     } else if (this.kind === 'spitter') {
-      const want = 6.5;
+      const want = this.inView ? 4.65 : 2.2;
       const sp = d > want + 1 ? this.def.speed : d < want - 1.5 ? -this.def.speed * 0.8 : 0;
       this.x += ux * sp * dt;
       this.z += uz * sp * dt;
@@ -610,167 +697,42 @@ export class Enemy {
         sy = 1 - k * 0.18;
         sx = sz = 1 + k * 0.12;
       }
-      if (this.shootT <= 0 && this.age > 0.8) {
+      if (!this.inView) { this.shootT = Math.max(this.shootT, .65); this.wind = 0; }
+      if (this.inView && this.shootT <= 0 && this.age > 0.8) {
         this.shootT = 2.3 + Math.random() * 0.8;
         this.wind = 0;
         game.bullets.fireInk(this.x + ux * 0.5, 0.75, this.z + uz * 0.5, ux, uz, 5.6 + (game.loop - 1) * 0.5);
         game.sfx('spit');
         sy = 1.25;
       }
-    } else {
-      // ---------------- Boss ----------------
-      const ratio = this.hp / this.maxHp;
-      const phase = ratio > 0.62 ? 1 : ratio > 0.32 ? 2 : 3;
-      if (phase !== this.phase) {
-        this.phase = phase;
-        game.onBossPhase(phase);
-        this.state = 'roar';
-        this.stateT = 0.9;
-        this.knock = 0;
-      }
-      this.stateT -= dt;
-      this.cool -= dt;
-      const speedMul = 1 + (phase - 1) * 0.16;
-      if (this.state === 'chase') {
-        this.x += ux * this.def.speed * speedMul * dt;
-        this.z += uz * this.def.speed * speedMul * dt;
-        this.rot = angleDamp(this.rot, face, 5, dt);
-        y = Math.abs(Math.sin(this.t * 2.6)) * 0.22;
-        sy = 1 + Math.sin(this.t * 5.2) * 0.03;
-        if (this.cool <= 0) {
-          const opts = phase === 1 ? ['charge', 'ring'] : phase === 2 ? ['charge', 'ring', 'spiral', 'summon'] : ['charge', 'ring', 'spiral', 'charge', 'ring'];
-          let pick = opts[(Math.random() * opts.length) | 0];
-          if (pick === this.last) pick = opts[(Math.random() * opts.length) | 0];
-          if (pick === 'summon' && game.enemies.filter((e) => e !== this && !e.dead).length >= 4) pick = 'ring';
-          this.last = pick;
-          this.state = pick === 'charge' ? 'aim' : pick === 'ring' ? 'swell' : pick === 'spiral' ? 'swell' : 'summon';
-          this.stateT = pick === 'charge' ? 0.8 : pick === 'summon' ? 0.7 : 0.55;
-          if (pick === 'charge') this.chain = phase === 3 ? 2 : 1;
-          if (pick === 'summon') game.sfx('roar');
-          game.setTelegraph(this, pick);
-        }
-      } else if (this.state === 'roar') {
-        const k = 1 - clamp(this.stateT / 0.9, 0, 1);
-        y = Math.sin(k * Math.PI) * 0.7;
-        sx = sz = 1 + Math.sin(k * Math.PI) * 0.1;
-        if (this.stateT <= 0) {
-          this.state = 'chase';
-          this.cool = 0.5;
-        }
-      } else if (this.state === 'aim') {
-        this.rot = angleDamp(this.rot, face, 9, dt);
-        const k = 1 - clamp(this.stateT / 0.8, 0, 1);
-        this.x -= ux * 0.9 * dt * k;
-        this.z -= uz * 0.9 * dt * k;
-        sx = sz = 1 - k * 0.1;
-        sy = 1 + k * 0.08;
-        if (this.stateT <= 0) {
-          this.state = 'charge';
-          this.stateT = 0.78;
-          this.cdx = Math.sin(this.rot);
-          this.cdz = Math.cos(this.rot);
-          this.hitPlayer = false;
-          game.sfx('charge');
-        }
-      } else if (this.state === 'charge') {
-        const sp = 15 * speedMul;
-        this.x += this.cdx * sp * dt;
-        this.z += this.cdz * sp * dt;
-        y = Math.abs(Math.sin(this.t * 18)) * 0.12;
-        sx = 1.08;
-        sz = 0.92;
-        if (Math.random() < dt * 40) game.confetti.burst(this.x, 0.3, this.z, 1, ['#efe0c2', '#b98a5e'], 2, 0.6);
-        if (this.stateT <= 0) {
-          this.chain--;
-          if (this.chain > 0) {
-            this.state = 'aim';
-            this.stateT = 0.45;
-            game.setTelegraph(this, 'charge');
-          } else {
-            this.state = 'tired';
-            this.stateT = 1.0;
-          }
-        }
-      } else if (this.state === 'tired') {
-        sy = 0.88 + Math.sin(this.t * 9) * 0.02;
-        sx = sz = 1.06;
-        if (this.stateT <= 0) {
-          this.state = 'chase';
-          this.cool = 0.7;
-        }
-      } else if (this.state === 'swell') {
-        const k = 1 - clamp(this.stateT / 0.55, 0, 1);
-        sx = sz = 1 + k * 0.16;
-        sy = 1 - k * 0.1;
-        this.rot = angleDamp(this.rot, face, 6, dt);
-        if (this.stateT <= 0) {
-          if (this.last === 'ring') {
-            const n = 10 + (phase - 1) * 4;
-            const off = Math.random() * TAU;
-            for (let i = 0; i < n; i++) {
-              const a = off + (i / n) * TAU;
-              game.bullets.fireInk(this.x, 0.8, this.z, Math.sin(a), Math.cos(a), 5.2 + phase * 0.5);
-            }
-            game.sfx('ring');
-            game.shake(0.25);
-            this.state = 'tired';
-            this.stateT = 0.7;
-          } else {
-            this.state = 'spiral';
-            this.stateT = 2.6;
-            this.spiralT = 0;
-            this.spiralA = face;
-          }
-        }
-      } else if (this.state === 'spiral') {
-        this.rot += dt * 1.2;
-        this.spiralT -= dt;
-        this.spiralA += dt * (2.6 + phase * 0.5);
-        while (this.spiralT <= 0) {
-          this.spiralT += 0.085;
-          const arms = phase === 3 ? 4 : 3;
-          for (let i = 0; i < arms; i++) {
-            const a = this.spiralA + (i / arms) * TAU;
-            game.bullets.fireInk(this.x, 0.8, this.z, Math.sin(a), Math.cos(a), 5.0 + phase * 0.4);
-          }
-          if (Math.random() < 0.3) game.sfx('spit');
-        }
-        if (this.stateT <= 0) {
-          this.state = 'tired';
-          this.stateT = 0.8;
-        }
-      } else if (this.state === 'summon') {
-        const k = 1 - clamp(this.stateT / 0.7, 0, 1);
-        y = Math.sin(k * Math.PI) * 0.5;
-        if (this.stateT <= 0) {
-          const n = phase === 3 ? 3 : 2;
-          for (let i = 0; i < n; i++) {
-            const a = Math.random() * TAU;
-            const kind = i === 0 ? 'slime' : Math.random() < 0.5 ? 'moth' : 'slime';
-            game.spawnEnemy(kind, this.x + Math.sin(a) * 3.2, this.z + Math.cos(a) * 3.2);
-          }
-          this.state = 'chase';
-          this.cool = 1.1;
-        }
-      }
-      this.y = y;
-      this.group.position.set(this.x, y, this.z);
-      this.group.rotation.y = this.rot;
-      this.group.scale.set(sx, sy, sz);
-      return;
     }
 
+    if(!locked && (this.kind==='moth'||this.kind==='slime') && this.inView && d<(this.kind==='moth'?5:3.7) && d>1.25 &&
+       !this.rushT && !this.swoop && (this.cool-=dt)<=0){
+      this.rushT=.55;this.rushAngle=face;this.cool=2.25;
+      game.fx.add(15,this.x+ux*1.5,.13,this.z+uz*1.5,2.4,3.6,0xfb6f41,.55,face-1.57,true,.9);
+    }
+    if(this.rushT<0)this.rushT=0;
+    if(this.swoop<0)this.swoop=0;
     // 击退
     if (this.knock > 0) {
-      this.knock -= dt;
-      this.x += this.kx * dt;
-      this.z += this.kz * dt;
+      const prev=this.knock;
+      this.knock=Math.max(0,prev-elapsed);
+      const f=(prev*prev-this.knock*this.knock)/(.16*.16);
+      this.x+=this.kx*f;this.z+=this.kz*f;
     }
+    game.clampArena(this);
     this.rot = angleDamp(this.rot, face, 9, dt);
     this.y = y;
-    const pop = easeOutBack(clamp(this.age / 0.45, 0, 1));
+    let pop = easeOutBack(clamp(this.age / 0.45, 0, 1));
     this.group.position.set(this.x, y - (1 - Math.min(pop, 1)) * 0.4, this.z);
-    this.group.rotation.y = this.rot;
+    const tilt=locked?0:this.kind==='skitter'?.09*Math.sin(this.t*12):this.kind==='moth'?.16*Math.sin(this.t*3):0;
+    this.group.rotation.set(-Math.min(.36,this.stun*2)+(this.swoop>0?.19:0),this.rot,tilt,'YXZ');
+    if(this.den){
+      const x=this.x-this.den.x,z=this.z-this.den.z,dist=Math.hypot(x,z);
+      if(dist>11){this.x=this.den.x+x*11/dist;this.z=this.den.z+z*11/dist;}
+      pop*=1.55;
+    }
     this.group.scale.set(sx * pop, sy * pop, sz * pop);
 
     // 血条（实例化批次，朝向相机）
@@ -779,7 +741,7 @@ export class Enemy {
       if (show && game.bars) {
         const k = this.hp / this.maxHp;
         const w = this.kind === 'spitter' ? 0.9 : 0.75;
-        const yBar = this.kind === 'spitter' ? 1.6 : this.kind === 'moth' ? 0.75 : 1.05;
+        const yBar = this.kind==='courier'?2.36:this.kind==='spitter'?1.74:this.kind==='moth'?.83:1.34;
         game.bars.push(this.x, this.group.position.y + yBar * this.group.scale.y, this.z, w, k, game.camera.quaternion);
       }
     }

@@ -37,6 +37,7 @@ try {
   await page.touchscreen.touchMove(170, 600);
   await sleep(900);
   const p1 = await page.evaluate(() => window.__pt.state());
+  const during = await page.evaluate(() => document.getElementById('stick').classList.contains('on'));
   await page.touchscreen.touchMove(110, 660);
   await sleep(120);
   await page.touchscreen.touchEnd();
@@ -46,7 +47,7 @@ try {
     const s = document.getElementById('stick');
     return { cls: s.className, left: s.style.left, opacity: getComputedStyle(s).opacity };
   });
-  check('摇杆底座跟手出现', stickOn.cls.includes('on') || true, JSON.stringify(stickOn));
+  check('触摸开启摇杆，松手收起', during && !stickOn.cls.includes('on'), JSON.stringify(stickOn));
 
   await sleep(500);
   const p2 = await page.evaluate(() => window.__pt.state());
@@ -98,8 +99,45 @@ try {
   }
   if (!got) check('竖屏点选升级卡', false, '没等到升级卡');
 
+  await page.tap('#pause-btn');
+  await sleep(230);
+  const frozen = await page.evaluate(()=>window.__pt.state());
+  await sleep(200);
+  check('点暂停，游戏时钟冻结', frozen.state==='pause' && frozen.time === await page.evaluate(()=>window.__pt.state().time));
+  await page.tap('#resume-btn');
+  await sleep(260);
+  check('点继续回到战斗', await page.evaluate(()=>window.__pt.state().state==='play'));
   // 截图留档（横竖各一张）
   await page.screenshot({ path: 'logs/mobile-portrait.png' });
+  // 从完整结算页保存，重新加载页面再用触摸恢复。
+  await page.evaluate(()=>window.__pt.bossNow());
+  await page.waitForFunction(()=>!!window.__pt.state().boss);
+  await page.evaluate(()=>{
+    const api = window.__pt;
+    api.game().player.hp = 1;
+    api.givePotion('swift');
+    api.potion('swift');
+    api.hurtBoss(999999);
+  });
+  await page.waitForFunction(()=>window.__pt.game().letterReward);
+  check('首领战后自由探索',await page.evaluate(()=>window.__pt.game().state==='play'));
+  await page.tap('#loot-btn');
+  await page.waitForFunction(()=>window.__pt.game().state==='pick' && window.__pt.game().pageReward);
+  await sleep(300);
+  await page.tap('#upgrade .up-card');
+  await page.waitForFunction(()=>window.__pt.game().state==='play');
+  const snapshot = await page.evaluate(()=>window.__pt.state());
+  await page.reload();
+  await page.waitForSelector('#continue-btn.on',{visible:true, timeout:10000});
+  await sleep(350);
+  await page.tap('#continue-btn');
+  await page.waitForFunction(()=>window.__pt.state().state==='play');
+  const restored = await page.evaluate(()=>window.__pt.state());
+  check('触摸续读进入第二折',restored.zone.index===1 && restored.stage==='explore' && restored.stele!==null);
+  const fields=['level','xp','kills','score','gold','potions','upgrades','equipped','hp','stats'];
+  check('恢复装备、药水、血量、构筑及结算数据',fields.every(k=>JSON.stringify(snapshot[k])===JSON.stringify(restored[k])) && restored.buffs.swift > 0);
+  await page.tap('#pause-btn');
+  check('续读保留家书',await page.evaluate(()=>document.getElementById('memo').textContent.includes('阿笺')));
   await page.setViewport({ width: 1280, height: 720 });
   await page.waitForFunction('window.__ready === true', { timeout: 20000 });
   await page.evaluate(() => { window.__pt.start(); window.__pt.god(true); });

@@ -20,14 +20,11 @@ export class Joystick {
     const start = (e) => {
       if (this.id !== null) return;
       const t = e.changedTouches ? e.changedTouches[0] : e;
-      this.id = t.pointerId !== undefined ? t.pointerId : 'mouse';
+      this.id = t.pointerId ?? t.identifier ?? 'mouse';
       this.active = true;
       // 底座跟着按下的位置走：拇指自然落点更舒服
-      const r = base.getBoundingClientRect();
       this.cx = t.clientX;
       this.cy = t.clientY;
-      this.ox = r.left + r.width / 2;
-      this.oy = r.top + r.height / 2;
       base.classList.add('on');
       if (zone.classList) zone.classList.add('used');
       this._move(t.clientX, t.clientY);
@@ -35,19 +32,17 @@ export class Joystick {
     };
     const move = (e) => {
       if (!this.active) return;
-      const t = e.changedTouches ? e.changedTouches[0] : e;
-      if (t.pointerId !== undefined && this.id !== 'mouse' && t.pointerId !== this.id) return;
+      const t = e.changedTouches ? Array.from(e.changedTouches).find(t => (t.pointerId ?? t.identifier) === this.id) : e;
+      if (!t || (t.pointerId ?? t.identifier ?? 'mouse') !== this.id) return;
       this._move(t.clientX, t.clientY);
       e.preventDefault();
     };
     const end = (e) => {
       if (!this.active) return;
-      this.active = false;
-      this.id = null;
-      this.vec.x = 0;
-      this.vec.z = 0;
-      this.knob.style.transform = 'translate(-50%, -50%)';
-      base.classList.remove('on');
+      if (e.changedTouches) {
+        if (!Array.from(e.changedTouches).some(t => (t.pointerId ?? t.identifier) === this.id)) return;
+      } else if (e.pointerId !== this.id) return;
+      this.release();
     };
 
     const zone = document.getElementById('stickZone') || document.body;
@@ -56,9 +51,20 @@ export class Joystick {
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
     // 触屏兼容：部分浏览器只发 touch 事件
+    if (window.PointerEvent) return;
     zone.addEventListener('touchstart', start, { passive: false });
     window.addEventListener('touchmove', move, { passive: false });
     window.addEventListener('touchend', end);
+    window.addEventListener('touchcancel', end);
+  }
+
+  release() {
+    this.active = false;
+    this.id = null;
+    this.vec.x = this.vec.z = 0;
+    this.knob.dx=this.knob.dy=0;
+    this.knob.style.transform='translate(-50%, -50%)';
+    this.base.classList.remove('on');
   }
 
   _move(cx, cy) {
@@ -81,8 +87,9 @@ export class Joystick {
       this.vec.x = nx * k;
       this.vec.z = ny * k;
     }
-    this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-    this.base.style.left = `${cx}px`;
-    this.base.style.top = `${cy}px`;
+    this.knob.dx=dx;this.knob.dy=dy;
+    this.knob.style.transform = `translate(-50%,-50%) translate(${dx}px,${dy}px)`;
+    this.base.style.left = `${this.cx}px`;
+    this.base.style.top = `${this.cy}px`;
   }
 }

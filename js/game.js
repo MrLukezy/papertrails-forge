@@ -1,10 +1,18 @@
+import {impact,tickBuild} from './impact.js';
+import {Ground} from './ground.js';
+import {Effects3D,signatures} from './spectacle.js';
+import {buildBoundary} from './boundary.js';
 // 主循环：摇杆走位、自动攻击、区域推进、肉鸽升级、HUD、音效
 import * as THREE from 'three';
 import { TILE, PLAYER, C, R_REVEAL } from './config.js';
-import { clamp, lerp, damp, angleDamp, TAU, rng, fmtTime } from './util.js';
+import { clamp, damp, angleDamp, TAU, rng, fmtTime } from './util.js';
+import { required } from './expedition.js';
+import { Wildlife } from './wildlife.js';
+import { Weather } from './weather.js';
+import { Vista } from './vista.js';
 import { World, BIOMES } from './world.js';
-import { makePlayer, Enemy, Confetti, Bullets, Slashes, Pickups, ENEMY, BarBatch, BlobBatch } from './actors.js';
-import { paperMat, makeGlowTexture, P, part, merge, paint } from './geo.js';
+import { makePlayer, Enemy, Confetti, Bullets, Slashes, Pickups, ENEMY, BarBatch, BlobBatch, MobBatch } from './actors.js';
+import { paperMat, makeGlowTexture, P, part, merge, paint, flashMat } from './geo.js';
 import { Shots } from './shots.js';
 import { Joystick } from './joystick.js';
 import { Rogue } from './rogue.js';
@@ -16,11 +24,13 @@ import { updateCameraAndLights } from './camera.js';
 import { buildHud, updateHud, setHint, banner, toast, showTitle, drawMap, updatePointer } from './hud.js';
 import { bindInput, toggleMap, toggleNight, toggleMusic, cycleView, toggleLantern, scanHouse, lootHouse } from './input.js';
 import { installDebug } from './debug.js';
-import { Nameplates } from './nameplate.js';
-import { showRewardedAd } from './ad.js';
+import { crest } from './panel.js';
+import { InkFX } from './fx.js';
+import { Marks, Pools } from './marks.js';
+import { loadPage, savePage, restorePage, clearPage } from './bookmark.js';
+import { PATHS, pathOf, points, nextPerk, cardLabel } from './upgrades.js';
+import { canWatch, watch } from './ad.js';
 import { killXp, bossXp, applyDefense } from './balance.js';
-import { enemyGeo } from './actors.js';
-import { flashMat } from './geo.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -28,60 +38,16 @@ const NUM = (k, d) => (params.has(k) ? Number(params.get(k)) : d);
 
 export { BUILD };
 
-/** 地上的墨迹毒圈：踩上去持续掉血 */
-class Pools {
-  constructor(scene) {
-    this.scene = scene;
-    this.geo = new THREE.CircleGeometry(1, 22).rotateX(-Math.PI / 2);
-    this.list = [];
-  }
-
-  spawn(x, z, r, life = 3.2) {
-    const m = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: '#3a3152', transparent: true, opacity: 0.42, depthWrite: false }));
-    m.position.set(x, 0.06, z);
-    m.scale.setScalar(r);
-    m.renderOrder = 3;
-    this.scene.add(m);
-    this.list.push({ mesh: m, x, z, r, life, max: life, tick: 0 });
-  }
-
-  update(dt, game) {
-    for (let i = this.list.length - 1; i >= 0; i--) {
-      const p = this.list[i];
-      p.life -= dt;
-      p.mesh.material.opacity = 0.18 + 0.26 * Math.max(0, p.life / p.max);
-      p.mesh.scale.setScalar(p.r * (0.6 + 0.4 * Math.min(1, (p.max - p.life) * 3)));
-      const pl = game.player;
-      if (Math.hypot(pl.x - p.x, pl.z - p.z) < p.r) {
-        p.tick -= dt;
-        if (p.tick <= 0) { p.tick = 0.6; game.hurtPlayer(1, 'pool'); }
-      }
-      if (p.life <= 0) {
-        this.scene.remove(p.mesh);
-        p.mesh.material.dispose();
-        this.list.splice(i, 1);
-      }
-    }
-  }
-
-  clear() {
-    for (const p of this.list) {
-      this.scene.remove(p.mesh);
-      p.mesh.material.dispose();
-    }
-    this.list.length = 0;
-  }
-}
-
 class Game {
   constructor() {
     this.canvas = $('atlas');
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !window.__PT_NO_MSAA__, powerPreference: 'high-performance' });
+    window.__PT_ATTACH__?.(this.renderer);
     this.baseRatio = Math.min(window.devicePixelRatio || 1, window.__PT_DPR_CAP__ || 2);
     this.resScale = 1;
     this.renderer.setPixelRatio(this.baseRatio);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
 
@@ -122,22 +88,19 @@ class Game {
     sc.far = 60;
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.03;
-    // 低端 / 软件渲染环境：起步即降阴影分辨率，避免先卡再降档
-    if (window.__PT_LOW_END__) {
-      this.quality = 1;
-      this.renderer.shadowMap.type = THREE.PCFShadowMap;
-      this.sun.shadow.mapSize.set(512, 512);
-    }
     this.scene.add(this.sun, this.sun.target);
     this.lamp = new THREE.PointLight('#ffc45a', 0, 9, 1.6);
     this.scene.add(this.lamp);
 
     // 世界与实体
     this.world = new World(this.scene);
-    this.world.onPop = (t) => this.onTilePop(t);
+    this.vista = new Vista(this.scene);
+    this.field=new Ground(this);
+    this.wildlife = new Wildlife(this.scene,window.__PT_LOW_END__);
+    this.weather = new Weather(this.scene);
     this.playerGroup = makePlayer();
     this.scene.add(this.playerGroup);
-    this.confetti = new Confetti(this.scene);
+    this.confetti = new Confetti(this.scene, window.__PT_LOW_END__ ? 90 : 175);
     this.bullets = new Bullets(this.scene);
     this.slashes = new Slashes(this.scene);
     this.pickups = new Pickups(this.scene);
@@ -146,21 +109,28 @@ class Game {
     this.glowTex = makeGlowTexture();
     this.bars = new BarBatch(this.scene);
     this.blobs = new BlobBatch(this.scene, this.glowTex);
-    this.plates = new Nameplates(this.scene);
+
     this.checkpoints = [];
 
-    // Boss 预警贴花
-    this.telegraph = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1),
-      new THREE.MeshBasicMaterial({ color: '#c8552a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })
-    );
-    this.telegraph.rotation.x = -Math.PI / 2;
-    this.telegraph.visible = false;
-    this.telegraph.renderOrder = 5;
-    this.scene.add(this.telegraph);
-    this.teleT = 0;
-    this.teleDur = 0;
-    this.teleMode = '';
+    this.telegraph = new Marks(this.scene);
+    this.sparks=new Effects3D(this.scene,window.__PT_LOW_END__);
+    this.fx = new InkFX(this.scene,window.__PT_LOW_END__);
+    this.mobs = new MobBatch(this.scene);
+    this.playerGroup.scale.setScalar(1.22);
+    const hero = this.playerGroup.userData.body;
+    hero.material = hero.material.clone();
+    hero.material.emissive.set('#ffc070');
+    hero.material.emissiveIntensity = 0;
+    // 只调整主角在颜色通道的深度。保留模型自身遮挡、投影与碰撞，避免巨像落点吞没角色。
+    hero.material.onBeforeCompile = shader => {
+      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',
+        `float edge=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+        outgoingLight+=vec3(.55,.26,.073)*edge*edge*(.68+.32*normal.y);
+        #include <opaque_fragment>`);
+      shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
+        '#include <project_vertex>\n gl_Position.z -= 4.5 / max(1.0, gl_Position.w - 4.5);');
+    };
+    this.playerGroup.userData.blade.material = hero.material;
 
     // 玩家状态
     this.player = { x: 0, z: 0, rot: 0, hp: PLAYER.maxHp, inv: 0, attackT: 0, swing: 0, moving: false, run: false, bob: 0, dead: false };
@@ -193,7 +163,8 @@ class Game {
     this.fps = 60;
     this.frames = 0;
     this.fpsT = 0;
-    this.quality = 2;
+    this.quality = window.__PT_LOW_END__ ? 0 : (window.__PT_MOBILE__ || window.__PT_TOUCH_WEB__) ? 1 : 2;
+    this.renderer.shadowMap.enabled = this.sun.castShadow = this.quality > 0;
     this.slow = 0;
     this.log = [];
     this.lastDamageSource = '';
@@ -202,10 +173,6 @@ class Game {
     this.bindInput();
     this.resize();
     window.addEventListener('resize', () => this.resize());
-
-    // 预热：先在原点生成一圈纸片
-    this.world.update(0.016, 0, 0);
-    for (let i = 0; i < 40; i++) this.world.update(0.03, 0, 0);
 
     // 肉鸽层：纸钉、毒圈、摇杆、区域推进（要先于 HUD 建立，HUD 会读等级和血量上限）
     this.shots = new Shots(this.scene);
@@ -216,8 +183,14 @@ class Game {
     this.pendingUp = 0;
     this.rogue = new Rogue(this);
     this.buildHud();
-    this.setHint('拖动摇杆走位 · 自动攻击 · 打完区域 Boss 走进纸门进入下一折');
+    this.bookmark = loadPage();
+    if (this.bookmark) {
+      $('continue-btn').textContent = '续读 · 第 ' + (this.bookmark.zoneIndex + 1) + ' 折';
+      $('continue-btn').classList.add('on');
+    }
     this.showTitle();
+    $('ad-revive').textContent = '重燃纸灯 · 保留构筑';
+    $('halve-revive').textContent = '轻装重试 · 成长减半';
 
     this.last = performance.now();
     this.raf = requestAnimationFrame((t) => this.frame(t));
@@ -246,8 +219,6 @@ class Game {
   // ------------------------------------------------------------------ 音频（实现见 audio.js）
   initAudio() { this.audio = new AudioSys(this); }
   ensureAudio() { return this.audio.ensure(); }
-  tone(...a) { return this.audio.tone(...a); }
-  noise(...a) { return this.audio.noise(...a); }
   sfx(name) { return this.audio.sfx(name); }
   startMusic() { return this.audio.startMusic(); }
   stopMusic() { return this.audio.stopMusic(); }
@@ -256,17 +227,54 @@ class Game {
   start() {
     if (this.state !== 'title') return;
     this.state = 'play';
-    this.stateT = 0;
+    this.time = this.dayT = this.stateT = 0;
     $('title').classList.remove('on');
     this.ensureAudio();
-    if (this.actx?.state === 'suspended') this.actx.resume();
+    if (this.audio.actx?.state === 'suspended') this.audio.actx.resume();
     this.startMusic();
-    this.rogue.reset();
+    this.checkpoints = [{ x: this.player.x, z: this.player.z }];
     this.syncHearts();
-    this.setHint('拖动摇杆走位 · 攻击自动 · 找石碑圈地 · 路上有野怪 / 商人 / 纸符宝箱 · Q/E/F 嗑药', false);
-    this.banner('纸片人大冒险', '走进纸页世界 · 找到石碑才会圈出领地', 3.0);
+    this.setHint('拖动走位 · 看方向标找家书', false);
+    this.banner('阿笺失踪了', '桥那头，风吹来一封没署名的信', 2.4);
     this.sfx('wave');
     this.updateHud();
+  }
+
+  resumeBook() {
+    if (this.state !== 'title' || !this.bookmark) return;
+    this.start();
+    restorePage(this, this.bookmark);
+    this.recordPage((this.loop-1)*10+this.rogue.zoneIndex);
+    this.nextHeading();
+  }
+
+  togglePause() {
+    if (this.state !== 'play' && this.state !== 'pause') return;
+    const pause = this.state === 'play';
+    this.state = pause ? 'pause' : 'play';
+    this.keys.clear();
+    this.stick.release();
+    $('pause').classList.toggle('on', pause);
+    document.body.classList.toggle('picking', pause);
+    if (pause) {
+      const r = this.rogue;
+      $('pause-info').textContent = r.zone.sub + ' · ' + r.progress;
+      $('reach-info').textContent='纸钉 '+r.stats.range.toFixed(1)+' 步  ·  燃灯 '+r.stats.lightRadius.toFixed(1)+' 步';
+      const lineup=PATHS.map(path=>({path,n:points(path,r.taken)})).sort((a,b)=>b.n-a.n);
+      const main=lineup[0];
+      $('build-info').textContent=[
+        '硬直 '+Math.round(r.stats.stagger*1000)+' 毫秒　击退 '+r.stats.push.toFixed(2)+' 步',
+        ...[0,3].map(start=>lineup.slice(start,start+3).map(({path,n})=>path.name+' '+n+(n>=6?'★':n>=3?'✧':'')).join('　')),
+        main.n?main.path.name+' · '+(main.n>=6?'已成型':(main.n<3?3:6)+' 层')+' '+nextPerk(main.path,main.n):'首次拆信时可以自由挑选六种流派'
+      ].join('\n');
+      $('loadout').textContent = Object.values(r.equipped).filter(Boolean).map(it=>it.name).join(' · ') || '未装备纸具';
+      $('memo').textContent = r.zoneIndex ? this.lastPage || '' : '妹妹阿笺消失在墨潮里。循着她的纸灯，收回散落的十页家书。';
+      $('music-btn').textContent = this.musicOn ? '关闭音乐' : '开启音乐';
+    } else {
+      this.player.inv = Math.max(this.player.inv, 0.45);
+      if(this.audio.actx?.state==='suspended') this.audio.actx.resume?.();
+      this.startMusic();
+    }
   }
 
   /** 本局的延时回调；换局后不会再触发，避免「上一局赢了」盖到新一局上 */
@@ -292,10 +300,19 @@ class Game {
     if (this.checkpoints.length > 8) this.checkpoints.shift();
   }
 
-  /** 死亡后复活：keep=看广告保留装备/构筑；否则等级/装备/构筑随机减半 */
+  /** 死亡后复活：keep=重燃纸灯保留装备/构筑；否则等级/装备/构筑随机减半 */
   revive(keep) {
+    if (this.state !== 'dead') return;
     this.clearLater();
-    for (const e of this.enemies) if (e.group) this.scene.remove(e.group);
+    this.removeArena();
+    this.camCine = null;
+    this.rogue.arena = null;
+    this.rogue.guard=null;
+    this.telegraph.visible = false;
+    this.pendingUp = 0;
+    this.player.chill = 0;
+    this.stick.release();
+    for (const e of this.enemies) this.removeEnemy(e);
     this.enemies.length = 0;
     this.boss = null;
     this.bullets.clearInk();
@@ -309,13 +326,24 @@ class Game {
     this.player.dead = false;
     this.player.inv = 2;
     this.player.hp = this.rogue.stats.maxHp;
-    this.rogue.enterExplore(false);
+    this.rogue.retryWave=keep&&this.rogue.stage==='waves'?this.rogue.wave:0;
+    this.rogue.retryBoss = keep && this.rogue.stage === 'boss';
+    if (this.rogue.retryBoss) this.rogue.potions.heal=Math.max(1,this.rogue.potions.heal);
+    if(this.rogue.stage!=='explore') {
+      this.rogue.enterExplore(false,true);
+      this.rogue.stele.x = cp.x;
+      this.rogue.stele.z = cp.z - 6;
+      this.buildStele(this.rogue.stele);
+    } else {
+      // 探索意外倒下时保留谜题、掉落和每个已触发的遭遇。
+      this.rogue.wildT=Math.max(5,this.rogue.wildT);
+    }
     this.syncHearts();
     this.state = 'play';
     this.stateT = 0;
     $('death').classList.remove('on');
     document.body.classList.remove('picking');
-    this.banner(keep ? '广告复活 · 装备保留' : '减半复活', keep ? '装备与构筑完整保留' : '等级/装备/构筑随机减半', 2.6);
+    this.banner(keep ? '纸灯重燃' : '减半复活', this.rogue.retryBoss ? '触碑再战墨主 · 已跳过小怪' : this.rogue.retryWave ? '回到界碑 · 从第 '+this.rogue.retryWave+' 波继续' : keep ? '装备与构筑完整保留' : '等级/装备/构筑随机减半', 2.6);
     this.ensureAudio();
     this.startMusic();
     this.updateHud();
@@ -323,7 +351,9 @@ class Game {
 
   restart() {
     this.clearLater();
-    for (const e of this.enemies) this.scene.remove(e.group);
+    clearTimeout(this.toastTimer);
+    $('prompt').classList.remove('on');
+    for (const e of this.enemies) this.removeEnemy(e);
     this.enemies.length = 0;
     this.bullets.clearInk();
     this.bullets.planes.length = 0;
@@ -335,8 +365,13 @@ class Game {
     this.wave = 0;
     this.loop = 1;
     this.kills = 0;
+    this.time = this.dayT = this.autofireT = this.player.chill = 0;
+    this.log.length = 0;
+    this.stick.release();
+    this.camCine = null;
     this.score = 0;
     this.player.dead = false;
+    this.player.attackT = this.player.chill = 0;
     this.player.inv = 0;
     this.telegraph.visible = false;
     this.pendingUp = 0;
@@ -358,6 +393,13 @@ class Game {
     this.updateHud();
   }
 
+  removeEnemy(e) {
+    if (e.kind !== 'boss') return;
+    this.scene.remove(e.group);
+    e.group.userData.body.geometry.dispose();
+    e.inkMat?.dispose();
+  }
+
   spawnEnemy(kind, x, z, exact = false) {
     let ex = x;
     let ez = z;
@@ -377,9 +419,10 @@ class Game {
       }
     }
     const e = new Enemy(kind, ex, ez, this.loop);
+    e.area=this.rogue?.zoneIndex??0;
+    if(kind==='skitter')e.cool=.32;
     // 默认按玩家等级出怪（波次/野怪另有显式 setLevel 覆盖），避免低等级撞高等级怪
     e.setLevel(Math.max(1, Math.min(this.rogue ? this.rogue.zone.lv : 1, this.rogue ? this.rogue.level : 1)));
-    this.scene.add(e.group);
     this.enemies.push(e);
     this.confetti.burst(ex, 0.3, ez, kind === 'boss' ? 40 : 8, ['#2a2740', '#4a4470', '#efe0c2'], kind === 'boss' ? 7 : 3.5);
     this.updateHud();
@@ -416,7 +459,11 @@ class Game {
     this.wallAnim = null;
     if (!this.wall) return;
     this.scene.remove(this.wall);
-    this.wall.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+    this.wall.traverse(o => {
+      if (!o.isMesh) return;
+      o.geometry.dispose();
+      if (o.material.isMeshBasicMaterial) o.material.dispose();
+    });
     this.wall = null;
     this.world.keepClear = null;
   }
@@ -467,64 +514,52 @@ class Game {
     this.removeArena();
     const A = this.rogue && this.rogue.arena;
     if (!A) return;
-    const grp = new THREE.Group();
-    grp.name = 'arenaWall';
-
-    // 一圈连续的纸边矮墙（开口圆柱 + 顶部压条），比一块块立牌更像"场地边界"
-    const H = 1.2;
-    const body = new THREE.Mesh(
-      paint(new THREE.CylinderGeometry(A.r, A.r, H, 72, 1, true), '#e8d3ac'),
-      paperMat(true)
-    );
-    body.position.set(A.x, H / 2, A.z);
-    body.receiveShadow = true;
-    body.castShadow = true;
-    grp.add(body);
-
-    const rim = new THREE.Mesh(
-      paint(new THREE.TorusGeometry(A.r, 0.055, 6, 72).rotateX(Math.PI / 2), '#b98a5e'),
-      paperMat(true)
-    );
-    rim.position.set(A.x, H, A.z);
-    grp.add(rim);
-
-    // 地面上的暗环，压住纸页接缝
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(A.r - 0.75, A.r + 0.02, 72).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: '#2a1a12', transparent: true, opacity: 0.14, depthWrite: false })
-    );
-    ring.position.set(A.x, 0.045, A.z);
-    grp.add(ring);
+    const grp=buildBoundary(A,this.rogue.zoneIndex);
     grp.scale.y = 0.01; // 从地面拔起
     this.scene.add(grp);
     this.wall = grp;
     this.wallAnim = { t: 0, dir: 1 };
   }
 
-  /** 自动攻击：朝范围内最近的墨怪发纸钉，玩家只管走位 */
-  autoAttack(dt) {
-    const p = this.player;
-    const st = this.rogue.stats;
-    this.autofireT -= dt;
-    let best = null;
-    let bd = 1e9;
+  // 用实际镜头投影筛选。首领与小怪只在头顶状态栏和底栏之间参与索敌与命中。
+  markTargets() {
+    const v = this.targetPoint ||= new THREE.Vector3();
+    const height = window.innerHeight;
+    const top = window.__PT_MOBILE__ ? (window.__PT_TOP__ || 70) : 0;
+    const ymax = 1 - 2 * (top + (this.boss ? 124 : 84)) / height;
+    const bottom = window.__PT_BOTTOM__ || 0;
+    const ymin = Math.max(-.75, -1 + 2 * (bottom + 70) / height);
+    const skillLeft = 1 - 2 * 98 / window.innerWidth;
+    const skillTop = -1 + 2 * (bottom + 165) / height;
     for (const e of this.enemies) {
-      if (e.dead) continue;
-      const d = Math.hypot(e.x - p.x, e.z - p.z);
-      if (d < bd && d <= st.range) { bd = d; best = e; }
+      v.set(e.x, (e.y || 0) + (e.kind === 'boss' ? 1 : .46), e.z).project(this.camera);
+      e.inView = !e.dead && v.z > -1 && v.z < 1 && Math.abs(v.x) < .91 && v.y < ymax && v.y > ymin
+        && !(v.x > skillLeft && v.y < skillTop);
+      e.targetable = e.inView && e.age >= .14;
     }
-    if (!best) return;
-    p.rot = angleDamp(p.rot, Math.atan2(best.x - p.x, best.z - p.z), 11, dt);
-    if (this.autofireT > 0) return;
-    this.autofireT = st.cd;
-    const inv = 1 / (bd || 1);
-    const fs = this.rogue.buffs.fury > 0 ? { ...st, dmg: Math.max(1, Math.round(st.dmg * 1.5)) } : st;
-    this.shots.fire(p.x + (best.x - p.x) * inv * 0.5, p.z + (best.z - p.z) * inv * 0.5, (best.x - p.x) * inv, (best.z - p.z) * inv, fs, this);
-    p.attackT = 0.3;
-    this.sfx('swing');
   }
 
-  /** Boss 倒下后出现的纸门：走进去进入下一折 */
+  autoAttack(dt, manual=false) {
+    const p = this.player, st = this.rogue.stats;
+    this.autofireT -= dt;
+    let best = null, bd = Infinity;
+    for (const e of this.enemies) {
+      if (e.dead || !e.targetable) continue;
+      const d = Math.hypot(e.x-p.x,e.z-p.z);
+      if (d < bd && d <= st.range + (e.kind==='boss' ? .8 : 0)) { bd=d; best=e; }
+    }
+    if (!best) return false;
+    const angle = Math.atan2(best.x-p.x,best.z-p.z);
+    p.rot = manual ? angle : angleDamp(p.rot, angle, 11, dt);
+    if (!manual && this.autofireT > 0) return false;
+    this.autofireT = st.cd/(this.time<this.rogue.surgeUntil?1+st.surge:1);
+    const dx=Math.sin(angle), dz=Math.cos(angle);
+    this.shots.fire(p.x+dx*.48,p.z+dz*.48,dx,dz,st,this);
+    p.attackT=.32;p.aim=angle;p.rot=angle;
+    this.sfx('swing');
+    return true;
+  }
+
   /** 探索时立在世界里的石碑：走近它才会把这一片圈成领地 */
   buildStele(s) {
     if (!this.steleMesh) {
@@ -550,11 +585,11 @@ class Game {
       );
       ring.position.y = 0.05;
       const glow = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: makeGlowTexture(), color: '#ffc45a', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })
+        new THREE.SpriteMaterial({ map: this.glowTex, color: '#ffc45a', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })
       );
       glow.scale.set(6, 6, 1);
       glow.position.set(0, 1.7, 0);
-      // 光柱：隔着没翻开的纸页也能看见石碑在哪
+      // 光柱：从远处也能看见石碑在哪
       const beam = new THREE.Mesh(
         new THREE.CylinderGeometry(0.16, 0.62, 16, 10, 1, true),
         new THREE.MeshBasicMaterial({ color: '#ffd79a', transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, fog: false })
@@ -574,6 +609,7 @@ class Game {
   hideStele() {
     if (this.steleMesh) this.steleMesh.visible = false;
     this.nearStele = false;
+    $('hint').classList.remove('on');
     const p = $('prompt');
     if (p && p.dataset.stele === '1') {
       p.dataset.stele = '';
@@ -582,96 +618,6 @@ class Game {
   }
 
   /** 石碑呼吸 + 靠近提示 */
-  /** 萤火虫：断断续续从玩家身边飘向石碑，用来指路 */
-  buildFlies() {
-    if (this.flies) return;
-    const tex = makeGlowTexture();
-    this.flies = [];
-    for (let i = 0; i < 26; i++) {
-      const sp = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: tex, color: '#ffe6a3', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
-      );
-      sp.scale.setScalar(0.6);
-      sp.visible = false;
-      this.scene.add(sp);
-      this.flies.push({ m: sp, on: false, x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, life: 0, max: 1, seed: Math.random() * 10 });
-    }
-    this.flyT = 0.4;
-  }
-
-  spawnFly(px, pz, ux, uz, near = 0) {
-    const f = this.flies.find((q) => !q.on);
-    if (!f) return;
-    // 离石碑越近：光点越密、越靠拢、越亮；越远越稀疏分散
-    const side = (Math.random() - 0.5) * lerp(4.2, 1.3, near);
-    const ahead = 1.4 + Math.random() * lerp(7, 3.5, near);
-    f.x = px + ux * ahead - uz * side;
-    f.z = pz + uz * ahead + ux * side;
-    f.y = 0.45 + Math.random() * 0.8;
-    const sp = 1.9 + Math.random() * 1.5;
-    f.vx = ux * sp;
-    f.vz = uz * sp;
-    f.vy = (Math.random() - 0.35) * 0.3;
-    f.max = f.life = 1.9 + Math.random() * 1.8;
-    f.seed = Math.random() * 10;
-    f.near = near;
-    f.on = true;
-    f.m.visible = true;
-    f.m.scale.setScalar(lerp(0.4, 0.72, near) + Math.random() * 0.2);
-    f.m.material.opacity = 0;
-  }
-
-  updateFlies(dt) {
-    const s = this.rogue && this.rogue.stele;
-    if (!this.flies) this.buildFlies();
-    const list = this.flies;
-    // 信件线索集齐后才启用萤火虫指引（仅探索阶段）
-    if (!s || this.state !== 'play' || !this.rogue.revealed || this.rogue.stage !== 'explore') {
-      for (const f of list) {
-        if (f.on) {
-          f.on = false;
-          f.m.visible = false;
-        }
-      }
-      return;
-    }
-    const px = this.player.x;
-    const pz = this.player.z;
-    const dx = s.x - px;
-    const dz = s.z - pz;
-    const dist = Math.hypot(dx, dz) || 1;
-    const ux = dx / dist;
-    const uz = dz / dist;
-
-    // 断断续续：离石碑越近放得越密、越亮，越远越稀疏
-    const near = clamp(1 - dist / 38, 0, 1);
-    this.flyT -= dt;
-    if (this.flyT <= 0 && dist > 3.5) {
-      this.flyT = lerp(1.7, 0.45, near) + Math.random() * 0.4;
-      const n = Math.round(lerp(2, 6, near));
-      for (let i = 0; i < n; i++) this.spawnFly(px, pz, ux, uz, near);
-    }
-
-    for (const f of list) {
-      if (!f.on) continue;
-      f.life -= dt;
-      const sway = Math.sin(f.seed + f.life * 3.4) * lerp(1.6, 0.6, f.near || 0);
-      f.x += (f.vx - uz * sway) * dt;
-      f.z += (f.vz + ux * sway) * dt;
-      f.y += (f.vy + Math.sin(f.seed + f.life * 5.2) * 0.4) * dt;
-      f.m.position.set(f.x, f.y, f.z);
-      const t = 1 - f.life / f.max;
-      const fade = Math.min(1, t * 5) * Math.min(1, (1 - t) * 3.4);
-      // 一闪一闪，才像萤火虫；越近越亮
-      const flick = 0.62 + 0.38 * Math.sin(this.time * 9 + f.seed * 3.1);
-      f.m.material.opacity = Math.min(1, fade * (0.55 + 0.45 * flick) * (1 + this.world.night * 0.35) * (1 + (f.near || 0) * 0.5));
-      if (f.life <= 0 || Math.hypot(f.x - s.x, f.z - s.z) < 2.2) {
-        f.on = false;
-        f.m.visible = false;
-      }
-    }
-  }
-
   updateStele(dt) {
     const s = this.rogue && this.rogue.stele;
     const m = this.steleMesh;
@@ -696,7 +642,7 @@ class Game {
     if (!p) return;
     if (d < 7.5) {
       this.nearStele = true;
-      p.textContent = d < 3.2 ? '石碑亮了 · 正在圈地…' : '走近石碑 · 圈定领地';
+      p.textContent = this.rogue.locked ? '石碑封印中 · 返回'+required(this.rogue).name : d < 3.6 ? '触碰印记，唤醒墨主' : '碑旁传来脚步声';
       p.dataset.stele = '1';
       p.classList.add('on');
     } else if (this.nearStele) {
@@ -732,7 +678,7 @@ class Game {
       stall.castShadow = true;
       stall.receiveShadow = true;
       const lantern = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: makeGlowTexture(), color: '#ffc45a', transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending })
+        new THREE.SpriteMaterial({ map: this.glowTex, color: '#ffc45a', transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending })
       );
       lantern.scale.set(3.2, 3.2, 1);
       lantern.position.set(0, 2.1, 0.6);
@@ -751,7 +697,7 @@ class Game {
     if (this.state === 'shop') this.closeShop();
   }
 
-  /** 宝箱 + 三张纸符：踩亮全部纸符才开箱 */
+  /** 奇观前的机关匣，与谜题共用一个交互点 */
   buildPuzzle(pz) {
     this.hidePuzzle();
     const grp = new THREE.Group();
@@ -772,34 +718,16 @@ class Game {
     lid.position.set(0, 0.63, -0.36);
     lid.castShadow = true;
     const glow = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: makeGlowTexture(), color: '#ffc45a', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
+      new THREE.SpriteMaterial({ map: this.glowTex, color: '#ffc45a', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
     );
     glow.scale.set(3.4, 3.4, 1);
     glow.position.set(0, 0.9, 0);
     chest.add(body, lid, glow);
     chest.position.set(pz.x, 0, pz.z);
     grp.add(chest);
-    const runes = [];
-    for (const r of pz.runes) {
-      const rm = new THREE.Mesh(
-        merge([
-          part(P.box, '#e8d3ac', { y: 0.05, sx: 0.9, sy: 0.1, sz: 0.9, ry: Math.PI / 4 }),
-          part(P.box, '#3a3152', { y: 0.11, sx: 0.4, sy: 0.03, sz: 0.4, ry: Math.PI / 4 }),
-        ]),
-        paperMat(true)
-      );
-      rm.position.set(r.x, 0, r.z);
-      const rg = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: makeGlowTexture(), color: '#ffc45a', transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending })
-      );
-      rg.scale.set(1.8, 1.8, 1);
-      rg.position.set(r.x, 0.5, r.z);
-      grp.add(rm, rg);
-      runes.push({ mesh: rm, glow: rg });
-    }
     this.scene.add(grp);
     this.puzzleMesh = grp;
-    this.puzzleMesh.userData = { chest, lid, glow, runes };
+    this.puzzleMesh.userData = { chest, lid, glow };
   }
 
   hidePuzzle() {
@@ -812,7 +740,7 @@ class Game {
     this.puzzleMesh = null;
   }
 
-  /** 商人灯笼 / 纸符呼吸 / 开箱动画 */
+  /** 商人灯笼与开箱动画 */
   updateWorldProps(dt) {
     const night = this.world.night;
     const m = this.merchantMesh;
@@ -824,16 +752,6 @@ class Game {
     const pm = this.puzzleMesh;
     if (pm && pz) {
       const u = pm.userData;
-      for (let i = 0; i < pz.runes.length; i++) {
-        const r = pz.runes[i];
-        const v = u.runes[i];
-        if (r.on) {
-          v.glow.material.opacity = 0.5 + 0.2 * Math.sin(r.t * 4);
-          v.mesh.position.y = 0.06 + Math.sin(r.t * 2.4) * 0.04;
-        } else {
-          v.glow.material.opacity = 0.1 + 0.08 * Math.sin(r.t * 2 + i);
-        }
-      }
       if (pz.open) {
         u.lid.rotation.x = Math.min(1.9, u.lid.rotation.x + dt * 3);
         u.glow.material.opacity = 0.5 + 0.2 * Math.sin(pz.t * 3);
@@ -857,6 +775,7 @@ class Game {
     if (!m) return;
     $('shop-gold').textContent = `◉ ${this.rogue.gold}`;
     const box = $('shop-list');
+    const assistance = !this.rogue.giftUsed ? '旅人赠礼 · 本局限一件' : canWatch(this,'shop') ? '看视频领此物 · 本折限一次' : '金币不足';
     box.innerHTML = m.stock.map((s, i) => {
       if (s.type === 'gear') {
         const it = s.item;
@@ -867,7 +786,7 @@ class Game {
           <b>${it.name}</b>
           <i>${itemStatLine(it)}</i>
           <em>${s.sold ? '已售' : `◉ ${it.price}`}</em>
-          ${ad ? '<small class="ad-hint">金币不足 · 看广告免费拿</small>' : ''}
+          ${ad ? `<small class="ad-hint">${assistance}</small>` : ''}
         </button>`;
       }
       const p = POTIONS[s.kind];
@@ -877,7 +796,7 @@ class Game {
         <b>${p.icon} ${p.name}</b>
         <i>${p.desc}</i>
         <em>${s.sold ? '已售' : `◉ ${p.price}`}</em>
-        ${ad ? '<small class="ad-hint">金币不足 · 看广告免费拿</small>' : ''}
+        ${ad ? `<small class="ad-hint">${assistance}</small>` : ''}
       </button>`;
     }).join('');
     box.querySelectorAll('.shop-card').forEach((b) => {
@@ -888,7 +807,26 @@ class Game {
         if (!s || s.sold) return;
         const price = s.type === 'gear' ? s.item.price : POTIONS[s.kind].price;
         if (this.rogue.gold < price) {
-          showRewardedAd(() => { if (this.rogue.grantFree(i)) this.refreshShop(); }, () => this.toast('广告未看完'));
+          if (!this.rogue.giftUsed) {
+            if (this.rogue.grantFree(i)) {
+              this.rogue.giftUsed = true;
+              this.refreshShop();
+            }
+            return;
+          }
+          const merchant=this.rogue.merchant;
+          if(!canWatch(this,'shop'))return;
+          // 缺金商品要二次确认，避免浏览货架时误播。
+          if(merchant.confirm!==i) {
+            merchant.confirm=i;
+            this.refreshShop();
+            $('shop-list').children[i].querySelector('.ad-hint').textContent='再点一次 · 看完视频领取';
+            return;
+          }
+          merchant.confirm=null;
+          watch(this,'shop',()=>this.state==='shop' && merchant===this.rogue.merchant && !s.sold,
+            ()=>{this.rogue.grantFree(i);this.refreshShop();},
+            msg=>{this.refreshShop();$('shop-list').children[i].querySelector('.ad-hint').textContent=msg;});
         }
       });
     });
@@ -906,47 +844,113 @@ class Game {
   }
 
   /** 升级三选一 */
-  offerUpgrade() {
+  addTrailReward() {
+    this.rogue.addGold(18);
+    this.setHint('信封里有 18 金 · 找裁云婆婆辨认红线');
+    this.confetti.burst(this.player.x,.7,this.player.z,18,['#ffd860','#fff3b0'],4);
+    this.offerUpgrade(null,true);
+  }
+
+  offerUpgrade(page = null,opening=false) {
     if (this.state !== 'play') {
       // 连着升两级时先记下来，选完这一张再补
       this.pendingUp = (this.pendingUp || 0) + 1;
       return;
     }
+    this.opening=opening;
+    this.pageReward = page;
+    this.rerolled = false;
     this.offer = this.rogue.rollOffer(3);
+    if (!this.offer.length) {
+      this.rogue.addGold(25);
+      if (page) { if(this.rogue.unread[0]===page)this.rogue.unread.shift();this.lastPage=page.story;this.nextHeading();savePage(this); }
+      return;
+    }
     this.state = 'pick';
     this.stateT = 0;
     this.renderUpgrade();
-    this.sfx('pickup');
+    this.sfx('pick');
   }
 
-  /** 渲染当前三选一（供首次与看广告刷新共用） */
+  /** 渲染当前三选一（供首次与免费换牌共用） */
   renderUpgrade() {
+    const r = this.rogue, reward = this.pageReward;
+    $('upgrade-title').textContent = reward ? reward.chapter + ' · 第 ' + r.zoneIndex + ' 页' : Object.keys(r.taken).length ? '添一笔' : '选择起手折法';
+    $('story').textContent = reward ? reward.story : !Object.keys(r.taken).length ? '「哥，如果我没回家，去问桥那头缝灯的婆婆。」' : '';
+    $('reroll-ad').textContent = this.opening ? (this.rerolled?'切换 · 飞羽 / 朱砂 / 霜灯':'切换 · 震山 / 鸣雷 / 星环') : !this.rerolled ? '换一组 · 本次免费' : canWatch(this,'reroll') ? '看视频 · 额外换一组' : '本次已换过';
+    const chapter=$('chapter-ad');
+    chapter.classList.toggle('on',!!reward && canWatch(this,'chapter'));
+    chapter.textContent='看视频领 30 金';
     const box = $('upgrade-list');
     box.innerHTML = this.offer.map((u, i) => `
-      <button class="up-card" data-i="${i}" type="button">
+      <button class="up-card" style="--rc:${pathOf(u.id)?.color || '#916129'}" data-i="${i}" type="button">
         <span class="up-ico">${u.icon}</span>
         <b>${u.name}</b>
         <i>${u.desc}</i>
-        <em>按 ${i + 1}</em>
+        <em>${cardLabel(u, r.taken)}</em>
+        <small>${this.perkHint(u)}</small>
       </button>`).join('');
     box.querySelectorAll('.up-card').forEach((b) => {
+      if (!window.__PT_MOBILE__) {
+        const icon=b.querySelector('.up-ico'), cv=document.createElement('canvas');
+        icon.textContent='';
+        cv.width=cv.height=104;
+        const path=pathOf(this.offer[Number(b.dataset.i)].id);
+        crest(cv.getContext('2d'),52,50,46,path?.name,path?.color||'#75523b');
+        icon.appendChild(cv);
+      }
       b.addEventListener('click', () => this.chooseUpgrade(Number(b.dataset.i)));
     });
     const info = $('upgrade-level');
-    if (info) info.textContent = `第 ${this.rogue.level} 级 · 已拿 ${Object.keys(this.rogue.taken).length} 项`;
+    if (info) info.textContent = this.opening?'六种流派任选 · 可来回切换':reward ? '选好折法 · 去'+r.zone.name+'找'+r.goal.name : `等级 ${r.level} · 纸钉 ${r.stats.range.toFixed(1)} 步`+(r.stats.picks<4?' · 选牌后 +0.4':' · 同系 3 / 6 层成型');
     $('upgrade').classList.add('on');
     document.body.classList.add('picking');
   }
 
-  /** 看广告刷新肉鸽三选一 */
+  perkHint(u) {
+    const path = pathOf(u.id);
+    if (!path) return '通用 · 不计入流派层数';
+    const n = points(path, this.rogue.taken) + 1;
+    if (n > 6) return '已成型 · '+path.perks[1];
+    if(n===1 && path.name==='鸣雷')return '每三轮命中落雷，跳向邻敌';
+    if(n===1 && path.name==='震山')return '前三层对首领每层增伤 13%';
+    if(n===1 && path.name==='星环')return '飞星绕身，撞击敌人造成伤害';
+    return (n === 3 || n === 6 ? '激活 · ' : (n < 3 ? 3 : 6) + ' 层 · ') + nextPerk(path,n);
+  }
+
   rerollUpgradeAd() {
-    if (this.state !== 'pick') return;
-    showRewardedAd(() => {
-      this.offer = this.rogue.rollOffer(3);
+    if(this.state!=='pick')return;
+    const hand=this.offer;
+    const swap=()=>{
+      this.rerolled=this.opening?!this.rerolled:true;
+      this.offer=this.rogue.rollOffer(3,hand);
       this.renderUpgrade();
-      this.toast('已刷新三选一');
-      this.sfx('pickup');
-    }, () => this.toast('广告未看完 · 未刷新'));
+      this.sfx('pick');
+    };
+    if(this.opening||!this.rerolled)swap();
+    else watch(this,'reroll',()=>this.state==='pick' && this.offer===hand,swap,
+      ()=>{ $('reroll-ad').textContent='重试看视频换牌'; });
+  }
+
+  chapterBonus(){
+    const page=this.pageReward;
+    if(this.state!=='pick'||!page)return;
+    watch(this,'chapter',()=>this.state==='pick' && this.pageReward===page,()=>{
+      this.rogue.gold+=30;
+      this.renderUpgrade();
+      $('upgrade-level').textContent='已收下 30 金 · 去'+this.rogue.zone.name+'找'+this.rogue.goal.name;
+      this.sfx('chain');
+    },msg=>{$('upgrade-level').textContent=msg;});
+  }
+
+  rescuePack(){
+    const death=this.deathId;
+    watch(this,'supply',()=>this.state==='dead' && this.deathId===death,()=>{
+      this.rogue.potions.heal+=2;
+      this.rogue.potions.fury++;
+      this.revive(true);
+      this.toast('驿站补给 · 回血药 ×2 · 增伤药 ×1');
+    },msg=>{ $('death-info').textContent=msg; });
   }
 
   chooseUpgrade(i) {
@@ -954,17 +958,34 @@ class Game {
     const u = this.offer[i];
     if (!u) return;
     this.rogue.pick(u);
+    if (this.pageReward) {
+      if(this.rogue.unread[0]===this.pageReward)this.rogue.unread.shift();
+      this.lastPage = this.pageReward.story;
+      this.nextHeading();
+      this.pageReward = null;
+      savePage(this);
+    }
+    this.player.inv = Math.max(this.player.inv, 0.45);
     $('upgrade').classList.remove('on');
     document.body.classList.remove('picking');
     this.state = 'play';
     this.stateT = 0;
     this.syncHearts();
-    this.sfx('win');
+    this.sfx('chain');
     this.updateHud();
     if (this.pendingUp > 0) {
       this.pendingUp--;
-      this.later(80, () => this.offerUpgrade());
+      this.offerUpgrade();
     }
+  }
+
+  nextHeading() {
+    const r=this.rogue;
+    this.checkpoints=[{x:this.player.x,z:this.player.z}];
+    r.stop.depart=true;
+    this.banner('下一站 · '+r.zone.name,r.unread.length?'可自由探索 · 点行程领取家书':'循着来信去找'+r.goal.name,3.5);
+    this.setHint('点左上「行程」可追踪驿客、房屋和奇遇');
+    this.updatePointer();
   }
 
   /** 心数随生命上限变化 */
@@ -979,25 +1000,53 @@ class Game {
   }
 
   // ------------------------------------------------------------------ 战斗
-  /** 手动补一发（桌面空格 / 右下按钮）：自动攻击之外的小加成，不改变主节奏 */
   tryAttack() {
-    const p = this.player;
     if (this.state !== 'play') return false;
-    const st = this.rogue.stats;
-    let best = null;
-    let bd = 1e9;
-    for (const e of this.enemies) {
-      if (e.dead) continue;
-      const d = Math.hypot(e.x - p.x, e.z - p.z);
-      if (d < bd) { bd = d; best = e; }
+    this.markTargets();
+    return this.autoAttack(0,true);
+  }
+
+  // 主动灯印可在摇杆移动中释放，弹幕消除、短暂无敌和伤害使用同一判定时刻。
+  releaseLight() {
+    if (this.state!=='play' || this.lightCd>0 || this.rogue.stage==='clear') return false;
+    const p=this.player, stats=this.rogue.stats;
+    this.markTargets();
+    const type=stats.ward?'ice':stats.flare?'fire':stats.volley?'feather':'base';
+    this.lightCd=stats.sealCd;
+    if(stats.eclipse)this.rogue.eclipseUntil=this.time+4;
+    $('hint').classList.remove('on');
+    p.inv=Math.max(p.inv,stats.ward?1.12:.55);
+    const radius=stats.lightRadius, r2=radius*radius;
+    const ink=this.bullets.inks;
+    for(let i=ink.length-1; i>=0; i--) {
+      const b=ink[i];
+      if ((b.x-p.x)**2+(b.z-p.z)**2 > r2) continue;
+      this.bullets.freeInk.push(b);
+      ink[i]=ink[ink.length-1];ink.pop();
     }
-    if (!best) return false;
-    const dx = (best.x - p.x) / (bd || 1);
-    const dz = (best.z - p.z) / (bd || 1);
-    p.rot = Math.atan2(dx, dz);
-    this.shots.fire(p.x + dx * 0.5, p.z + dz * 0.5, dx, dz, st, this);
-    p.attackT = 0.3;
-    this.sfx('swing');
+    this.fx.seal(p.x,p.z,type,radius,stats.dominant?.tint);
+    this.shake(.35);
+    this.sfx('seal');
+    this.hitStop=.057;
+    this.sealFlash=.39;
+    for(const e of this.enemies) {
+      if(e.dead || !e.targetable) continue;
+      const x=e.x-p.x,z=e.z-p.z,d=Math.hypot(x,z);
+      if (d>radius) continue;
+      const hp=e.hp;
+      const bonus=(stats.flare?2:0)+(stats.volley?1:0);
+      const counter = e.kind==='boss' && e.state==='tired' ? Math.round(e.maxHp*.08) : 0;
+      e.damage(stats.dmg*(5+bonus)+counter,x/(d||1),z/(d||1),this);
+      if(e.hp>=hp)continue;
+      impact(this,e,x/(d||1),z/(d||1),stats,1.6+.35*(10-stats.sealCd));
+      if (counter) {
+        this.sfx('crit');
+        this.toast('破绽反击 · 燃灯重创墨主');
+      }
+      this.fx.hit(e,hp-e.hp,false);
+      if (stats.ward) e.slowT=Math.max(e.slowT||0,1.65);
+    }
+    this.updateHud();
     return true;
   }
 
@@ -1016,16 +1065,32 @@ class Game {
     const lv = this.rogue ? this.rogue.level : 1;
     const real = srcLv ? applyDefense(n, srcLv, lv) : n;
     if (real <= 0) return;
+    if (this.rogue.stats.ward && this.rogue.wardT <= 0 && src !== 'debug') {
+      this.rogue.wardT = 10;
+      this.wardFlash=.08;this.sparks.burst(p.x,p.z,0x61eaff,4);
+      p.inv = 0.9;
+      this.confetti.burst(p.x,0.6,p.z,14,['#8de9f5','#ffffff'],4);
+      this.toast('霜灯护身');
+      this.sfx('ward');
+      this.fx.wave(p.x,p.z,1.8,0x85f2ff);
+      return;
+    }
+    this.delayedHp=Math.max(p.hp,this.delayedHp||0);
+    this.hpHold=.24;this.healthFlash=.14;
     p.hp = Math.max(0, p.hp - real);
     p.inv = 1.0;
     this.lastDamageSource = src;
+    this.fx.wave(p.x,p.z,1.15,0xff4935);
     this.sfx('hurt');
+    this.hurtFlash=.38;
     this.shake(0.35);
     this.confetti.burst(p.x, 0.6, p.z, 10, ['#c8552a', '#fbf6ea'], 4.5);
     this.updateHud();
     if (p.hp <= 0) {
       p.dead = true;
       this.state = 'dead';
+      this.deathId=(this.deathId||0)+1;
+      $('ad-supply').classList.toggle('on',canWatch(this,'supply'));
       this.stateT = 0;
       this.stopMusic();
       this.sfx('lose');
@@ -1036,37 +1101,61 @@ class Game {
 
   onEnemyKilled(e) {
     this.kills++;
+    const exitKind=e.kind==='boss'||e.den?3:e.kind==='moth'?1:e.kind==='spitter'?2:e.rare??0;
+    this.sparks.burst(e.x,e.z,e.kind==='boss'?signatures[this.rogue.zoneIndex][1]:[0xd7794c,0xf1caff,0x9980d2,0xffb629][exitKind],exitKind,e.kind==='boss'||!!e.den);
     this.score += e.def.score;
-    this.sfx('kill');
     const big = e.kind === 'boss';
+    if (!big) {
+      this.chain = this.chainT > 0 ? this.chain+1 : 1;
+      this.chainT = 2.8;
+      this.sfx('kill');
+      if (this.chain % 5 === 0) {
+        this.sfx('chain');
+        this.fx.wave(e.x,e.z,1.85);
+        this.lightCd = Math.max(0,this.lightCd-1.5);
+      }
+    }
     this.confetti.burst(e.x, 0.6 + e.y, e.z, big ? 160 : 22, big ? ['#2a2740', '#4a4470', '#c8552a', '#d9a441', '#fbf6ea'] : ['#2a2740', '#4a4470', '#fbf6ea'], big ? 10 : 5.5, big ? 1.4 : 1);
     this.shake(big ? 0.9 : 0.16);
-    // 金币 + 随机掉落（野怪掉率更高；Boss 只给金币）
+    if (e.minion) return;
+    // 召唤物不重复结算经验与物品。
     for (const ev of this.rogue.onKill(e)) {
       if (ev.type === 'gold') this.confetti.burst(e.x, 0.7, e.z, big ? 26 : 6, ['#d9a441', '#ffc45a'], big ? 7 : 3.5, 0.9);
       else if (ev.type === 'gear') this.rogue.equipItem(ev.item);
       else if (ev.type === 'potion') this.rogue.addPotion(ev.kind);
     }
     if (big) {
+      this.fx.wave(e.x,e.z,5.6);
       this.hitStop = 0.12;
       this.sfx('bossdie');
-      for (const m of this.enemies) if (m !== e && !m.dead) m.kill(this);
+      for (const m of this.enemies) if (m !== e) m.dead = true;
       this.bullets.clearInk();
       this.pools.clear();
       this.telegraph.visible = false;
       this.boss = null;
       this.rogue.bossDefeated();
-      this.rogue.addXp(bossXp(this.rogue.level));
-      this.later(1200, () => this.rogue && this.rogue.offerBossReward && this.rogue.offerBossReward());
+      this.rogue.addXp(bossXp(this.rogue.level), false);
       this.updateHud();
       return;
     }
-    this.rogue.addXp(killXp(e.lv || 1, this.rogue.level));
-    if (this.rogue.stats.lifesteal && this.kills % 5 === 0 && this.player.hp < this.rogue.stats.maxHp) {
+    if (!this.rogue.firstChoice && this.rogue.zoneIndex === 0 && !e.wild && ++this.rogue.killsHere === 3) {
+      this.rogue.firstChoice = true;
+      if (!Object.keys(this.rogue.taken).length) this.offerUpgrade();
+    }
+    const xp=Math.max(1,Math.round(killXp(e.lv || 1,this.rogue.level)*(e.rewardScale??1)));
+    if(e.site)(e.site.kills??=[]).push({x:e.x,z:e.z});
+    if(e.wild && !this.player.moving) {
+      // 站着击败最后一个追来的敌人，也要离开原地后才结算经验。
+      this.rogue.wildXP+=xp;
+      this.rogue.wildX=this.player.x;this.rogue.wildZ=this.player.z;
+      this.toast('墨迹已散 · 走出几步收取经验');
+    }else this.rogue.addXp(xp);
+    if (this.rogue.stats.lifesteal && this.kills % (10 - 2 * this.rogue.stats.lifesteal) === 0 && this.player.hp < this.rogue.stats.maxHp) {
       this.player.hp = Math.min(this.rogue.stats.maxHp, this.player.hp + 1);
+      this.fx.wave(this.player.x,this.player.z,1.22,0x7bffd2);
       this.updateHud();
     }
-    if (Math.random() < 0.14 + (this.rogue.stats.luck || 0) && this.player.hp < this.rogue.stats.maxHp) {
+    if (Math.random() < 0.065 + (this.rogue.stats.luck || 0) * 0.08 && this.player.hp < this.rogue.stats.maxHp) {
       this.pickups.spawn(e.x, e.z);
     }
     this.log.push({ t: this.time, ev: 'kill', kind: e.kind });
@@ -1074,7 +1163,8 @@ class Game {
   }
 
   onBossPhase(phase) {
-    this.banner(phase === 2 ? '它认真了' : '它还留着余力', phase === 2 ? '弹幕加密 · 冲撞连发 · 召唤增援' : '试探性出手', 2.2);
+    this.banner(phase === 3 ? '最后一笔' : this.boss.name + ' · 变招', this.boss.sub==='slimeking'?'预判落点 · 急停反跑，避开残墨':this.rogue.zone.bossSub, 1.55);
+    this.pools.clear();
     this.sfx('roar');
     this.shake(0.45);
     this.confetti.burst(this.boss.x, 1.4, this.boss.z, 40, ['#2a2740', '#4a4470', '#c8552a'], 8, 1.2);
@@ -1084,19 +1174,22 @@ class Game {
 
   setTelegraph(boss, mode) {
     this.teleMode = mode;
-    this.teleT = 0;
-    this.teleDur = mode === 'charge' ? (boss.state === 'aim' ? 0.8 : 0.45) : 0.55;
-    this.telegraph.visible = mode === 'charge';
+    this.telegraph.update(boss, this.player, this.rogue);
   }
 
-  victory() {
+  victory(seconds=this.time) {
     if (this.state !== 'play') return;
     this.state = 'win';
+    clearPage();
+    const answers=this.rogue.tales.filter(Boolean);
+    const ties=answers.filter(a=>a==='a').length;
+    const epilogue=!answers.length?'':ties*2>=answers.length?' 窗外挂满了驿客寄来的红线，一直牵到门前。':' 门前停着一群纸鸟，每一只都带回一位驿客的梦。';
+    $('ending').textContent = this.rogue.zone.story + epilogue;
     this.stateT = 0;
     this.stopMusic();
     this.sfx('win');
     $('death').classList.remove('on');
-    $('win-info').textContent = `十折通关 · 击败 ${this.kills} · 等级 ${this.rogue.level} · 用时 ${fmtTime(this.time)}`;
+    $('win-info').textContent = `十折通关 · 击败 ${this.kills} · 等级 ${this.rogue.level} · 用时 ${fmtTime(seconds)}`;
     $('win').classList.add('on');
     this.log.push({ t: this.time, ev: 'win' });
   }
@@ -1105,11 +1198,15 @@ class Game {
     if (this.state !== 'win') return;
     this.clearLater();
     this.loop++;
+    this.player.inv=this.player.attackT=this.autofireT=this.player.chill=0;
+    this.shots.clear();
+    this.pendingUp = 0;
     this.wave = 0;
     this.state = 'play';
     this.stateT = 0;
-    this.rogue.zoneIndex = 0;
-    this.rogue.applyZone(true); // 新周目也随机出生点
+    this.rogue.reset();
+    this.checkpoints = [{ x: this.player.x, z: this.player.z }];
+    this.kills = this.score = this.time = 0; // 新周目也随机出生点
     this.player.hp = this.rogue.stats.maxHp;
     this.syncHearts();
     $('win').classList.remove('on');
@@ -1124,10 +1221,6 @@ class Game {
     this.shakeT = 0.28;
   }
 
-  onTilePop(t) {
-    if (!this.input.slow) this.sfx('pop');
-  }
-
   // ------------------------------------------------------------------ 小地图
   drawMap() { return drawMap(this); }
 
@@ -1135,13 +1228,14 @@ class Game {
   resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    this.invalidated = true;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // 竖屏横向视野更窄，稍微开一点 fov，别把左右两侧的怪裁掉
     const portrait = w / h < 0.8;
     this.camera.fov = portrait ? 52 : 40;
     this.camera.updateProjectionMatrix();
-    // 竖屏镜头拉得远，翻牌半径也要跟着大一点，不然画面边缘全是没翻开的纸
+    // 竖屏镜头更远，提前准备远景植被。
     if (this.world) {
       this.world.revealR = portrait ? 8.0 : 6.5;
       this.world.presentR = portrait ? 11.5 : 10.0;
@@ -1150,37 +1244,34 @@ class Game {
 
   frame(now) {
     this.raf = requestAnimationFrame((t) => this.frame(t));
-    let dt = (now - this.last) / 1000;
+    if (this.hidden) { this.last = now; return; }
+    let dt = Math.max(0, (now - this.last) / 1000);
     this.last = now;
     if (dt > 0.1) dt = 0.1;
+    if (this.state !== 'play') {
+
+      // 静态弹层仅重画变化的 HUD，网页端只补齐首帧。
+      if (this.stillState !== this.state || this.invalidated || window.__PT_DIRTY__?.()) {
+        this.stillState = this.state;
+        this.invalidated = false;
+        this.renderer.render(this.scene, this.camera);
+      }
+      return;
+    }
+    this.stillState = '';
     this.frames++;
     this.fpsT += dt;
-    // 瞬时帧率 + 卡顿跳变计数（dt>25ms 记一次 jump），4Hz 刷新展示
-    const rawMs = dt * 1000;
-    this._instMs = (this._instMs || 16) * 0.7 + rawMs * 0.3;
-    if (rawMs > 25) this._jumpCnt = (this._jumpCnt || 0) + 1;
-    this._jumpT = (this._jumpT || 0) + dt;
-    if (this._jumpT >= 1) { this._jumpLast = this._jumpCnt || 0; this._jumpCnt = 0; this._jumpT = 0; }
-    this._fpsUiT = (this._fpsUiT || 0) + dt;
-    if (this._fpsUiT >= 0.25) {
-      this._fpsUiT = 0;
-      const fe = $('fps');
-      if (fe) {
-        const label = `FPS ${Math.round(1000 / this._instMs)} · ${Math.round(this._instMs)}ms · jump ${this._jumpLast || 0}`;
-        if (fe.textContent !== label) fe.textContent = label;
-      }
-    }
     // 动态分辨率控制（0.8s 一拍，滞回防抖）
     this._ema = (this._ema || 16) * 0.9 + dt * 1000 * 0.1;
     this._rsT = (this._rsT || 0) + dt;
     if (this._rsT > 0.8) {
       this._rsT = 0;
-      // 分辨率兜底地板：真机保高清 0.85；软件渲染（模拟器/SwiftShader，仅开发环境）允许 0.6 保帧率
-      const floor = window.__PT_SOFTWARE__ ? 0.6 : 0.85;
+      // 手机、桌面和软件渲染分别设分辨率下限，HUD 保持独立清晰度。
+      const floor = window.__PT_SOFTWARE__ ? 0.65 : (window.__PT_MOBILE__ || window.__PT_TOUCH_WEB__) ? 0.74 : 0.85;
       if (this._ema > 18.5 && this.resScale > floor) {
         this.resScale = Math.max(floor, this.resScale - 0.07);
         this.applyRes();
-      } else if (this._ema < 16.0 && this.resScale < 1) {
+      } else if (this._ema < 17.1 && this.resScale < 1) {
         this.resScale = Math.min(1, this.resScale + 0.05);
         this.applyRes();
       }
@@ -1200,7 +1291,7 @@ class Game {
       this.adaptQuality();
       // 右上角实时帧率（网页 DOM / 小游戏 Canvas HUD 共用同一数据源）
       const fe = $('fps');
-      if (fe) {
+      if (fe && params.has('test') && !window.__PT_MOBILE__) {
         const label = `FPS ${Math.round(this.fps)} · ${Math.round(1000 / this.fps)}ms`;
         if (fe.textContent !== label) fe.textContent = label;
       }
@@ -1210,20 +1301,12 @@ class Game {
 
   /** 自适应画质：帧率持续低于目标时逐级降低阴影与像素比（目标 60fps） */
   adaptQuality() {
-    if (this.state !== 'play' || this.fps > 52 || this.time < 2) return;
+    if (this.state !== 'play' || this.fps > 52 || this.time < 2) { this.slow = 0; return; }
     this.slow = (this.slow || 0) + 1;
     if (this.slow < 2) return;
     this.slow = 0;
     if (this.quality === 2) {
       this.quality = 1;
-      this.applyRes();
-      this.renderer.shadowMap.type = THREE.PCFShadowMap;
-      this.sun.shadow.mapSize.set(512, 512);
-      if (this.sun.shadow.map) {
-        this.sun.shadow.map.dispose();
-        this.sun.shadow.map = null;
-      }
-      this.resize();
     } else if (this.quality === 1) {
       this.quality = 0;
       this.renderer.shadowMap.enabled = false;
@@ -1240,19 +1323,14 @@ class Game {
   }
 
   step(dt) {
-    // ---- 选构筑 / 逛商店时暂停玩法：时间、怪、子弹、毒圈、道具全部冻住 ----
-    // 但让纸片继续翻面并重绘，避免暂停背景是半成品
-    if (this.state === 'pick' || this.state === 'shop') {
-      this.world.update(dt, this.player.x, this.player.z, this.camera, this.boss);
-      this.updateWall(dt);
-      this.renderer.render(this.scene, this.camera);
-      return;
-    }
+    if (this.state !== 'play') return;
     if (this.hitStop > 0) {
       this.hitStop -= dt;
       dt *= 0.15;
     }
     this.time += dt;
+    this.lightCd = Math.max(0,this.lightCd-dt);
+    this.chainT = Math.max(0,this.chainT-dt);
     this.stateT += dt;
     // ---- 昼夜循环：170 秒一圈（白昼 95s / 黄昏 20s / 夜 35s / 黎明 20s）----
     this.dayT = (this.dayT || 0) + dt;
@@ -1268,7 +1346,11 @@ class Game {
     }
     const p = this.player;
 
+    p.prevX = p.x;
+    p.prevZ = p.z;
+    this.leadScale = .41 / Math.max(dt,.005);
     // ---- 玩家移动：摇杆为主，WASD 仅作桌面兜底 ----
+    p.chill = Math.max(0, (p.chill || 0) - dt);
     const K = this.keys;
     let mx = this.stick.vec.x;
     let mz = this.stick.vec.z;
@@ -1285,7 +1367,7 @@ class Game {
       if (len > 0.06) {
         const mods = this.rogue.stats;
         const swift = this.rogue.buffs.swift > 0 ? 1.35 : 1;
-        speed = PLAYER.walk * mods.move * swift * Math.min(1, len) * (K.has('shift') ? 1.5 : 1);
+        speed = PLAYER.walk * this.rogue.terrainSpeed * (p.chill > 0 ? 0.58 : 1) * mods.move * swift * Math.min(1, len) * (K.has('shift') ? 1.5 : 1);
         const camYaw = this.viewYaw || 0;
         const c = Math.cos(camYaw);
         const s = Math.sin(camYaw);
@@ -1310,7 +1392,10 @@ class Game {
     }
     p.moving = speed > 0.2;
     if (this.state === 'play') this.clampArena(p);
-    p.bob += dt * (p.moving ? (this.input.run ? 15 : 11) : 0);
+    const step=Math.floor(p.bob/Math.PI);
+    p.bob+=speed*dt*3.7;
+    if(step!==Math.floor(p.bob/Math.PI) && p.moving && !this.rogue.stop?.inside && this.quality)
+      this.fx.add(14,p.x+Math.cos(p.rot)*(step%2?.18:-.18),.12,p.z,.29,.04,0xffebbc,.23,p.rot,true,.64);
     if (p.inv > 0) p.inv -= dt;
     if (p.attackT > 0) p.attackT -= dt;
 
@@ -1320,39 +1405,47 @@ class Game {
     g.position.set(p.x, hop, p.z);
     g.rotation.y = p.rot;
     g.rotation.z = p.moving ? Math.sin(p.bob) * 0.06 : 0;
-    g.visible = !(p.inv > 0 && Math.floor(this.time * 20) % 2 === 0 && this.state === 'play');
     const u = g.userData;
-    const sw = p.attackT > 0 ? 1 - p.attackT / 0.34 : 1;
-    const swingA = p.attackT > 0 ? Math.sin(sw * Math.PI) * 1.9 : 0;
-    u.blade.rotation.y = swingA - 0.5;
-    u.blade.position.set(-0.3 + Math.sin(swingA) * 0.2, 0.46, 0.1 + Math.cos(swingA) * 0.1);
+    // 护身期间保留红披风和脚下定位点，受击用暖色脉冲表示。
+    u.body.material.emissiveIntensity = p.inv > 0 ? 0.26 + 0.21 * Math.sin(p.inv * 22) : 0;
+    const sw = 1-p.attackT/.32;
+    const cut = Math.sin(Math.min(1,sw*1.45)*Math.PI),back=Math.max(0,(sw-.69)/.31);
+    if(p.attackT>0)g.rotation.y=p.aim;
+    u.blade.rotation.set(-.08+cut*.18,-1.14+2.08*(1-back)*Math.min(1,sw*1.48),.44-.77*cut,'YXZ');
+    u.blade.position.set(-.37+cut*.28,.48+.23*cut,.12+cut*.34);
     u.body.scale.set(1, p.moving ? 1 + Math.sin(p.bob * 2) * 0.03 : 1, 1);
 
     // ---- 世界 ----
+    updateCameraAndLights(this,dt);
+    this.markTargets();
+    if(this.world.page.userData.lightTime)this.world.page.userData.lightTime.value=this.time;
     this.world.update(dt, p.x, p.z, this.camera, this.boss);
+    this.vista.update(this,dt);
+    this.field.update(dt);
     this.world.setGlows(this.lanterns, this.time);
 
     // ---- 导演 / 敌人 ----
     // ---- 纸钉 / 毒圈 / 区域推进 ----
     this.bars.begin();
     this.shots.update(dt, this);
-    this.pools.update(dt, this);
+    if(this.state==='play')tickBuild(this,dt);
+    if (this.state === 'play') this.pools.update(dt, this);
     if (this.state === 'play') this.mode = this.rogue.stage === 'boss' ? 'boss' : this.rogue.stage === 'gate' ? 'gate' : this.rogue.stage === 'waves' ? 'wave' : 'explore';
     if (this.state === 'play') {
       this.autoAttack(dt);
       this.rogue.update(dt);
       this.updateStele(dt);
-      this.updateFlies(dt);
       this.updateWorldProps(dt);
       this.updateWall(dt);
     }
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.dead) {
-        this.scene.remove(e.group);
+        this.removeEnemy(e);
         this.enemies.splice(i, 1);
         continue;
       }
+      if (this.state !== 'play') break;
       e.update(dt, this);
       // 碰撞：敌人之间
       for (let j = i - 1; j >= 0; j--) {
@@ -1377,13 +1470,8 @@ class Game {
         const dz = p.z - e.z;
         const d = Math.hypot(dx, dz);
         if (e.kind === 'boss') {
-          if (e.state === 'charge' && d < e.r + PLAYER.radius + 0.15 && !e.hitPlayer) {
-            e.hitPlayer = true;
-            this.hurtPlayer(e.hitDmg ?? e.def.dmg, 'boss-charge', e.lv);
-          } else if (e.state !== 'charge' && d < e.r + PLAYER.radius - 0.25) {
-            this.hurtPlayer(1, 'boss-touch', e.lv);
-          }
-        } else if (d < e.r + PLAYER.radius - 0.05) {
+          if (e.state === 'chase' && d < e.r + PLAYER.radius) this.hurtPlayer(1, 'boss-touch');
+        } else if (!e.stun && d < e.r + PLAYER.radius - 0.05) {
           this.hurtPlayer(e.def.dmg, e.kind, e.lv);
         }
       }
@@ -1395,7 +1483,7 @@ class Game {
       const b = this.bullets.planes[i];
       let gone = false;
       for (const e of this.enemies) {
-        if (e.dead) continue;
+        if (e.dead || !e.targetable) continue;
         const dx = e.x - b.x;
         const dz = e.z - b.z;
         if (dx * dx + dz * dz < (e.r + 0.35) ** 2) {
@@ -1417,14 +1505,16 @@ class Game {
       const dz = p.z - b.z;
       if (this.state === 'play' && dx * dx + dz * dz < (PLAYER.radius + 0.22) ** 2) {
         this.hurtPlayer(b.dmg, 'ink');
-        this.bullets.inks.splice(i, 1);
+        this.bullets.freeInk.push(b);
+        this.bullets.inks[i] = this.bullets.inks[this.bullets.inks.length-1];
+        this.bullets.inks.pop();
       }
     }
 
     // ---- 玩家不被墨怪压在身下：沿半径顶出去 ----
     if (this.state === 'play') {
       for (const e of this.enemies) {
-        if (e.dead) continue;
+        if (e.dead || (e.kind === 'boss' && e.state === 'aim' && e.move === 'leap')) continue;
         const dx = p.x - e.x;
         const dz = p.z - e.z;
         const rr = e.r + 0.42;
@@ -1451,45 +1541,32 @@ class Game {
         this.toast('得分 +25');
       }
       this.updateHud();
-    });
+    }, this.rogue.stats.pickup);
     this.confetti.update(dt);
     this.bars.end();
-    // 单位铭牌（Lv/名称/血条）
-    this.plates.sync(this.enemies, { id: 'player', x: p.x, z: p.z, y: 0, hp: p.hp, maxHp: this.rogue.stats.maxHp, lv: this.rogue.level, name: '纸灵' });
+    this.mobs.sync(this.enemies,this.time);
     // 接触阴影贴片：玩家 + 存活怪，1 个 drawcall
     this.blobs.begin();
+    this.wildlife.update(dt,this);
     this.blobs.push(this.player.x, this.player.z, 0.55);
     for (const e of this.enemies) if (!e.dead) this.blobs.push(e.x, e.z, e.r * (e.kind === 'boss' ? 1.15 : 1));
+    for (const pr of this.world.shade) this.blobs.push(pr.x+.13,pr.z-.07,(pr.kind==='bush'||pr.kind==='rock'?.53:1.02)*pr.s);
     this.blobs.end();
     this.slashes.update(dt);
 
-    // ---- Boss 预警（冲撞路径红条） ----
-    if (this.telegraph.visible) {
-      this.teleT += dt;
-      const b = this.boss;
-      if (!b || b.dead) {
-        this.telegraph.visible = false;
-      } else {
-        const w = 3.9;
-        const len = 14;
-        const fx = Math.sin(b.rot);
-        const fz = Math.cos(b.rot);
-        this.telegraph.scale.set(w, len, 1);
-        this.telegraph.position.set(b.x + fx * len * 0.5, 0.1, b.z + fz * len * 0.5);
-        // 平面绕 X 轴放平后，本地 +Y 指向世界 -Z；再绕本地 Z 转 rot+π 才能对齐 Boss 朝向
-        this.telegraph.rotation.z = b.rot + Math.PI;
-        this.telegraph.material.opacity = 0.16 + 0.2 * (0.5 + 0.5 * Math.sin(this.teleT * 26));
-        if (this.teleT > this.teleDur + 0.25) this.telegraph.visible = false;
-      }
-    }
+    this.telegraph.update(this.boss,p,this.rogue);
+    this.weather.update(this,dt);
+    this.sparks.update(this,dt);
+    this.fx.update(dt,this);
 
-    // ---- 相机 + 灯光 / 昼夜（实现见 camera.js） ----
-    updateCameraAndLights(this, dt);
+
 
     // ---- 提示条 / 横幅 ----
     if (this.bannerT > 0) {
       this.bannerT -= dt;
-      if (this.bannerT <= 0) $('banner').classList.remove('on');
+      if (this.bannerT <= 0) {
+        $('banner').classList.remove('on');
+      }
     }
     if (this.state === 'win' && this.stateT > 0.4 && this.keys.has('enter')) this.nextLoop();
 
@@ -1500,11 +1577,19 @@ class Game {
         this.drawMap();
       }
     }
+    if(this.delayedHp>p.hp||this.wardFlash>0||this.healthFlash>0){
+      this.hpHold=(this.hpHold||0)-dt;
+      if(this.hpHold<=0)this.delayedHp=Math.max(p.hp,(this.delayedHp||0)-dt*5);
+      this.wardFlash=Math.max(0,(this.wardFlash||0)-dt);
+      this.healthFlash=Math.max(0,(this.healthFlash||0)-dt);
+      this.hudT=Math.min(this.hudT||0,.05);
+    }
     this.hudT = (this.hudT || 0) - dt;
     if (this.hudT <= 0) {
       this.hudT = 0.12;
       this.updateHud();
     }
+    if (this.log.length > 360) this.log.splice(0,120);
     this.scanHouse();
     this.updatePointer();
 
@@ -1515,21 +1600,22 @@ class Game {
   scanHouse() { return scanHouse(this); }
   lootHouse() { return lootHouse(this); }
 
-  /** 线索集齐：萤火虫引路 */
+  /** 集齐残页的奖励 */
   onClueComplete() {
-    this.toast('信件集齐 · 萤火虫为你引路');
+    this.toast('三条线索已集齐 · 八金');
     this.sfx('win');
-    this.banner('墨迹指向已明', '跟着萤火虫去找它', 2.4);
+    this.rogue.addGold(8);
+    this.banner('信件集齐', '捎信奖励 · 八金', 2.4);
   }
 
   /** 打开信笺 UI（纸信表现） */
-  showLetter(text) {
+  showLetter(text,caption) {
     const el = $('letter');
     if (!el) return;
     const body = $('letter-body');
     if (body) body.textContent = text;
     const meta = $('letter-meta');
-    if (meta) meta.textContent = `线索 ${this.rogue.clues}/3 · ${this.rogue.zone.bossName} Lv.${this.rogue.zone.lv}`;
+    if (meta) meta.textContent = caption || `线索 ${this.rogue.clues}/3 · ${this.rogue.zone.bossName} Lv.${this.rogue.zone.lv}`;
     el.classList.add('on');
     this.sfx('pop');
     clearTimeout(this._letterT);
@@ -1565,16 +1651,27 @@ function detectLowEnd() {
 
 function boot() {
   try {
-    detectLowEnd();
+    if (!window.__PT_MOBILE__) {
+      detectLowEnd();
+      if (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches) {
+        window.__PT_TOUCH_WEB__ = true;
+        window.__PT_NO_MSAA__ = true;
+        window.__PT_DPR_CAP__ = Math.min(window.__PT_DPR_CAP__ || 2, 1.6);
+      }
+    }
     const game = new Game();
-    installDebug(game);
+    if (params.has('test') || window.__PT_SELFTEST__) installDebug(game);
     // shader 预热：标题页预编译战斗材质（敌人几何+闪白），消除首战编译尖峰（three r152+ compileAsync）
     try {
       const warm = new THREE.Group();
-      for (const k of ['slime', 'moth', 'spitter']) warm.add(new THREE.Mesh(enemyGeo(k), paperMat()));
-      warm.add(new THREE.Mesh(enemyGeo('slime'), flashMat));
+      for(const im of game.mobs.batches){
+        const copy=new THREE.InstancedMesh(im.geometry,im.material,1);
+        copy.setColorAt(0,new THREE.Color());copy.count=0;
+        warm.add(copy);
+      }
+      warm.add(new THREE.Mesh(game.mobs.meshes.slime.geometry,flashMat));
       game.scene.add(warm);
-      const drop = () => game.scene.remove(warm);
+      const drop=()=>{game.scene.remove(warm);for(const m of warm.children)if(m.isInstancedMesh)m.dispose();};
       game.renderer.compileAsync(game.scene, game.camera).then(drop, drop);
     } catch (e) {}
     window.__ready = true;
@@ -1591,21 +1688,3 @@ function boot() {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

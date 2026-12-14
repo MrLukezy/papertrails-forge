@@ -1,4 +1,4 @@
-// 新系统自检：金币 / 装备 / 药水 / 商人 / 纸符解谜 / 零散野怪 / 昼夜 / 竖屏翻牌半径
+// 新系统自检：金币 / 装备 / 药水 / 商人 / 奇观解谜 / 零散野怪 / 昼夜 / 竖屏探索半径
 // 用法：node tools/systems-test.mjs [url]
 import puppeteer from 'puppeteer-core';
 
@@ -77,18 +77,20 @@ try {
   }), '高 6 级怪免疫伤害');
 
   // 零散野怪：很少、可打、给金币和经验（先把索敌距离归零，避免自动攻击抢杀）
-  await page.evaluate(() => { window.__pt.game().rogue.stats.range = 0; window.__pt.wildNow(); });
+  const originalRange = await page.evaluate(() => window.__pt.game().rogue.stats.range);
+  await page.evaluate(() => { window.__pt.game().rogue.stats.range = 0; window.__pt.wildNow(); window.__pt.move(.32,0); });
   await sleep(500);
   s = await page.evaluate(() => window.__pt.state());
   check('探索时刷出零散野怪', s.wild >= 1, `wild=${s.wild}`);
-  check('野怪数量刻意很少（≤2）', s.wild <= 2, `wild=${s.wild}`);
+  check('探索时同场只有一只野怪', s.wild === 1, `wild=${s.wild}`);
   const beforeKill = { gold: s.gold, xp: s.xp, level: s.level };
   await page.evaluate(() => window.__pt.killAll());
   await sleep(500);
   s = await page.evaluate(() => window.__pt.state());
+  await page.evaluate(()=>window.__pt.move(0,0));
   check('打野怪给金币', s.gold > beforeKill.gold, `${beforeKill.gold} → ${s.gold}`);
   check('打野怪给经验', s.xp > beforeKill.xp || s.level > beforeKill.level, `xp ${beforeKill.xp} → ${s.xp}`);
-  await page.evaluate(() => { window.__pt.game().rogue.stats.range = 14.5; });
+  await page.evaluate(n => { window.__pt.game().rogue.stats.range = n; }, originalRange);
 
   // 商人（先排空 pending 选卡，避免挡住开摊）
   for (let i = 0; i < 30; i++) {
@@ -146,18 +148,24 @@ try {
   check('嗑浓墨丸加攻击 buff', s.buffs.fury > 0, `fury=${s.buffs.fury}`);
   check('嗑轻身符加移速 buff', s.buffs.swift > 0, `swift=${s.buffs.swift}`);
 
-  // 纸符解谜（踩亮三张；若路过商人开摊先关掉）
-  const goldBeforePuzzle = await page.evaluate(() => window.__pt.state().gold);
-  for (let i = 0; i < 10; i++) {
-    const st = await page.evaluate(() => window.__pt.state());
-    if (st.state === 'shop') { await page.evaluate(() => window.__pt.closeShop()); await sleep(250); continue; }
-    if (st.puzzle && st.puzzle.open) break;
-    await page.evaluate(() => window.__pt.puzzleNow());
-    await sleep(420);
-  }
-  s = await page.evaluate(() => window.__pt.state());
-  check('踩亮三张纸符开箱', s.puzzle && s.puzzle.open && s.puzzle.lit === 3, JSON.stringify(s.puzzle));
-  check('开箱给金币', s.gold > goldBeforePuzzle, `${goldBeforePuzzle} → ${s.gold}`);
+  // 先取信、修补灯芯，再操作真实的九宫灯阵。
+  const goldBeforePuzzle=await page.evaluate(()=>{
+    const pt=window.__pt,g=pt.game(),r=g.rogue;
+    const near=p=>{pt.teleport(p.x,p.z+1);g.step(1/30);};
+    if(r.guide)near(r.guide);
+    while(g.state==='pick')pt.pickUpgrade(0);
+    near(r.stop.npc);near(r.stop.shrine);
+    const press=k=>{const c=g.field.cell(k);pt.teleport(c.x,c.z);g.step(1/30);g.lootHouse();};
+    for(const k of [0,3,4,4,1,1,2,5,5,5])press(k);
+    const gold=r.gold;
+    near(r.puzzle);
+    for(const k of [0,2,5,7,8])press(k);
+    return gold;
+  });
+  s=await page.evaluate(()=>window.__pt.state());
+  check('九宫灯阵解开宝匣',s.puzzle?.open && s.puzzle.moves===5,JSON.stringify(s.puzzle));
+  check('解谜集齐线索',await page.evaluate(()=>window.__pt.game().rogue.revealed));
+  check('开箱给金币',s.gold>goldBeforePuzzle,goldBeforePuzzle+' → '+s.gold);
 
   // 昼夜
   await page.evaluate(() => window.__pt.setNight(true));
@@ -195,10 +203,10 @@ try {
   await page.evaluate(() => document.getElementById('ad-revive').click());
   await sleep(3600);
   ds = await page.evaluate(() => window.__pt.state());
-  check('广告复活保留并回到游戏', ds.state === 'play', `state=${ds.state} lv=${ds.level}`);
+  check('纸灯复活保留并回到游戏', ds.state === 'play', `state=${ds.state} lv=${ds.level}`);
   await page.evaluate(() => window.__pt.god(true));
 
-  // 广告位：刷新肉鸽三选一 / 商店金币不足看广告免费拿
+  // 未配广告位：刷新肉鸽三选一 / 商店旅人赠礼
   await page.evaluate(() => { window.__pt.god(true); window.__pt.xp(25); });
   await sleep(500);
   let ps = await page.evaluate(() => window.__pt.state());
@@ -208,7 +216,7 @@ try {
     await sleep(3600);
     const after = await page.evaluate(() => window.__pt.game().offer.map((u) => u.id).join(','));
     const stillPick = await page.evaluate(() => window.__pt.state().state === 'pick');
-    check('看广告刷新三选一', stillPick && after.length > 0, `${before} → ${after}`);
+    check('免费换牌', stillPick && after.length > 0 && before !== after, `${before} → ${after}`);
     await page.evaluate(() => window.__pt.pickUpgrade(0));
     await sleep(300);
   }
@@ -225,19 +233,21 @@ try {
     await page.evaluate(() => document.querySelector('#shop-list .shop-card').click());
     await sleep(3600);
     const sold = await page.evaluate(() => window.__pt.game().rogue.merchant.stock[0].sold);
-    check('金币不足看广告免费拿', sold === true, `sold=${sold}`);
+    check('旅人赠礼', sold === true, `sold=${sold}`);
+    const once = await page.evaluate(()=>{ const g=window.__pt.game();g.rogue.gold=0;document.querySelectorAll('#shop-list .shop-card')[1].click();return !g.rogue.merchant.stock[1].sold; });
+    check('每局限一件赠礼',once);
     await page.evaluate(() => window.__pt.closeShop());
     await sleep(300);
   }
   const desktopReveal = s.revealR;
 
-  // 竖屏翻牌半径更大
+  // 竖屏探索半径更大
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await page.waitForFunction('window.__ready === true', { timeout: 20000 });
   await page.evaluate(() => { window.__pt.start(); window.__pt.god(true); });
   await sleep(1500);
   s = await page.evaluate(() => window.__pt.state());
-  check('竖屏翻牌半径比桌面大', s.revealR > desktopReveal, `桌面 ${desktopReveal} → 竖屏 ${s.revealR}`);
+  check('竖屏探索半径比桌面大', s.revealR > desktopReveal, `桌面 ${desktopReveal} → 竖屏 ${s.revealR}`);
   await page.screenshot({ path: 'logs/systems-portrait.png' });
 
   check('全程无 console 错误', errors.length === 0, errors.slice(0, 3).join(' | '));

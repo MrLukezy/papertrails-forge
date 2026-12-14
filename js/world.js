@@ -1,6 +1,7 @@
-// 无限纸世界：按玩家位置生成/回收纸片，靠近时「翻面 + 立牌弹起」
+// 连续纸面与分块植被。地面覆盖整个视锥，探索半径只用于地图与立牌。
+import { makeSheet, moveSheet } from './landscape.js';
 import * as THREE from 'three';
-import { TILE, R_REVEAL, R_PRESENT, MAX_TILES, SEED } from './config.js';
+import { PLAYER, TILE, R_REVEAL, R_PRESENT, MAX_TILES, SEED } from './config.js';
 import { hash2, fbm, clamp, rng } from './util.js';
 import { P, part, merge, paperMat, makeGlowTexture } from './geo.js';
 
@@ -14,16 +15,15 @@ export const BIOMES = [
   { name: '小径', color: '#e2b878', map: '#dcae6c' },
   { name: '溪流', color: '#6fb0ad', map: '#5e9c9a' },
 ];
-const KRAFT = '#b98a5e';
-const SIDE = '#efe0c2';
-
 // ---------- 立牌零件 ----------
-const GEO = {
+export const GEO = {
   tree: () =>
     merge([
       part(P.taper, '#7c5634', { y: 0.36, sx: 0.24, sy: 0.72, sz: 0.24 }),
-      part(P.ico1, '#4f6b4a', { y: 1.15, sx: 1.3, sy: 1.2, sz: 1.3 }),
-      part(P.ico, '#67965a', { y: 1.62, x: 0.22, sx: 0.72, sy: 0.6, sz: 0.72 }),
+      part(P.ico1, '#2d654e', { y: 1.15, sx: 1.3, sy: 1.2, sz: 1.3 }),
+      part(P.ico, '#539755', { y: 1.62, x: 0.22, sx: 1.18, sy: 1, sz: 1.14 }),
+      part(P.ico, '#88b653', { y: 1.93, x:-0.13, sx: .86, sy:.65, sz:.8 }),
+      part(P.ico, '#6ca54e', { y: 1.48,x:-.53,z:-.16,sx:.77,sy:.56,sz:.8 }),
     ]),
   blossom: () =>
     merge([
@@ -49,7 +49,7 @@ const GEO = {
   bush: () =>
     merge([
       part(P.ico1, '#5e8a52', { y: 0.26, sx: 0.82, sy: 0.56, sz: 0.82 }),
-      part(P.ico, '#4f6b4a', { y: 0.3, x: 0.3, z: 0.12, sx: 0.5, sy: 0.42, sz: 0.5 }),
+      part(P.ico, '#2d654e', { y: 0.3, x: 0.3, z: 0.12, sx: 0.5, sy: 0.42, sz: 0.5 }),
     ]),
   flower: () =>
     merge([
@@ -161,43 +161,37 @@ const GEO = {
     ]),
 };
 const KIND_NAMES = Object.keys(GEO);
-const KIND_CAP = { flower: 1100, flower2: 1100, tuft: 1100 };
-const CAP = 900;
+const KIND_CAP = { pine: 480, tree: 480, blossom: 480, snowpine: 480 };
+const CAP = 256;
 // 树/花树/松/雪松不挡路（用户要求）；房子/风车/石头等保留碰撞
-const COLLIDE = { house: 0.95, windmill: 0.7, rock: 0.42, cactus: 0.3, snowman: 0.36, log: 0.45, lantern: 0.14, sign: 0.14 };
+export const COLLIDE = { house: 0.95, windmill: 0.7, rock: 0.42, cactus: 0.3, snowman: 0.36, log: 0.45, lantern: 0.14, sign: 0.14 };
 
 // 立牌高度 / 冠幅：用来判断「这棵树是否挡住相机到玩家/怪物的视线」，挡住就变半透明
 const PROP_H = { tree: 2.3, blossom: 2.3, pine: 2.7, snowpine: 2.7, house: 2.1, windmill: 3.3, bush: 1.1, cactus: 1.7, snowman: 1.6, mushroom: 0.9, log: 0.8, reed: 1.3, lantern: 1.5, sign: 1.4, rock: 0.9 };
-const PROP_R = { tree: 1.15, blossom: 1.15, pine: 1.0, snowpine: 1.0, house: 1.3, windmill: 1.1, bush: 0.9, cactus: 0.55, snowman: 0.65, mushroom: 0.5, log: 0.85, reed: 0.5, lantern: 0.35, sign: 0.35, rock: 0.7 };
-
-// 立牌专用材质：逐实例透明度（instanceAlpha）+ alphaHash 随机透明，
-// 不需要排序就能让挡路的树半透明露出后面的子弹，且不影响共享的纸材质。
-let _propMat = null;
-function propMat() {
-  if (_propMat) return _propMat;
-  _propMat = paperMat().clone();
-  _propMat.alphaHash = true;
-  _propMat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float instanceAlpha;\nvarying float vInstanceAlpha;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInstanceAlpha = instanceAlpha;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vInstanceAlpha;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vInstanceAlpha;');
-  };
-  return _propMat;
-}
-
-const TABLE = [
-  [['tree', 2.2], ['bush', 1.6], ['flower', 3], ['flower2', 1.6], ['tuft', 2.6], ['rock', 1], ['house', 0.05], ['windmill', 0.04], ['lantern', 0.4], ['mushroom', 0.5]],
+export const TABLE = [
+  [['tree', 2.8], ['pine', 1.3], ['bush', 1.6], ['flower', 3], ['flower2', 1.6], ['tuft', 2.6], ['rock', 1], ['lantern', 0.4], ['mushroom', 0.5]],
   [['pine', 4.2], ['tree', 2.4], ['bush', 1.4], ['mushroom', 1.8], ['rock', 0.8], ['log', 0.9], ['lantern', 0.25]],
-  [['cactus', 2.8], ['rock', 1.6], ['dune', 2.4], ['tuft', 0.5], ['house', 0.04]],
-  [['snowpine', 4.2], ['drift', 2.6], ['rock', 0.6], ['snowman', 0.6], ['house', 0.05], ['lantern', 0.2]],
+  [['cactus', 2.8], ['rock', 1.6], ['dune', 2.4], ['tuft', 0.5]],
+  [['snowpine', 4.2], ['drift', 2.6], ['rock', 0.6], ['snowman', 0.6], ['lantern', 0.2]],
   [['blossom', 4.2], ['flower', 2.4], ['flower2', 1.6], ['bush', 1], ['lantern', 0.5]],
   [['lantern', 0.9], ['sign', 0.7], ['tuft', 1.2], ['flower', 0.6]],
   [['reed', 3]],
 ];
-const DENSITY = [0.62, 0.9, 0.46, 0.62, 0.78, 0.2, 0.22];
+export const DENSITY = [0.83, 0.9, 0.46, 0.62, 0.78, 0.2, 0.22];
+
+// 每个 42 步方格只取一个大型建筑候选点，中心抖动 ±6 步。
+// 相邻候选点最短 30 步，独立于地图块加载顺序，负坐标和折返时结果一致。
+export function buildingAt(tx,tz,stop){
+  const gx=Math.floor(tx/21),gz=Math.floor(tz/21);
+  if(tx!==gx*21+7+Math.floor(hash2(gx,gz,SEED+81)*7) ||
+     tz!==gz*21+7+Math.floor(hash2(gx,gz,SEED+82)*7))return null;
+  const x=tx*TILE,z=tz*TILE;
+  if(stop){
+    for(const p of stop.landmarks)if((p.x-x)**2+(p.z-z)**2<28**2)return null;
+    for(const p of stop.crane.trail)if((p.x-x)**2+(p.z-z)**2<10**2)return null;
+  }
+  return hash2(gx,gz,SEED+83)<.8?'house':'windmill';
+}
 
 function pick(table, r) {
   let total = 0;
@@ -210,25 +204,6 @@ function pick(table, r) {
   return table[0][0];
 }
 
-/** 纸片：上表面群系色，下表面牛皮纸色，侧面奶油色 */
-function slabGeometry(topHex) {
-  const g = new THREE.BoxGeometry(TILE * 0.955, 0.07, TILE * 0.955).toNonIndexed();
-  const n = g.attributes.position.count;
-  const col = new Float32Array(n * 3);
-  const top = new THREE.Color(topHex);
-  const bot = new THREE.Color(KRAFT);
-  const side = new THREE.Color(SIDE);
-  for (let i = 0; i < n; i++) {
-    const ny = g.attributes.normal.getY(i);
-    const c = ny > 0.5 ? top : ny < -0.5 ? bot : side;
-    col[i * 3] = c.r;
-    col[i * 3 + 1] = c.g;
-    col[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return g;
-}
-
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
@@ -236,69 +211,53 @@ const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _c = new THREE.Color();
 const HALF = TILE / 2;
-const TOP_Y = 0.07;
+const TOP_Y = 0.015;
 
 export class World {
   constructor(scene) {
     this.scene = scene;
     this.tiles = new Map();
     this.list = [];
+    this.regions=[];this.local=null;
     this.explored = new Map(); // key -> biome（只记录展开过的纸片，供小地图使用）
     this.exploredCount = 0;
     this.night = 0;
     this.nightTarget = 0;
-    // 翻牌半径：竖屏时由 game.resize 调大，保证画面边缘不是没翻开的纸
+    // 地图探索距离和植被生成半径
     this.revealR = R_REVEAL;
     this.presentR = R_PRESENT;
-    this.onPop = null;
     // 围墙那一圈不长立牌；领地位置每次不同，由 rogue 触发时写进来
     this.keepClear = null;
 
-    // 桌面（纸页）
-    const pageTex = paperMat().map;
-    const page = new THREE.Mesh(
-      new THREE.PlaneGeometry(140, 140),
-      new THREE.MeshLambertMaterial({ color: '#2b1c12', map: pageTex })
-    );
-    page.rotation.x = -Math.PI / 2;
-    page.receiveShadow = true;
-    page.name = 'page';
-    this.page = page;
-    scene.add(page);
+    this.page = makeSheet();
+    scene.add(this.page);
+    this.shade = [];
+    this.page.name = 'page';
 
-    // 纸片：每个群系一个 InstancedMesh
-    this.tileMesh = BIOMES.map((b) => {
-      const im = new THREE.InstancedMesh(slabGeometry(b.color), paperMat(), MAX_TILES);
-      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      im.setColorAt(0, _c.set('#ffffff'));
-      im.count = 0;
-      // 纸片只接收阴影不投影：阴影 pass 几何量减半，翻面投影差异极小
-      im.castShadow = false;
-      im.receiveShadow = true;
-      im.frustumCulled = false;
-      scene.add(im);
-      return im;
-    });
-
-    // 立牌：每种一个 InstancedMesh，带逐实例透明度（挡路变半透明）
+    // 立牌：每种一个 InstancedMesh，挡住视野时沿折痕收起
     this.propMesh = {};
-    this.propAlpha = {};
-    const pmat = propMat();
+    const pmat = paperMat();
+    const crown=pmat.clone();crown.flatShading=false;
     for (const k of KIND_NAMES) {
       const cap = KIND_CAP[k] || CAP;
-      const im = new THREE.InstancedMesh(GEO[k](), pmat, cap);
+      const geo=GEO[k]();
+      const leaves=k==='tree'||k==='blossom'||k==='bush';
+      if(leaves){
+        const v=geo.attributes.position,n=geo.attributes.normal,t=new THREE.Vector3();
+        for(let j=0;j<v.count;j++){
+          if(v.getY(j)<.72&&k!=='bush')continue;
+          t.fromBufferAttribute(v,j);t.y-=k==='bush'?.24:1.26;t.normalize();
+          n.setXYZ(j,t.x*.75+n.getX(j)*.25,t.y*.75+.18+n.getY(j)*.25,t.z*.75+n.getZ(j)*.25);
+        }
+      }
+      const im = new THREE.InstancedMesh(geo,leaves?crown:pmat,cap);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      const alpha = new Float32Array(cap).fill(1);
-      const attr = new THREE.InstancedBufferAttribute(alpha, 1);
-      attr.setUsage(THREE.DynamicDrawUsage);
-      im.geometry.setAttribute('instanceAlpha', attr);
       im.count = 0;
       im.castShadow = true;
       im.receiveShadow = true;
       im.frustumCulled = false;
       scene.add(im);
       this.propMesh[k] = im;
-      this.propAlpha[k] = { alpha, attr };
     }
     this.propCount = new Array(KIND_NAMES.length).fill(0);
     this.kindIndex = Object.fromEntries(KIND_NAMES.map((k, i) => [k, i]));
@@ -323,9 +282,42 @@ export class World {
     return (tx + 32768) * 65536 + (tz + 32768);
   }
 
-  /** 切到一个区域：锁定群系、清掉旧纸片，让新群系从当前位置重新长出来。 */
+  // 仅新局重置世界。区域沿纸卷向北延伸，折返时依然用原来一侧的地貌和地标。
+  register(s,zone){
+    const i=s.index;
+    const rec={stop:s,zone,border:s.start.z+10,color:new THREE.Color(['#94c878','#6fa68a','#f1ca80','#d1e5fc','#ffcade'][zone.biome]).lerp(_c.set(zone.accent),.29)};
+    this.regions[i]=rec;
+    if(!this.local||i===0)this.local=s;
+    // 新解锁区域可能已在旧战场远景缓存中。只刷新边界以北的未进入地块。
+    for(let j=this.list.length-1;j>=0;j--){
+      const tile=this.list[j];
+      if(tile.cz>rec.border)continue;
+      this.tiles.delete(tile.key);this.list.splice(j,1);
+    }
+    this.scanTimer=0;
+  }
+  regionAt(z){
+    const list=this.regions;
+    for(let i=list.length-1;i>0;i--)if(list[i]&&z<=list[i].border)return list[i];
+    return list[0];
+  }
+  locate(z){
+    const reg=this.regionAt(z);
+    if(!reg)return;
+    const i=reg.stop.index;
+    this.local=reg.stop;
+    this.forceBiome=reg.zone.biome;
+    const next=this.regions[i+1],prev=this.regions[i-1];
+    const color=this.page.material.color.copy(reg.color);
+    if(next && z-next.border<11)color.lerp(next.color,(11-z+next.border)/22);
+    else if(prev && reg.border-z<11)color.lerp(prev.color,(11+z-reg.border)/22);
+  }
   setZone(zone) {
-    this.forceBiome = zone && zone.biome !== undefined ? zone.biome : null;
+    this.regions=[];this.local=null;
+    this.forceBiome = zone?.biome ?? B.MEADOW;
+    const colors = ['#94c878','#6fa68a','#f1ca80','#d1e5fc','#ffcade'];
+    this.page.material.color.set(colors[this.forceBiome] || '#a6cc79');
+    if (zone?.accent) this.page.material.color.lerp(_c.set(zone.accent), 0.29);
     this.clear();
     if (zone && zone.fog) {
       this.scene.fog.color.set(zone.fog);
@@ -340,12 +332,13 @@ export class World {
     this.list.length = 0;
     this.explored.clear();
     this.exploredCount = 0;
-    for (const im of this.tileMesh) im.count = 0;
     for (const k of KIND_NAMES) this.propMesh[k].count = 0;
   }
 
   /** 群系判定：气候噪声 + 河流 / 小径噪声带；进入肉鸽模式后由区域强制指定 */
   biomeAt(tx, tz) {
+    const local=this.regionAt(tz*TILE);
+    if(local)return local.zone.biome;
     if (this.forceBiome !== null && this.forceBiome !== undefined) return this.forceBiome;
     const d = Math.hypot(tx, tz);
     if (d > 3.2) {
@@ -374,13 +367,8 @@ export class World {
       biome,
       cx: tx * TILE,
       cz: tz * TILE,
-      f: 0,
-      fv: 0,
       p: 0,
-      pv: 0,
       revealed: false,
-      axis: r() < 0.5 ? 0 : 1,
-      tint: 0.9 + r() * 0.1,
       props: [],
       colliders: [],
       dist: 0,
@@ -388,23 +376,36 @@ export class World {
     const y = biome === B.RIVER ? -0.05 : 0;
     t.y = y;
     const d = Math.hypot(tx, tz);
-    if (d > 1.2 && r() < DENSITY[biome]) {
+    const stop=this.regionAt(t.cz)?.stop||this.stop;
+    const building=biome<B.PATH && buildingAt(tx,tz,stop);
+    if(building){
+      t.props.push({kind:building,x:t.cx,z:t.cz,rot:0,s:1});
+      t.colliders.push({x:t.cx,z:t.cz,r:COLLIDE[building]});
+    }else if (d > 1.2 && r() < DENSITY[biome]) {
       const n = r() < 0.32 ? 2 : 1;
       const slots = [0, 1, 2, 3].sort(() => r() - 0.5);
       for (let i = 0; i < n; i++) {
-        const kind = pick(TABLE[biome], r);
+        const kind = stop?.index===6 && biome===1 && r()<.44?'reed':pick(TABLE[biome], r);
         const sx = slots[i] % 2 === 0 ? -1 : 1;
         const sz = slots[i] < 2 ? -1 : 1;
-        const big = kind === 'house' || kind === 'windmill';
-        const jx = big ? 0 : 0.14 + r() * 0.34;
-        const jz = big ? 0 : 0.14 + r() * 0.34;
-        const x = t.cx + sx * HALF * jx * 1.25;
-        const z = t.cz + sz * HALF * jz * 1.25;
+        const jx = 0.14 + r() * 0.34;
+        const jz = 0.14 + r() * 0.34;
         const s = 0.85 + r() * 0.4;
+        // 探索区的实心摆件不能夹成死角，碰撞范围连同角色半径不跨越格边。
+        // 只约束生成时的位置，树草、战场和玩家移动时的地貌都不受影响。
+        const solid=stop && COLLIDE[kind];
+        if(solid && t.colliders.length)continue;
+        const limit=solid?Math.max(0,HALF-PLAYER.radius-solid*s-.04):HALF;
+        const x=t.cx+sx*Math.min(limit,HALF*jx*1.25);
+        const z=t.cz+sz*Math.min(limit,HALF*jz*1.25);
         // 场地围墙那一圈别长树/房子，不然立牌会插在墙上
         const kc = this.keepClear;
         if (kc && Math.abs(Math.hypot(x - kc.x, z - kc.z) - kc.r) < kc.w) continue;
-        t.props.push({ kind, x, z, rot: big ? (r() < 0.5 ? 0 : Math.PI / 2) : r() * Math.PI * 2, s });
+        if (kc && PROP_H[kind] > 1 && r() < 0.64) continue;
+        // 石碑周围给接近和离场留出空间。只筛掉硬障碍，地表与植被保持自然分布。
+        const stele=stop?.stele;
+        if(stele && COLLIDE[kind] && (x-stele.x)**2+(z-stele.z)**2<7.5**2)continue;
+        t.props.push({ kind, x, z, rot: r() * Math.PI * 2, s });
         if (COLLIDE[kind]) t.colliders.push({ x, z, r: COLLIDE[kind] * s });
       }
     }
@@ -416,20 +417,8 @@ export class World {
   /** 每帧更新：生成 / 展开 / 折叠 / 回收 */
   update(dt, px, pz, cam, boss) {
     dt = Math.min(dt, 0.05);
-    // 视线遮挡淡出：相机→玩家 / 相机→Boss 两条射线，挡在中间的立牌变半透明
-    const fades = [];
-    if (cam) {
-      const C = cam.position;
-      const add = (tx, ty, tz) => {
-        const dx = tx - C.x;
-        const dy = ty - C.y;
-        const dz = tz - C.z;
-        const len = Math.hypot(dx, dy, dz) || 1;
-        fades.push({ cx: C.x, cy: C.y, cz: C.z, dx: dx / len, dy: dy / len, dz: dz / len, len });
-      };
-      add(px, 0.7, pz);
-      if (boss && !boss.dead) add(boss.x, (boss.y || 0) + 1, boss.z);
-    }
+    // 高立牌靠近角色时压回纸页，保留脚下轮廓，无透明排序与噪点着色。
+    this.locate(pz);
     const ptx = Math.round(px / TILE);
     const ptz = Math.round(pz / TILE);
     this.scanTimer -= dt;
@@ -442,8 +431,11 @@ export class World {
       // 限流 + 近优先：按 |dz|/|dx| 升序环状迭代，保证玩家身边先补满；
       // 每次扫描最多 80 块（增量流式摊平尖峰，但不再饿死近处行）
       let spawned = 0;
-      const order = [];
-      for (let d = 0; d <= R; d++) { order.push(d); if (d) order.push(-d); }
+      if (!this.order || this.order.length !== 2*R+1) {
+        this.order = [0];
+        for (let d = 1; d <= R; d++) this.order.push(d,-d);
+      }
+      const order = this.order;
       for (const dz of order) {
         for (const dx of order) {
           const tx = ptx + dx;
@@ -459,11 +451,12 @@ export class World {
         }
         if (spawned >= 80) break;
       }
+      if (spawned >= 80) this.scanTimer = 0;
     }
 
     const reveal2 = (this.revealR * TILE) ** 2;
     const hold2 = ((this.revealR + 1.1) * TILE) ** 2;
-    const drop2 = ((this.presentR + 1.6) * TILE) ** 2;
+    const drop2 = ((this.presentR + .35) * TILE) ** 2;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const t = this.list[i];
       const ddx = t.cx - px;
@@ -477,25 +470,11 @@ export class World {
         if (!this.explored.has(t.key)) {
           this.explored.set(t.key, t.biome);
           this.exploredCount++;
-          if (this.onPop && t.props.length) this.onPop(t);
         }
       }
-      // 弹簧：翻面（临界阻尼）+ 立牌弹起（欠阻尼，带回弹）
-      const ft = t.revealed ? 1 : 0;
-      t.fv += (95 * (ft - t.f) - 17 * t.fv) * dt;
-      t.f += t.fv * dt;
-      if (t.f < 0) {
-        t.f = 0;
-        t.fv = 0;
-      }
-      const pt = t.revealed && t.f > 0.72 ? 1 : 0;
-      t.pv += (62 * (pt - t.p) - 5.2 * t.pv) * dt;
-      t.p += t.pv * dt;
-      if (t.p < 0) {
-        t.p = 0;
-        t.pv = 0;
-      }
-      if (!t.revealed && d2 > drop2 && t.f < 0.03) {
+      // 远处的树叶在雾中淡入，地面本身始终固定。
+      t.p = clamp((this.presentR*TILE-1-t.dist)/4,0,1);
+      if (d2 > drop2) {
         this.tiles.delete(t.key);
         this.list[i] = this.list[this.list.length - 1];
         this.list.pop();
@@ -504,104 +483,76 @@ export class World {
 
     // 写实例矩阵（每帧全量重写：实测 ~1ms，稳定槽位方案在真机/部分驱动上不渲染，回退保正确性）
     const counts = this.propCount.fill(0);
-    const tc = new Array(BIOMES.length).fill(0);
+    this.shade.length = 0;
     for (const t of this.list) {
-      const ang = (1 - Math.min(t.f, 1)) * Math.PI;
-      const lift = Math.sin(ang) * HALF * 0.96;
-      if (t.axis === 0) _e.set(ang, 0, 0);
-      else _e.set(0, 0, ang);
-      _q.setFromEuler(_e);
-      _p.set(t.cx, t.y + TOP_Y * 0.5 + lift, t.cz);
-      _s.set(1, 1, 1);
-      _m.compose(_p, _q, _s);
-      const im = this.tileMesh[t.biome];
-      const idx = tc[t.biome]++;
-      if (idx < MAX_TILES) {
-        im.setMatrixAt(idx, _m);
-        im.setColorAt(idx, _c.setScalar(t.tint));
-      }
+      if (cam && cam.aspect < .78 && Math.abs(t.cx-px) > 12 && t.cz > pz-9) continue;
       const pp = t.p;
       if (pp > 0.03 && t.props.length) {
         const sy = pp;
         const sxz = 0.72 + 0.28 * Math.min(pp, 1);
         _e.set(0, 0, 0);
         for (const pr of t.props) {
+          if(pr.kind==='house')pr.visible=false;
+          if(this.reserved(pr))continue;
           const ki = this.kindIndex[pr.kind];
           const pi = counts[ki];
           const cap = this.propMesh[pr.kind].instanceMatrix.count;
           if (pi >= cap) continue;
+          if(pr.kind==='house')pr.visible=true;
           counts[ki] = pi + 1;
           _e.set(0, pr.rot, 0);
           _q.setFromEuler(_e);
           _p.set(pr.x, t.y + TOP_Y, pr.z);
-          _s.set(sxz * pr.s, sy * pr.s, sxz * pr.s);
+          let fold = 1;
+          const h = PROP_H[pr.kind] || 0;
+          if (h > 0.8) {
+            const dx = pr.x - px, dz = pr.z - pz - h*0.28;
+            let d2 = dx*dx + dz*dz;
+            if (boss) d2 = Math.min(d2,(pr.x-boss.x)**2 + (pr.z-boss.z-h*0.28)**2);
+            const target = 0.12 + 0.88 * clamp((d2-1.5) / 8,0,1);
+            fold = pr.fold = (pr.fold ?? target) + (target-(pr.fold ?? target))*Math.min(1,dt*14);
+          }
+          if (h >= .8 && pp > .35 && t.dist < 15) this.shade.push(pr);
+          _s.set(sxz * pr.s, sy * pr.s * fold, sxz * pr.s);
           _m.compose(_p, _q, _s);
           this.propMesh[pr.kind].setMatrixAt(pi, _m);
-          // 挡在相机→玩家/Boss 视线上的高立牌 → 半透明露出后面的子弹
-          let a = 1;
-          const h = (PROP_H[pr.kind] || 0.5) * pr.s * sy;
-          if (h > 0.7 && fades.length) {
-            const r = (PROP_R[pr.kind] || 0.4) * pr.s * sxz;
-            const by = t.y + TOP_Y;
-            for (const f of fades) {
-              const vx = pr.x - f.cx;
-              const vy = by - f.cy;
-              const vz = pr.z - f.cz;
-              const tp = vx * f.dx + vy * f.dy + vz * f.dz;
-              if (tp > 0.3 && tp < f.len) {
-                const qx = vx - f.dx * tp;
-                const qy = vy - f.dy * tp;
-                const qz = vz - f.dz * tp;
-                const perp = Math.hypot(qx, qy, qz);
-                const rayY = f.cy + f.dy * tp;
-                if (rayY < h + 0.2 && perp < r + 1.2) {
-                  const k = clamp((perp - r * 0.4) / (r * 0.8 + 1.2), 0, 1);
-                  a = Math.min(a, 0.1 + 0.9 * k);
-                }
-              }
-            }
-            // 玩家身边一圈、且更靠相机的高立牌也淡出，保证近战视野干净
-            const hd = Math.hypot(pr.x - px, pr.z - pz);
-            const f0 = fades[0];
-            if (hd < 3.6 && f0) {
-              const tp0 = (pr.x - f0.cx) * f0.dx + (pr.z - f0.cz) * f0.dz;
-              if (tp0 < f0.len) a = Math.min(a, 0.15 + 0.85 * (hd / 3.6));
-            }
-          }
-          this.propAlpha[pr.kind].alpha[pi] = a;
         }
-      }
-    }
-    for (let b = 0; b < BIOMES.length; b++) {
-      const im = this.tileMesh[b];
-      im.count = Math.min(tc[b], MAX_TILES);
-      im.instanceMatrix.clearUpdateRanges();
-      im.instanceMatrix.addUpdateRange(0, im.count * 16);
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) {
-        im.instanceColor.clearUpdateRanges();
-        im.instanceColor.addUpdateRange(0, im.count * 3);
-        im.instanceColor.needsUpdate = true;
       }
     }
     for (let k = 0; k < KIND_NAMES.length; k++) {
       const im = this.propMesh[KIND_NAMES[k]];
       im.count = counts[k];
+      if (!im.count) continue;
       im.instanceMatrix.clearUpdateRanges();
       im.instanceMatrix.addUpdateRange(0, im.count * 16);
       im.instanceMatrix.needsUpdate = true;
-      const al = this.propAlpha[KIND_NAMES[k]].attr;
-      al.clearUpdateRanges();
-      al.addUpdateRange(0, im.count);
-      al.needsUpdate = true;
     }
-    this.page.position.set(px, 0, pz);
+    moveSheet(this.page,px,pz);
 
     // 昼夜
     this.night += (this.nightTarget - this.night) * (1 - Math.exp(-3 * dt));
   }
 
   /** 圆形碰撞：把 pos 推出立牌；返回被推时的法线（用于正面顶住时贴边滑行） */
+  reserved(p) {
+    const k=this.keepClear;
+    if(k && Math.abs(Math.hypot(p.x-k.x,p.z-k.z)-k.r)<k.w)return true;
+    const s=this.regionAt(p.z)?.stop||this.stop;
+    if(!s)return false;
+    // 只给地图上固定的交互点留出落脚处。移动和切换追踪目标不会改变沿途树石。
+    return (p.x-s.start.x)**2+(p.z-s.start.z)**2<3.24 ||
+      (p.x-s.stele.x)**2+(p.z-s.stele.z)**2<9 ||
+      (s.letter && (p.x-s.letter.x)**2+(p.z-s.letter.z)**2<5) ||
+      (s.shop && (p.x-s.shop.x)**2+(p.z-s.shop.z)**2<5) ||
+      (s.chimes && (p.x-s.chimes.x)**2+(p.z-s.chimes.z)**2<46) ||
+      (Math.abs(p.x-s.ford.x)<5.1 && Math.abs(p.z-s.ford.z)<6.9) ||
+      (p.x-s.puzzle.x)**2+(p.z-s.puzzle.z)**2<36 ||
+      (p.x-s.monument.x)**2+(p.z-s.monument.z)**2<19 ||
+      (p.x-s.shrine.x)**2+(p.z-s.shrine.z)**2<(s.shrine.turns?32:6) ||
+      (p.x-s.npc.x)**2+(p.z-s.npc.z)**2<5 ||
+      ((p.x-s.terrain.x)/6)**2+((p.z-s.terrain.z)/4)**2<1;
+  }
+
   resolve(pos, radius, out) {
     const tx0 = Math.round(pos.x / TILE);
     const tz0 = Math.round(pos.z / TILE);
@@ -611,6 +562,7 @@ export class World {
         const t = this.tiles.get(World.key(tx0 + dx, tz0 + dz));
         if (!t || !t.colliders.length || t.p < 0.5) continue;
         for (const c of t.colliders) {
+          if(this.reserved(c)) continue;
           const ddx = pos.x - c.x;
           const ddz = pos.z - c.z;
           const rr = c.r + radius;

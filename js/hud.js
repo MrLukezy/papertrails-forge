@@ -2,11 +2,13 @@
 // 微信端由 platform/wx/hud.js 的 Canvas 兼容层接管同名元素，本模块只操作 document 抽象。
 import * as THREE from 'three';
 import { TILE, PLAYER } from './config.js';
-import { clamp, TAU, fmtTime } from './util.js';
+import { clamp, TAU } from './util.js';
 import { BIOMES } from './world.js';
-import { UPGRADES } from './upgrades.js';
-import { SLOTS, SLOT_NAME, RARITY, POTIONS, itemStatLine } from './gear.js';
-import { BUILD } from './build.js';
+import { PATHS, points } from './upgrades.js';
+import { ZONES } from './zones.js';
+import { drawHeader, drawControls } from './panel.js';
+import { drawCover } from './cover.js';
+import { POTIONS } from './gear.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -15,27 +17,97 @@ export function buildHud(g) {
   bar.innerHTML = '';
   const max = g.rogue ? g.rogue.stats.maxHp : PLAYER.maxHp;
   for (let i = 0; i < max; i++) bar.appendChild(document.createElement('i'));
-  $('build').textContent = `模型：${BUILD.model} · 模型用时：${fmtTime(BUILD.usedMs / 1000)}`;
-  if (BUILD.startedAt) {
-    const d = new Date(BUILD.startedAt);
-    $('build').title = `模型开始时间：${d.toLocaleString('zh-CN', { hour12: false })}`;
+  $('build').textContent = '拾灯记  ·  十折家书';
+  if (!window.__PT_MOBILE__) {
+    const paintCover = () => {
+      if (g.state !== 'title') return;
+      const cv = $('cover'), w=window.innerWidth, h=window.innerHeight;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      cv.width = Math.round(w*dpr);
+      cv.height = Math.round(h*dpr);
+      const ctx = cv.getContext('2d');
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+      drawCover(ctx,w,h);
+    };
+    makeWebPanels(g);
+    paintCover();
+    window.addEventListener('resize',paintCover);
   }
   updateHud(g);
+}
+
+// 两块小画布分别缓存状态栏和操作区。保留原生按钮的触摸、键盘和可访问名称。
+function makeWebPanels(g){
+  const head=$('panel-top'),foot=$('panel-bottom');
+  const bind=(b,x,y,w,h)=>{
+    b.style.left=x+'px';
+    b.style.top=y+'px';
+    b.style.width=w+'px';
+    b.style.height=h+'px';
+  };
+  let top,bottom,w,h,headerKey,controlsKey;
+  const fit=()=>{
+    w=window.innerWidth;h=window.innerHeight;
+    const style=getComputedStyle(head);
+    top=parseFloat(style.paddingTop)||0;
+    bottom=parseFloat(getComputedStyle(foot).paddingBottom)||0;
+    const scale=Math.min(2,window.devicePixelRatio||1);
+    for(const cv of [head,foot]) {
+      cv.width=Math.round(w*scale);cv.height=Math.round(160*scale);
+      cv.getContext('2d').setTransform(scale,0,0,scale,0,0);
+    }
+    headerKey=controlsKey='';
+    if(g.paintPanels)g.paintPanels();
+  };
+  g.paintPanels=()=>{
+    const r=g.rogue;
+    const k=[$('route-btn').className,$('route-btn').textContent,g.player.hp,r.stats.maxHp,r.gold,r.xp,r.level,$('zone').textContent,$('wave').textContent,$('bossname').textContent,
+      g.boss?.hp,g.boss?.posture,g.rogue.guard?.hp,$('hp').style.getPropertyValue('--bar-state'),$('chain').textContent,$('upgrade-chips').textContent].join('|');
+    if (headerKey!==k){
+      const c=head.getContext('2d');
+      c.clearRect(0,0,w,160);
+      drawHeader(c,w,0,$,(b,x,y,bw,bh)=>bind(b,x,y+top,bw,bh));
+      headerKey=k;
+    }
+    const ck=[Math.ceil(g.lightCd*4),r.potions.heal,r.potions.swift,r.potions.fury,Math.ceil(r.buffs.fury),Math.ceil(r.buffs.swift)].join('|');
+    if (controlsKey!==ck){
+      const c=foot.getContext('2d');
+      c.clearRect(0,0,w,160);
+      drawControls(c,w,160,0,$,(b,x,y,bw,bh)=>bind(b,x,y+h-160-bottom,bw,bh));
+      controlsKey=ck;
+    }
+  };
+  fit();
+  window.addEventListener('resize',fit);
 }
 
 export function updateHud(g) {
   if (!g.rogue) return; // 构造函数里 Rogue 还没挂上
   const st = g.rogue.stats;
+  const cd=Math.ceil(g.lightCd);
+  const skill=$('light-btn');
+  const label = cd ? String(cd) : '燃灯';
+  if (skill.textContent!==label) skill.textContent=label;
+  skill.classList.toggle('cool',cd>0);
+  skill.style.setProperty('--ready',String(Math.max(0,1-Math.ceil(g.lightCd*4)/(4*st.sealCd))));
+  const chain=$('chain');
+  const combo = g.chainT>0 && g.chain>=3 ? g.chain+' 连破' : '';
+  if (chain.textContent!==combo) chain.textContent=combo;
   const hearts = $('hp').children;
   for (let i = 0; i < hearts.length; i++) hearts[i].className = i < g.player.hp ? 'on' : '';
   $('hp').setAttribute('aria-label', `生命 ${g.player.hp}/${st.maxHp}`);
 
-  const z = g.rogue.zone;
+  const local=g.world.local;
+  $('hp').style.setProperty('--bar-state',[Math.round(Math.max(g.player.hp,g.delayedHp||0)*10),+(g.healthFlash>0),+(g.wardFlash>0),g.rogue.stats.ward?g.rogue.wardT>0?1:2:0].join(','));
+  const z = local?ZONES[local.index]:g.rogue.zone;
   const zi = $('zone');
   if (zi) {
-    zi.textContent = `${g.rogue.zoneIndex + 1}/${5} · ${z.name}`;
-    zi.style.setProperty('--zc', z.accent || '#d9a441');
+    zi.textContent = `${(local?.index??g.rogue.zoneIndex) + 1}/${ZONES.length} · ${z.name}${local ? " · "+local.weather : ""}`;
+
   }
+  const route=$('route-btn');
+  route.classList.toggle('on',!!g.rogue.stop);
+  if(g.rogue.stop)route.textContent=g.rogue.unread.length?'新信':g.rogue.stop.detour?'支线':g.rogue.stop.depart?'出发':'行程';
   const prog = $('wave');
   if (prog) prog.textContent = g.rogue.stage === 'gate' ? '纸门已开 · 走进去' : g.rogue.progress;
   const lv = $('level');
@@ -47,35 +119,32 @@ export function updateHud(g) {
   const bi = $('biome');
   if (bi) bi.textContent = z.name;
   const co = $('coords');
-  if (co) co.textContent = `X ${Math.round(g.player.x / TILE)} · Z ${Math.round(g.player.z / TILE)}`;
+  if (co && !window.__PT_MOBILE__) co.textContent = `X ${Math.round(g.player.x / TILE)} · Z ${Math.round(g.player.z / TILE)}`;
 
-  const ups = $('upgrade-chips');
-  if (ups) {
-    const entries = Object.entries(g.rogue.taken).filter(([, n]) => n > 0);
-    ups.innerHTML = entries.map(([id, n]) => {
-      const u = UPGRADES.find((x) => x.id === id);
-      return u ? `<span class="chip" title="${u.name}：${u.desc}">${u.icon}${n > 1 ? `<b>${n}</b>` : ''}</span>` : '';
-    }).join('');
+  if (g.hudTaken !== g.rogue.stats) {
+    g.hudTaken = g.rogue.stats;
+    $('upgrade-chips').textContent = PATHS.map(p => {
+      const n = points(p,g.rogue.taken);
+      return n ? p.name + n : '';
+    }).filter(Boolean).sort((a,b)=>Number(b.slice(2))-Number(a.slice(2))).slice(0,2).join(' · ');
   }
 
-  $('bossbar').classList.toggle('on', !!g.boss && !g.boss.dead);
+  const guard=g.rogue.guard;
+  $('bossbar').classList.toggle('on', !!guard || !!g.boss && !g.boss.dead);
+  if(guard){
+    $('bossfill').style.setProperty('--pressure','0%');
+    $('bossfill').style.width=100*guard.hp/guard.maxHp+'%';
+    $('bossname').textContent=guard.name+' · 距脱战 '+Math.max(0,Math.ceil(14-Math.hypot(g.player.x-guard.den.x,g.player.z-guard.den.z)))+' 步';
+  }
   if (g.boss) {
+    $('bossfill').style.setProperty('--pressure',(g.boss.posture||0)+'%');
     $('bossfill').style.width = `${clamp(g.boss.hp / g.boss.maxHp, 0, 1) * 100}%`;
-    $('bossname').textContent = `${z.bossName} · 阶段 ${g.boss.phase >= 2 ? 2 : 1}/2`;
+    $('bossname').textContent = `${z.bossName}  ${g.boss.phase}/${g.boss.phases}   ${g.boss.cue}`;
   }
 
   // 金币 / 装备 / 药水 / 昼夜
   const gd = $('gold');
   if (gd) gd.textContent = `◉ ${g.rogue.gold}`;
-  const gc = $('gear-chips');
-  if (gc) {
-    const icons = { weapon: '✎', armor: '▭', boots: '➤', charm: '❖' };
-    gc.innerHTML = SLOTS.map((slot) => {
-      const it = g.rogue.equipped[slot];
-      if (!it) return `<span class="chip gear empty" title="${SLOT_NAME[slot]}：空">${icons[slot]}</span>`;
-      return `<span class="chip gear" style="--rc:${RARITY[it.rarity].color}" title="${RARITY[it.rarity].name}·${it.name}：${itemStatLine(it)}">${icons[slot]}</span>`;
-    }).join('');
-  }
   for (const kind of ['heal', 'swift', 'fury']) {
     const b = $('pot-' + kind);
     if (!b) continue;
@@ -89,17 +158,12 @@ export function updateHud(g) {
   const dn = $('daynight');
   if (dn) dn.textContent = g.world.night > 0.5 ? '☾' : '☀';
 
-  // 竖屏：Boss 条跟着左侧 HUD 的高度走，避免升级/装备芯片变多后压到一起
-  if (window.innerHeight > window.innerWidth) {
-    const hl = $('hud-left');
-    const bb = $('bossbar');
-    if (hl && bb) bb.style.top = `${hl.offsetTop + hl.offsetHeight + 10}px`;
-  }
+  g.paintPanels?.();
 }
 
 export function setHint(g, text, sticky = false) {
   const h = $('hint');
-  h.innerHTML = text;
+  h.textContent = text;
   h.classList.add('on');
   clearTimeout(g.hintTimer);
   if (!sticky) g.hintTimer = setTimeout(() => h.classList.remove('on'), 9000);
@@ -176,13 +240,14 @@ export function updatePointer(g) {
   let tz = 0;
   let label = '';
   if (r && r.stage === 'explore' && r.stele) {
-    tx = r.stele.x;
-    tz = r.stele.z;
-    label = '石碑';
+    const goal=r.guard||r.goal;
+    tx = goal.x;
+    tz = goal.z;
+    label = goal.name;
   } else if (g.boss && !g.boss.dead) {
     tx = g.boss.x;
     tz = g.boss.z;
-    label = 'Boss';
+    label = g.boss.name;
   } else {
     hide();
     return;
@@ -197,7 +262,7 @@ export function updatePointer(g) {
     dx = -dx;
     dy = -dy;
   }
-  if (!behind && Math.abs(v.x) < 0.92 && Math.abs(v.y) < 0.88) {
+  if (!behind && Math.abs(v.x) < .79 && v.y < 1-2*((window.__PT_TOP__||12)+133)/H && v.y > -1+2*190/H) {
     hide();
     return;
   }
@@ -206,7 +271,7 @@ export function updatePointer(g) {
   const cs = Math.abs(Math.cos(ang));
   const sn = Math.abs(Math.sin(ang));
   const mx = W / 2 - 46;
-  const my = H / 2 - 62;
+  const my = H / 2 - Math.min(154, H * 0.24);
   const rad = Math.min(cs > 1e-4 ? mx / cs : 1e9, sn > 1e-4 ? my / sn : 1e9);
   const nx = Math.round(W / 2 + Math.cos(ang) * rad);
   const ny = Math.round(H / 2 + Math.sin(ang) * rad);

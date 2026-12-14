@@ -42,13 +42,17 @@ try {
   const stele0 = s.stele;
   check('世界里生成了石碑', !!stele0, stele0 ? `石碑 ${stele0.x},${stele0.z}` : '没有石碑');
   const far = stele0 ? Math.hypot(stele0.x - s.x, stele0.z - s.z) : 0;
-  check('石碑在需要走过去的距离外', far > 12, `${far.toFixed(1)} 单位`);
+  check('石碑在需要走过去的距离外', far >= 55, `${far.toFixed(1)} 单位`);
 
-  // 萤火虫指路：信件线索集齐后，探索时断断续续飘向石碑
+  // 任务追踪只显示目标与屏幕方向，不在地面铺路。
   await page.evaluate(() => window.__pt.reveal());
-  await sleep(2600);
-  const flyOn = await page.evaluate(() => window.__pt.game().flies.filter((f) => f.on).length);
-  check('探索时有萤火虫指路', flyOn > 0, `${flyOn} 只`);
+  await sleep(300);
+  check('信件集齐后仍由方向标和行程引导',await page.evaluate(()=>{
+    const g=window.__pt.game();
+    return !g.world.trail && !g.world.path && !g.flies &&
+      document.getElementById('wave').textContent.includes('家书') &&
+      document.getElementById('route-btn').classList.contains('on');
+  }));
 
   // 走到石碑旁：应该自动圈地并开第一波
   await page.evaluate(() => window.__pt.goStele());
@@ -59,19 +63,15 @@ try {
 
   // 等第一波刷出来
   await page.waitForFunction('window.__pt.state().enemies.length > 0', { timeout: 15000 });
-  const flyOff = await page.evaluate(() => window.__pt.game().flies.filter((f) => f.on).length);
-  check('圈地后萤火虫收掉', flyOff === 0, `${flyOff} 只还在`);
+  check('圈地后隐藏行程入口',await page.evaluate(()=>!document.getElementById('route-btn').classList.contains('on')));
   s = await page.evaluate(() => window.__pt.state());
   check('第一波刷怪', s.enemies.length > 0, `enemies=${s.enemies.length}`);
 
-  // 自动攻击：玩家不动，纸钉应该自己飞出去（场地变大，等怪走近一点）
-  await sleep(2600);
-  const fired = await page.evaluate(() => {
-    const st = window.__pt.state();
-    return { darts: st.darts, hitsHp: st.enemies.map((e) => e.hp) };
-  });
-  const damaged = fired.hitsHp.some((hp, i) => true) && (await page.evaluate(() => window.__pt.state().kills > 0 || window.__pt.state().enemies.some((e) => e.hp < e.maxHp)));
-  check('自动攻击生效', (fired.darts > 0 || damaged), `darts=${fired.darts} damaged=${damaged}`);
+  // 等第一波真正接近；用累计发射次数避免漏过短程纸钉的飞行帧。
+  const beforeWave=await page.evaluate(()=>window.__pt.game().shots.fired);
+  await page.waitForFunction(n=>window.__pt.game().shots.fired>n,{timeout:15000},beforeWave);
+  const darts=await page.evaluate(()=>window.__pt.game().shots.fired);
+  check('自动攻击生效',darts>beforeWave,'shots='+darts);
 
   // 升级：连续清怪直到出现三选一
   let picked = false;
@@ -122,20 +122,20 @@ try {
   await page.waitForFunction("window.__pt.state().stage === 'boss'", { timeout: 15000 });
   s = await page.evaluate(() => window.__pt.state());
   check('区域 Boss 出场', !!s.boss && s.boss.name === '墨团巨像', `${s.boss && s.boss.name} hp=${s.boss && s.boss.maxHp}`);
-  check('Boss 满血时是一阶段（攻击偏弱）', s.boss.phase === 1, `phase=${s.boss.phase} dmg=${s.boss.dmg}`);
+  check('Boss 满血时是一阶段', s.boss.phase === 1, `phase=${s.boss.phase} dmg=${s.boss.dmg}`);
   const bossDmgP1 = s.boss.dmg;
 
-  // 打到 40%：还在一阶段
-  await page.evaluate(() => window.__pt.hurtBoss(Math.round(window.__pt.state().boss.maxHp * 0.6)));
+  // 打到 70%：还在一阶段
+  await page.evaluate(() => window.__pt.hurtBoss(Math.round(window.__pt.state().boss.maxHp * 0.3)));
   await sleep(500);
   s = await page.evaluate(() => window.__pt.state());
-  check('Boss 剩 40% 血仍是第一阶段', !s.boss || s.boss.phase === 1, `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio}`);
+  check('Boss 剩 70% 血仍是第一阶段', s.boss && s.boss.phase === 1, `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio}`);
 
-  // 只剩最后 1/3：进二阶段，伤害回到满值
-  await page.evaluate(() => window.__pt.hurtBoss(Math.round(window.__pt.state().boss.maxHp * 0.15)));
+  // 生命降到 55%：进二阶段，伤害回到满值
+  await page.evaluate(() => window.__pt.hurtBoss(Math.round(window.__pt.state().boss.maxHp * 0.22)));
   await sleep(600);
   s = await page.evaluate(() => window.__pt.state());
-  check('Boss 剩最后 1/3 才进二阶段且满强度', !s.boss || (s.boss.phase === 2 && s.boss.dmg > bossDmgP1), `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio} dmg=${s.boss && s.boss.dmg}/${bossDmgP1}`);
+  check('巨像半血前变招并强化重击', s.boss && (s.boss.phase === 2 && s.boss.dmg > bossDmgP1), `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio} dmg=${s.boss && s.boss.dmg}/${bossDmgP1}`);
 
   // 击杀 → 领地消散（没有纸门，回世界自己找石碑）
   const goldBeforeBoss = await page.evaluate(() => window.__pt.state().gold);
@@ -194,7 +194,7 @@ try {
   check('战斗场地约 5-6 倍面积', areaMul >= 5 && areaMul <= 7, `r=${clamped.r} 面积 ${areaMul.toFixed(1)} 倍`);
 
   // 死亡与重开
-  await page.evaluate(() => { window.__pt.god(false); window.__pt.hurtPlayer(99); });
+  await page.evaluate(() => { window.__pt.god(false); window.__pt.game().player.inv = 0; window.__pt.hurtPlayer(99); });
   await sleep(500);
   s = await page.evaluate(() => window.__pt.state());
   check('会死', s.state === 'dead', `state=${s.state}`);

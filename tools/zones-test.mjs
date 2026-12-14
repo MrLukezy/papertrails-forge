@@ -1,4 +1,4 @@
-// 五折通关自检：每块地形一只 Boss，打完开门，最后一折通关。
+// 十折通关自检：每块地形一只 Boss，打完撤墙，最后一折通关。
 import puppeteer from 'puppeteer-core';
 
 const URL = process.argv[2] || 'http://127.0.0.1:8806/?test=1';
@@ -63,8 +63,17 @@ try {
     s = await page.evaluate(() => window.__pt.state());
     check(`第 ${zi + 1} 折 Boss = ${bossName}`, s.boss && s.boss.name === bossName, s.boss && `${s.boss.name} hp=${s.boss.maxHp}`);
 
-    // 打一阵，确认 Boss 会出招（场地变大 + 一阶段被削弱，多等一会儿）
-    await sleep(3500);
+    // 短射程需要主动接近。等待真实命中并观察首领结束追逐、进入出招状态。
+    await page.waitForFunction(()=>{
+      const pt=window.__pt,g=pt.game(),b=g.boss;
+      if(!b)return false;
+      const dx=b.x-g.player.x,dz=b.z-g.player.z,d=Math.hypot(dx,dz);
+      const pace=d>Math.min(g.rogue.stats.range-.2,3.8)?.8:0;
+      pt.move(pace*dx/(d||1),pace*dz/(d||1));
+      if(b.hp>=b.maxHp || b.state==='entry' || b.state==='chase')return false;
+      pt.move(0,0);
+      return true;
+    },{timeout:15000,polling:65});
     s = await page.evaluate(() => window.__pt.state());
     const acting = !!s.boss && s.boss.hp < s.boss.maxHp;
     check(`第 ${zi + 1} 折 Boss 会动会打`, acting, `hp=${s.boss && Math.round(s.boss.hp)}/${s.boss && s.boss.maxHp} state=${s.boss && s.boss.state}`);
@@ -88,6 +97,13 @@ try {
       check('终章通关', s.state === 'win', `state=${s.state}`);
       const winInfo = await page.evaluate(() => document.getElementById('win-info').textContent);
       check('胜利卡有内容', /通关/.test(winInfo), winInfo);
+      const score=await page.evaluate(()=>{
+        document.getElementById('rank-win').click();
+        const state=window.__pt.game().state;
+        document.getElementById('record-0').click();
+        return [state,window.__pt.game().state,...JSON.parse(localStorage.getItem('pt.records.v1'))];
+      });
+      check('十折纪录与战绩簿返回',score[0]==='rank'&&score[1]==='win'&&score[2]===10&&score[3]>0,JSON.stringify(score));
     }
   }
 

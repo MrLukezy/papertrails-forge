@@ -1,12 +1,18 @@
+import { drawRank } from '../../js/rank.js';
+import { drawJournal } from '../../js/journal.js';
+import { crest, drawHeader, drawControls, drawBrief } from '../../js/panel.js';
+import { drawCover } from '../../js/cover.js';
 // 微信小游戏 Canvas HUD 兼容层
 // 实现 game.js 用到的 DOM API 子集（getElementById / innerHTML / classList / style /
 // appendChild / querySelector / addEventListener ...），把全部 UI 画到一块离屏 2D canvas，
 // 由 adapter.js 在每帧 3D 渲染后合成上屏。网页版代码零改动。
 
 let _dirty = true;
+let immediate = true;
+export function urgent() { return immediate; }
 export function dirty() { _dirty = true; }
 export function isDirty() { return _dirty; }
-export function clearDirty() { _dirty = false; }
+export function clearDirty() { _dirty = immediate = false; }
 
 // ---------------------------------------------------------------- 迷你 DOM
 class ClassList {
@@ -14,12 +20,12 @@ class ClassList {
   add(...c) {
     let changed = false;
     c.forEach((x) => { if (x && !this.set.has(x)) { this.set.add(x); changed = true; } });
-    if (changed) dirty();
+    if (changed) { immediate = true; dirty(); }
   }
   remove(...c) {
     let changed = false;
     c.forEach((x) => { if (this.set.delete(x)) changed = true; });
-    if (changed) dirty();
+    if (changed) { immediate = true; dirty(); }
   }
   toggle(c, force) {
     const on = force === undefined ? !this.set.has(c) : !!force;
@@ -32,10 +38,10 @@ class ClassList {
 
 function makeStyle(owner) {
   const store = { _props: {} };
-  store.setProperty = (k, v) => { store._props[k] = v; dirty(); };
+  store.setProperty = (k, v) => { if (store._props[k] !== v) { store._props[k] = v; dirty(); } };
   store.getPropertyValue = (k) => store._props[k] || '';
   return new Proxy(store, {
-    set(t, k, v) { t[k] = v; if (!owner || owner.id !== 'cursor') dirty(); return true; },
+    set(t, k, v) { if (t[k] === v) return true; t[k] = v; if (!owner || owner.id !== 'cursor') dirty(); return true; },
     get(t, k) { return t[k]; },
   });
 }
@@ -60,11 +66,11 @@ export class El {
     if (realCanvas) { this._width = realCanvas.width; this._height = realCanvas.height; }
   }
   get textContent() { return this._text; }
-  set textContent(v) { this._text = String(v); this.children = []; dirty(); }
+  set textContent(v) { if (this._text === String(v) && !this.children.length) return; this._text = String(v); this.children = []; dirty(); }
   get innerHTML() { return this._html; }
   set innerHTML(v) { this._html = String(v); this.children = parseHTML(String(v), this); dirty(); }
   get className() { return [...this.classList.set].join(' '); }
-  set className(v) { this.classList.set = new Set(String(v).split(/\s+/).filter(Boolean)); dirty(); }
+  set className(v) { if (this.className === v) return; this.classList.set = new Set(String(v).split(/\s+/).filter(Boolean)); dirty(); }
   setAttribute(k, v) { this.attrs[k] = v; }
   appendChild(c) { c.parent = this; this.children.push(c); dirty(); return c; }
   removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); dirty(); return c; }
@@ -187,6 +193,8 @@ export function resize(w, h, dpr) {
   hudCanvas.height = Math.round(h * dpr);
   const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
   safeTop = (info.safeArea && info.safeArea.top) || 0;
+  const menu = wx.getMenuButtonBoundingClientRect?.();
+  if (menu && menu.bottom < h/4) safeTop = Math.max(safeTop, menu.bottom);
   safeBottom = info.safeArea ? Math.max(0, h - info.safeArea.bottom) : 0;
   dirty();
 }
@@ -208,13 +216,19 @@ function rr(x, y, w, h, r) {
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
 }
-function paper(x, y, w, h) {
+function paper(x,y,w,h) {
   ctx.save();
-  ctx.shadowColor = 'rgba(30,15,5,0.4)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
-  ctx.fillStyle = PAPER; rr(x, y, w, h, 3); ctx.fill();
+  ctx.fillStyle='#b58352';rr(x,y+4,w,h,13);ctx.fill();
+  const shade=ctx.createLinearGradient(0,y,0,y+h);
+  shade.addColorStop(0,'#fff4d6');shade.addColorStop(1,'#f5e4c0');
+  ctx.fillStyle=shade;rr(x,y,w,h,13);ctx.fill();
+  ctx.strokeStyle='#c5a16c';ctx.lineWidth=1;
+  rr(x+5,y+5,w-10,h-10,9);ctx.stroke();
+  for(const d of [-1,1]) {
+    ctx.save();ctx.translate(x+w/2+d*(w/2-16),y+15);ctx.rotate(Math.PI/4);
+    ctx.fillStyle='#d9974c';ctx.fillRect(-3,-3,6,6);ctx.restore();
+  }
   ctx.restore();
-  ctx.strokeStyle = 'rgba(90,58,40,0.25)'; ctx.lineWidth = 1;
-  rr(x + 0.5, y + 0.5, w - 1, h - 1, 3); ctx.stroke();
 }
 function txt(s, x, y, size, color, align = 'left', weight = 400, alpha = 1) {
   ctx.save();
@@ -253,15 +267,17 @@ function pct(v) { const n = parseFloat(v); return isNaN(n) ? 0 : n / 100; }
 function px(v) { const n = parseFloat(v); return isNaN(n) ? 0 : n; }
 function hit(e, x, y, w, h, consume = false) { hits.push({ e, x, y, w, h, consume }); }
 function button(e, label, x, y, w, h, ghost = false) {
-  ctx.fillStyle = ghost ? PAPER_HI : RED;
-  rr(x, y, w, h, 3); ctx.fill();
-  ctx.strokeStyle = ghost ? 'rgba(90,58,40,0.33)' : 'rgba(124,47,23,0.6)';
-  ctx.lineWidth = 1; rr(x + 0.5, y + 0.5, w - 1, h - 1, 3); ctx.stroke();
-  txt(label, x + w / 2, y + h / 2 - 8, 15, ghost ? INK : '#fffaf2', 'center', 700);
+  const r=Math.min(16,h*.43);
+  ctx.fillStyle=ghost?'#b3956b':'#702c1b';rr(x,y+3,w,h,r);ctx.fill();
+  ctx.fillStyle=ghost?'#fff6df':'#bd4828';rr(x,y,w,h,r);ctx.fill();
+  ctx.strokeStyle=ghost?'#c99b62':'#f9b669';ctx.lineWidth=1.2;
+  rr(x+3,y+3,w-6,h-6,r-3);ctx.stroke();
+  txt(label,x+w*.5,y+h*.5-8,15,ghost?'#34574c':'#fff1c8','center',700);
   hit(e, x, y, w, h);
 }
 
 // ---------------------------------------------------------------- 主绘制
+export let rankSurface=null;
 export function draw() {
   if (!ctx) return;
   hits = [];
@@ -271,144 +287,34 @@ export function draw() {
   const portrait = H > W;
   const picking = el('body').classList.contains('picking');
 
-  // ---- 左上纸片 HUD ----
-  {
-    const x = 10, y = 10 + safeTop;
-    const w = Math.min(178, W * 0.46);
-    const pad = 10;
-    let cy = y + pad;
-    const hearts = el('hp').children;
-    const hx0 = x + pad;
-    let hx = hx0, hy = cy;
-    for (const hEl of hearts) {
-      if (hx + 12 > x + w - pad) { hx = hx0; hy += 17; }
-      ctx.fillStyle = hEl.classList.contains('on') ? RED : '#d9c7a6';
-      ctx.beginPath(); ctx.arc(hx + 6, hy + 6, 6, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = 'rgba(90,58,40,0.2)'; ctx.lineWidth = 1; ctx.stroke();
-      hx += 17;
-    }
-    cy = hy + 12 + 6;
-    const rows = [];
-    rows.push([el('zone').textContent, 11, '#8a6a4a', 400]);
-    rows.push([el('wave').textContent, 14, INK, 600]);
-    rows.push([el('kills').textContent, 11, INK, 400, 0.75]);
-    rows.push([el('gold').textContent, 13, '#a8752a', 700]);
-    // 预算高度：先画到离屏测量太贵，直接按行高累加
-    let hEst = pad + (hearts.length ? Math.ceil(hearts.length / Math.floor((w - pad * 2) / 17)) * 17 : 0) + 6;
-    for (const r of rows) hEst += r[1] + 5;
-    hEst += 6 + 6 + 6; // xp 行
-    const chips = el('upgrade-chips').children;
-    const gears = el('gear-chips').children;
-    if (chips.length) hEst += 20;
-    if (gears.length) hEst += 20;
-    hEst += pad;
-    paper(x, y, w, hEst);
-    hudLeftRect = { x, y, w, h: hEst };
-    // 重画心（paper 背景之后）
-    hx = hx0; hy = y + pad;
-    for (const hEl of hearts) {
-      if (hx + 12 > x + w - pad) { hx = hx0; hy += 17; }
-      ctx.fillStyle = hEl.classList.contains('on') ? RED : '#d9c7a6';
-      ctx.beginPath(); ctx.arc(hx + 6, hy + 6, 6, 0, Math.PI * 2); ctx.fill();
-      hx += 17;
-    }
-    cy = y + pad + (hearts.length ? Math.ceil(hearts.length / Math.max(1, Math.floor((w - pad * 2) / 17))) * 17 : 0) + 6;
-    for (const [s, size, color, weight, alpha] of rows) {
-      txt(s, x + pad, cy, size, color, 'left', weight, alpha === undefined ? 1 : alpha);
-      cy += size + 5;
-    }
-    // 经验条
-    txt(el('level').textContent, x + pad, cy, 11, '#8a6a4a');
-    bar(x + pad + 34, cy + 3, w - pad * 2 - 34, 6, pct(el('xpfill').style.width), '#7fae56');
-    cy += 12 + 6;
-    // 升级芯片
-    let cx2 = x + pad;
-    for (const c of chips) {
-      const label = c.textContent + (c.children[0] ? c.children[0].textContent : '');
-      ctx.font = `400 12px ${SERIF}`;
-      const cw = ctx.measureText(label).width + 10;
-      if (cx2 + cw > x + w - pad) { cx2 = x + pad; cy += 18; }
-      ctx.fillStyle = PAPER_HI; rr(cx2, cy, cw, 16, 3); ctx.fill();
-      txt(label, cx2 + 5, cy + 2, 12, '#7c5634');
-      cx2 += cw + 4;
-    }
-    if (chips.length) cy += 20;
-    // 装备芯片
-    cx2 = x + pad;
-    for (const c of gears) {
-      const rc = c.style.getPropertyValue('--rc') || 'rgba(90,58,40,0.27)';
-      const empty = c.classList.contains('empty');
-      ctx.save();
-      ctx.globalAlpha = empty ? 0.32 : 1;
-      ctx.fillStyle = PAPER_HI; rr(cx2, cy, 20, 16, 3); ctx.fill();
-      ctx.strokeStyle = rc; ctx.lineWidth = 1.5; rr(cx2 + 0.75, cy + 0.75, 18.5, 14.5, 3); ctx.stroke();
-      txt(c.textContent, cx2 + 10, cy + 2, 12, empty ? '#8a6a4a' : rc, 'center');
-      ctx.restore();
-      cx2 += 24;
-    }
+  rankSurface=null;
+  if(el('rank').classList.contains('on')){
+    hit(el('rank'),0,0,W,H,true);
+    rankSurface=drawRank(ctx,W,H,safeTop,safeBottom,el('rank').model,hit);
+    return;
+  }
+  if (el('title').classList.contains('on')) { drawTitle(W,H); return; }
+  if(el('journal').classList.contains('on')){
+    hit(el('journal'),0,0,W,H,true);
+    drawJournal(ctx,W,H,safeTop,safeBottom,el('journal'),hit);
+    return;
+  }
+  for (const id of ['death','win','pause','upgrade','shop']) {
+    if (!el(id).classList.contains('on')) continue;
+    ctx.fillStyle = 'rgba(31,20,18,.49)';
+    ctx.fillRect(0,0,W,H);
+    hit(el(id),0,0,W,H,true);
+    if (id === 'upgrade') drawUpgrade(W,H);
+    else if (id === 'shop') drawShop(W,H);
+    else if (id === 'pause') drawPause(W,H);
+    else drawEnd(W,H,id);
+    return;
   }
 
-  // ---- 右上角实时帧率（常驻，打包保留） ----
-  {
-    const s = el('fps').textContent;
-    if (s) {
-      ctx.font = `600 11px ${SERIF}`;
-      const tw = ctx.measureText(s).width + 16;
-      const x = W - 10 - tw, y = 10 + safeTop;
-      ctx.fillStyle = 'rgba(241,228,198,0.93)'; rr(x, y, tw, 20, 3); ctx.fill();
-      txt(s, x + tw / 2, y + 5, 11, '#7c5634', 'center', 600);
-    }
-  }
-
-  // ---- Boss 条 ----
-  if (el('bossbar').classList.contains('on')) {
-    const bw = W - 20;
-    const by = px(el('bossbar').style.top) || (hudLeftRect.y + hudLeftRect.h + 10);
-    txt(el('bossname').textContent, W / 2, by, 12, INK, 'center', 600);
-    ctx.fillStyle = '#d9c7a6'; rr(10, by + 18, bw, 9, 2); ctx.fill();
-    const r = pct(el('bossfill').style.width);
-    if (r > 0) { ctx.fillStyle = RED; rr(10, by + 18, Math.max(9, bw * r), 9, 2); ctx.fill(); }
-  }
-
-  // ---- 药水快捷栏 ----
-  if (!picking) {
-    const size = 42, gap = 6;
-    let x = W - 10 - (size * 3 + gap * 2);
-    const y = H - 40 - safeBottom - size;
-    for (const kind of ['heal', 'swift', 'fury']) {
-      const b = el('pot-' + kind);
-      ctx.save();
-      if (b.classList.contains('empty')) ctx.globalAlpha = 0.4;
-      ctx.fillStyle = 'rgba(251,246,234,0.87)'; rr(x, y, size, size, 6); ctx.fill();
-      ctx.strokeStyle = b.classList.contains('active') ? RED : 'rgba(90,58,40,0.27)';
-      ctx.lineWidth = b.classList.contains('active') ? 2 : 1;
-      rr(x + 0.5, y + 0.5, size - 1, size - 1, 6); ctx.stroke();
-      // 手绘图标：部分运行时无 ⚗/➤/✦ 字形，避免豆腐块
-      ctx.fillStyle = INK; ctx.strokeStyle = INK;
-      const cx = x + size / 2, cy = y + size / 2 - 2;
-      if (kind === 'heal') {
-        ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.moveTo(cx - 3, cy - 8); ctx.lineTo(cx + 3, cy - 8);
-        ctx.moveTo(cx - 1.5, cy - 8); ctx.lineTo(cx - 1.5, cy - 3);
-        ctx.lineTo(cx - 6, cy + 5); ctx.lineTo(cx + 6, cy + 5);
-        ctx.lineTo(cx + 1.5, cy - 3); ctx.lineTo(cx + 1.5, cy - 8);
-        ctx.stroke();
-        ctx.fillStyle = RED; ctx.fillRect(cx - 4, cy + 1, 8, 3);
-      } else if (kind === 'swift') {
-        ctx.beginPath(); ctx.moveTo(cx - 6, cy - 6); ctx.lineTo(cx + 6, cy); ctx.lineTo(cx - 6, cy + 6); ctx.closePath(); ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - 8); ctx.lineTo(cx + 2.5, cy - 2.5); ctx.lineTo(cx + 8, cy);
-        ctx.lineTo(cx + 2.5, cy + 2.5); ctx.lineTo(cx, cy + 8); ctx.lineTo(cx - 2.5, cy + 2.5);
-        ctx.lineTo(cx - 8, cy); ctx.lineTo(cx - 2.5, cy - 2.5); ctx.closePath(); ctx.fill();
-      }
-      txt(b.querySelector('em').textContent, x + size - 5, y + size - 15, 11, '#a8452a', 'right', 700);
-      txt(b.querySelector('i').textContent, x + 4, y + 3, 9, INK, 'left', 400, 0.55);
-      ctx.restore();
-      hit(b, x, y, size, size);
-      x += size + gap;
-    }
-  }
+  const y=safeTop+9;
+  const bossActive=el('bossbar').classList.contains('on');
+  drawHeader(ctx,W,safeTop,el,hit);
+  if(!picking)drawControls(ctx,W,H,safeBottom,el,hit);
 
   // ---- 地图 ----
   if (el('map').classList.contains('on') && mapCanvas) {
@@ -420,110 +326,66 @@ export function draw() {
   }
 
   // ---- 横幅 / 提示 ----
-  if (el('banner').classList.contains('on')) {
-    const ts = Math.max(24, Math.min(40, W * 0.09));
-    shadowTxt(el('banner-title').textContent, W / 2, H * 0.20, ts, '#fff0d6', 'center', 700);
-    shadowTxt(el('banner-sub').textContent, W / 2, H * 0.20 + ts + 8, 11.5, '#ffe6b8', 'center');
+  const reading=el('brief').classList.contains('on');
+  if (!reading && el('banner').classList.contains('on')) {
+    const top = Math.min(H*.64,H-safeBottom-213);
+    const grad=ctx.createLinearGradient(W*.1,0,W*.9,0);
+    grad.addColorStop(0,'rgba(25,56,46,0)');
+    grad.addColorStop(.17,'rgba(25,56,46,.88)');
+    grad.addColorStop(.83,'rgba(25,56,46,.88)');
+    grad.addColorStop(1,'rgba(25,56,46,0)');
+    ctx.fillStyle=grad;
+    ctx.beginPath();ctx.moveTo(W*.08,top-8);ctx.lineTo(W*.8,top-10);
+    ctx.lineTo(W*.94,top-6);ctx.lineTo(W*.87,top+21);
+    ctx.lineTo(W*.93,top+46);ctx.lineTo(W*.3,top+51);
+    ctx.lineTo(W*.06,top+44);ctx.lineTo(W*.13,top+18);ctx.fill();
+    txt(el('banner-title').textContent,W/2,top,21,'#fff1c9','center',700);
+    txt(el('banner-sub').textContent,W/2,top+28,12,'#ffdfa0','center',600);
   }
-  if (!picking && el('prompt').classList.contains('on')) {
-    shadowTxt(el('prompt').textContent, W / 2, H - H * 0.20 - safeBottom - 16, 13, 'rgba(255,240,214,0.92)');
-  }
-  if (!picking && el('hint').classList.contains('on')) {
-    const lines = wrapText(el('hint').textContent, W - 32, 12.5);
-    lines.forEach((ln, i) => shadowTxt(ln, W / 2, H - H * 0.13 - safeBottom - 16 + i * 20, 12.5, 'rgba(255,240,214,0.78)'));
+  const prompt = el('prompt'), hint=el('hint');
+  const msg = prompt.classList.contains('on') ? prompt : hint.classList.contains('on') ? hint : null;
+  if (msg && !reading) {
+    const lines = wrapText(msg.textContent,W-135,12).slice(0,2);
+    const sy = H-safeBottom-115-(lines.length-1)*17;
+    ctx.fillStyle='rgba(23,53,44,.86)';rr(12,sy,W-116,14+17*lines.length,12);ctx.fill();
+    lines.forEach((l,i)=>txt(l,(W-92)/2,sy+8+i*17,12,'#fff1c9','center'));
   }
 
   // ---- 场外目标指示 ----
   if (el('pointer').classList.contains('on')) {
     const p = el('pointer');
-    const x = px(p.style.left) || W / 2, y = px(p.style.top) || H / 2;
+    const x=px(p.style.left)||W/2,y=Math.min(H-safeBottom-167,Math.max(safeTop+(bossActive?138:118),px(p.style.top)||H/2));
     const arrow = p.firstElementChild, cap = p.lastElementChild;
     const m = /rotate\(([-\d.]+)rad\)/.exec(arrow.style.transform || '');
     const ang = m ? parseFloat(m[1]) : 0;
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(ang);
+    ctx.fillStyle='#9e3822';ctx.beginPath();ctx.arc(0,0,13,0,Math.PI*2);ctx.fill();
     ctx.fillStyle = '#ffe9b8';
     ctx.shadowColor = 'rgba(255,182,72,0.7)'; ctx.shadowBlur = 6;
     ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(8, 7); ctx.lineTo(-8, 7); ctx.closePath(); ctx.fill();
     ctx.restore();
-    shadowTxt(cap.textContent, x, y + 12, 10.5, '#ffe9b8');
+    if (!el('banner').classList.contains('on')) shadowTxt(cap.textContent, x, y + 16, 11.5, '#fff0b6');
   }
 
   // ---- 摇杆 ----
   {
     const zone = el('stickZone'), base = el('stick'), knob = el('knob');
-    if (!zone.classList.contains('used')) {
-      shadowTxt('按住拖动走位', W * 0.30, H * 0.68 + 26, 10.5, 'rgba(255,240,214,0.87)');
-    }
+
     if (base.classList.contains('on')) {
       const x = px(base.style.left), y = px(base.style.top);
       ctx.fillStyle = 'rgba(241,228,198,0.22)';
       ctx.beginPath(); ctx.arc(x, y, 66, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = 'rgba(90,58,40,0.33)'; ctx.lineWidth = 2; ctx.stroke();
-      const tm = /([-\d.]+)px[^)]*?,\s*calc\(-50%\s*\+\s*([-\d.]+)px/.exec(knob.style.transform || '');
-      const dx = tm ? parseFloat(tm[1]) : 0, dy = tm ? parseFloat(tm[2]) : 0;
+      const dx=knob.dx||0,dy=knob.dy||0;
       ctx.fillStyle = PAPER;
       ctx.beginPath(); ctx.arc(x + dx, y + dy, 28, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = 'rgba(90,58,40,0.25)'; ctx.lineWidth = 1; ctx.stroke();
     }
   }
 
-  // ---- 房子搜刮按钮 ----
-  if (el('loot-btn').classList.contains('on')) {
-    const bw = 120, bh = 40;
-    const x = W / 2 - bw / 2, y = H - 150 - safeBottom;
-    ctx.fillStyle = RED; rr(x, y, bw, bh, 3); ctx.fill();
-    txt('搜刮房子', W / 2, y + 12, 15, '#fffaf2', 'center', 700);
-    hit(el('loot-btn'), x, y, bw, bh);
-  }
-
-  // ---- 模拟广告遮罩 ----
-  if (el('ad-mask').classList.contains('on')) {
-    ctx.fillStyle = 'rgba(10,6,2,0.85)';
-    ctx.fillRect(0, 0, W, H);
-    txt('模拟广告', W / 2, H / 2 - 40, 20, '#fff0d6', 'center', 700);
-    txt(el('ad-count').textContent, W / 2, H / 2, 34, '#ffc45a', 'center', 700);
-    txt('上线后为微信激励视频', W / 2, H / 2 + 44, 12, 'rgba(255,240,214,0.7)', 'center');
-  }
-
-  // ---- 信笺（线索） ----
-  if (el('letter').classList.contains('on')) {
-    const bw = Math.min(340, W * 0.86), bh = 150;
-    const x = W / 2 - bw / 2, y = H / 2 - bh / 2;
-    ctx.fillStyle = PAPER_HI; rr(x, y, bw, bh, 4); ctx.fill();
-    ctx.strokeStyle = 'rgba(90,58,40,0.4)'; ctx.lineWidth = 1.5; rr(x + 0.75, y + 0.75, bw - 1.5, bh - 1.5, 4); ctx.stroke();
-    txt('信 笺', x + 18, y + 14, 15, '#b9603f', 'left', 700);
-    txt(el('letter-meta').textContent, x + 18, y + 40, 12, '#8a6a4a');
-    const body = el('letter-body').textContent;
-    // 简单换行
-    ctx.font = `400 14px ${SERIF}`;
-    let line = '', ly = y + 66;
-    for (const ch of body) {
-      if (ctx.measureText(line + ch).width > bw - 36) { txt(line, x + 18, ly, 14, INK); ly += 22; line = ch; }
-      else line += ch;
-    }
-    if (line) txt(line, x + 18, ly, 14, INK);
-  }
-
-  // ---- 卡片 ----
-  if (el('title').classList.contains('on')) drawTitle(W, H);
-  if (el('death').classList.contains('on')) drawEnd(W, H, 'death');
-  if (el('win').classList.contains('on')) drawEnd(W, H, 'win');
-  if (el('upgrade').classList.contains('on')) drawUpgrade(W, H);
-  if (el('shop').classList.contains('on')) drawShop(W, H);
-
-  // ---- 底部构建标识 ----
-  {
-    const s = el('build').textContent;
-    if (s) {
-      ctx.font = `400 10.5px ${SERIF}`;
-      const tw = Math.min(W - 16, ctx.measureText(s).width + 20);
-      const x = W / 2 - tw / 2, y = H - 6 - safeBottom - 20;
-      ctx.fillStyle = 'rgba(241,228,198,0.93)'; rr(x, y, tw, 20, 3); ctx.fill();
-      txt(s, W / 2, y + 5, 10.5, INK, 'center');
-    }
-  }
+  drawBrief(ctx,W,H,safeBottom,el,hit);
 
   // ---- 启动失败 ----
   if (el('fatal').classList.contains('on')) {
@@ -541,83 +403,109 @@ function cardFrame(W, H, w, hEst) {
 }
 
 function drawTitle(W, H) {
-  const w = Math.min(560, W * 0.9);
-  const c = cardFrame(W, H, w, 330);
-  hit(el('title'), c.x, c.y, c.w, c.h, true);
-  let y = c.y + 22;
-  txt('纸片人 · 立体书纸世界', W / 2, y, 12, '#b9603f', 'center', 600); y += 22;
-  txt('纸片人大冒险', W / 2, y, 30, INK_DARK, 'center', 700); y += 44;
-  const p1 = '拖动摇杆走位，纸钉自动出手。';
-  const p2 = '在无限纸页世界里找石碑圈地，打三波小怪和区域 Boss；';
-  const p3 = '路上有野怪、商人和纸符宝箱。';
-  for (const ln of [p1, p2, p3]) { txt(ln, W / 2, y, 13, INK, 'center'); y += 22; }
-  y += 6;
-  ctx.fillStyle = '#e8d9b8'; rr(c.x + 18, y, w - 36, 52, 2); ctx.fill();
-  txt('五折纸页 · 五种地形 · 五只 Boss', W / 2, y + 8, 12.5, INK, 'center');
-  txt('击败墨怪升级，从三张卡里挑一张：攻速 / 弹数 / 穿透 / 追踪 / 爆裂 …', W / 2, y + 28, 11.5, INK, 'center');
-  y += 64;
-  button(el('start-btn'), '开始旅程', W / 2 - 75, y, 150, 40);
-  y += 50;
-  txt('手机竖屏可直接玩 · 桌面用鼠标拖动 / WASD 兜底', W / 2, y, 11.5, INK, 'center', 400, 0.7);
+  drawCover(ctx,W,H);
+  const y = Math.max(safeTop+10,H*0.1);
+  const size = Math.min(W*0.112,H*0.062);
+  txt('拾 灯 记   ·   十 折 家 书',W/2,y,13,RED,'center',700);
+  txt('纸片人大冒险',W/2,y+28,size,'#dcb47d','center',700);
+  txt('纸片人大冒险',W/2,y+25,size,INK_DARK,'center',700);
+  const sy = y+size+40;
+  txt('妹妹消失在墨潮里。',W/2,sy,13,INK,'center');
+  txt('只留下一盏灯，照着十页回家的路。',W/2,sy+22,13,INK,'center');
+  const by = Math.min(H*0.75,H-safeBottom-132);
+  const resume = el('continue-btn');
+  hit(el('title'),0,0,W,H,true);
+  if (resume.classList.contains('on')) {
+    button(resume,resume.textContent,W/2-136,by,150,48);
+    button(el('start-btn'),'重新启程',W/2+22,by,114,48,true);
+  } else button(el('start-btn'),'提  灯  启  程',W/2-90,by,180,48);
+  txt('按住拖动走位   ·   纸钉自动攻击',W/2,by+66,12,'#ffe9c1','center');
+  button(el('rank-title'),'好友榜',W/2-54,by+86,108,36,true);
+}
+
+function drawPause(W,H) {
+  const w = Math.min(W-30,440), c=cardFrame(W,H,w,376);
+  const x=c.x+18;
+  let y=c.y+22;
+  txt(el('pause-info').textContent,W/2,y,13,RED,'center',600); y+=26;
+  txt('旅人手记',W/2,y,24,INK_DARK,'center',700); y+=42;
+  for (const line of wrapText(el('memo').textContent,w-36,13)) { txt(line,x,y,13,INK); y+=20; }
+  txt(el('reach-info').textContent,W/2,c.y+133,13,RED,'center',600);
+  y=c.y+159;
+  for (const line of el('build-info').textContent.split('\n')) { txt(line,x,y,12,'#3e6557','left',600); y+=20; }
+  for (const line of wrapText(el('loadout').textContent,w-36,12)) { txt(line,x,y,12,INK); y+=17; }
+  button(el('resume-btn'),'继续旅程',x,c.y+280,w-36,44);
+  button(el('music-btn'),el('music-btn').textContent,x,c.y+328,(w-46)/2,36,true);
+  button(el('rank-pause'),'好友榜',x+(w-46)/2+10,c.y+328,(w-46)/2,36,true);
 }
 
 function drawEnd(W, H, kind) {
   const card = el(kind);
   const w = Math.min(560, W * 0.9);
-  const info = el(kind + '-info').textContent;
+  const info = (kind === 'win' ? el('ending').textContent + '　' : '') + el(kind + '-info').textContent;
   const lines = wrapText(info, w - 48, 13);
-  const hEst = 150 + lines.length * 22 + (kind === 'win' ? 56 : 150);
+  const supply=kind==='death' && el('ad-supply').classList.contains('on');
+  const hEst = 150 + lines.length * 22 + (kind === 'win' ? 56 : supply?194:150);
   const c = cardFrame(W, H, w, hEst);
   hit(card, c.x, c.y, c.w, c.h, true);
   let y = c.y + 22;
-  txt(kind === 'death' ? '纸页被墨浸透了' : '五折走完 · 纸页重见天光', W / 2, y, 12, '#b9603f', 'center', 600); y += 22;
-  txt(kind === 'death' ? '旅人倒下了' : '旅途胜利', W / 2, y, 30, INK_DARK, 'center', 700); y += 44;
+  txt(kind === 'death' ? '纸页被墨浸透了' : '十折家书 · 尾声', W / 2, y, 12, '#b9603f', 'center', 600); y += 22;
+  txt(kind === 'death' ? '旅人倒下了' : '灯火到家', W / 2, y, 30, INK_DARK, 'center', 700); y += 44;
   for (const ln of lines) { txt(ln, W / 2, y, 13, INK, 'center'); y += 22; }
   y += 10;
   if (kind === 'death') {
-    button(el('ad-revive'), '看广告 · 保留装备复活', c.x + 20, y, w - 40, 40); y += 48;
-    button(el('halve-revive'), '减半复活', c.x + 20, y, w - 40, 36, true); y += 44;
+    button(el('ad-revive'), '重燃纸灯 · 保留构筑', c.x + 20, y, w - 40, 40); y += 48;
+    if(supply){button(el('ad-supply'),'看视频重燃 · 回血药×2 增伤药×1',c.x+20,y,w-40,36,true); y+=44;}
+    button(el('halve-revive'), '轻装重试 · 成长减半', c.x + 20, y, w - 40, 36, true); y += 44;
     button(el('retry-btn'), '从头再来', c.x + 20, y, w - 40, 36, true);
   } else {
     button(el('again-btn'), '下一周目', W / 2 - 130, y, 124, 40);
     button(el('again2-btn'), '从头再来', W / 2 + 6, y, 124, 40, true);
+    button(el('rank-win'),'查看好友榜',W/2-130,y+48,260,36,true);
   }
 }
 
 function drawUpgrade(W, H) {
-  const w = Math.min(720, W * 0.94);
+  const w = Math.min(450, W * 0.94);
   const cards = el('upgrade-list').children;
-  const rowH = 54, gap = 8;
-  const hEst = 110 + cards.length * (rowH + gap) + 76;
-  const c = cardFrame(W, H, w, hEst);
-  hit(el('upgrade'), c.x, c.y, c.w, c.h, true);
-  let y = c.y + 20;
-  txt('墨色化作纸页', W / 2, y, 12, '#b9603f', 'center', 600); y += 20;
-  txt('选一张带走', W / 2, y, 24, INK_DARK, 'center', 700); y += 34;
-  txt(el('upgrade-level').textContent, W / 2, y, 12, '#8a6a4a', 'center'); y += 24;
+  const story = wrapText(el('story').textContent,w-40,13);
+  const rowH = H<600 ? 73 : 84, gap = 10;
+  const hEst = 146 + cards.length*(rowH+gap) + story.length*20;
+  const c = cardFrame(W,H,w,hEst);
+  if (c.y>safeTop+28) crest(ctx,W/2,c.y-10,23,'lamp','#bd4928');
+  let y = c.y+20;
+  txt(el('upgrade-title').textContent,W/2,y,22,INK_DARK,'center',700); y+=33;
+  for (const line of story) { txt(line,c.x+20,y,13,INK); y+=20; }
+  txt(el('upgrade-level').textContent,W/2,y+4,12,'#8a6040','center'); y+=29;
   for (const b of cards) {
-    const x = c.x + 14, bw = w - 28;
-    ctx.fillStyle = PAPER_HI; rr(x, y, bw, rowH, 3); ctx.fill();
-    ctx.strokeStyle = 'rgba(90,58,40,0.2)'; ctx.lineWidth = 1; rr(x + 0.5, y + 0.5, bw - 1, rowH - 1, 3); ctx.stroke();
-    const ico = b.querySelector('.up-ico'), name = b.querySelector('b'), desc = b.querySelector('i'), em = b.querySelector('em');
-    txt(ico ? ico.textContent : '', x + 12, y + 15, 22, RED);
-    txt(name ? name.textContent : '', x + 46, y + 8, 15, INK, 'left', 700);
-    txt(desc ? desc.textContent : '', x + 46, y + 30, 11.5, INK, 'left', 400, 0.8);
-    txt(em ? em.textContent : '', x + bw - 10, y + 8, 10, '#a8452a', 'right', 400, 0.75);
-    hit(b, x, y, bw, rowH);
-    y += rowH + gap;
+    const x=c.x+14, bw=w-28;
+    const rc=b.style.getPropertyValue('--rc') || RED;
+    ctx.fillStyle='#d8c393';rr(x,y+2,bw,rowH,11);ctx.fill();
+    ctx.fillStyle='#fff9e9';rr(x,y,bw,rowH,11);ctx.fill();
+    ctx.fillStyle=rc+'20';rr(x+3,y+3,54,rowH-6,9);ctx.fill();
+    crest(ctx,x+30,y+rowH*.5,22,b.querySelector('em').textContent.split(' ·')[0],rc);
+    txt(b.querySelector('b').textContent,x+66,y+9,17,INK_DARK,'left',700);
+    txt(b.querySelector('em').textContent,x+bw-13,y+11,12,rc,'right',700);
+    txt(b.querySelector('i').textContent,x+66,y+32,W<355?11:12,INK);
+    txt(b.querySelector('small').textContent,x+66,y+51,W<355?11:12,rc,'left',600);
+    hit(b,x,y,bw,rowH);
+    y+=rowH+gap;
   }
-  txt('点卡片选择', W / 2, y + 2, 11.5, INK, 'center', 400, 0.7);
-  y += 20;
-  button(el('reroll-ad'), '看广告 · 刷新三选一', c.x + 20, y, w - 40, 36, true);
+  const extra=el('chapter-ad'),reroll=el('reroll-ad');
+  if(extra.classList.contains('on')){
+    const width=(w-38)/2;
+    const label=reroll.textContent;
+    button(reroll,label.includes('免费')?'免费换牌':label.includes('视频')?'看视频换牌':label,c.x+15,y+3,width,42,true);
+    button(extra,extra.textContent,c.x+23+width,y+3,width,42);
+  }else button(reroll,reroll.textContent,c.x+16,y+3,w-32,42,true);
 }
 
 function drawShop(W, H) {
   const w = Math.min(760, W * 0.94);
   const cards = el('shop-list').children;
-  const rowH = 50, gap = 7;
-  const hEst = 110 + cards.length * (rowH + gap) + 70;
-  const c = cardFrame(W, H, w, Math.min(hEst, H * 0.92));
+  const rowH = Math.max(47,Math.min(60, (H-safeTop-safeBottom-165)/6)), gap = 4;
+  const hEst = 146 + cards.length * (rowH + gap);
+  const c = cardFrame(W, H, w, hEst);
   hit(el('shop'), c.x, c.y, c.w, c.h, true);
   let y = c.y + 20;
   txt('纸摊商人 · 路过做买卖', W / 2, y, 12, '#b9603f', 'center', 600); y += 20;
@@ -629,15 +517,16 @@ function drawShop(W, H) {
     const rc = b.style.getPropertyValue('--rc') || 'rgba(90,58,40,0.2)';
     ctx.save();
     if (sold) ctx.globalAlpha = 0.38;
-    ctx.fillStyle = PAPER_HI; rr(x, y, bw, rowH, 3); ctx.fill();
-    ctx.strokeStyle = rc; ctx.lineWidth = 1.5; rr(x + 0.75, y + 0.75, bw - 1.5, rowH - 1.5, 3); ctx.stroke();
+    ctx.fillStyle = PAPER_HI; rr(x, y, bw, rowH, 9); ctx.fill();
+    ctx.strokeStyle = rc; ctx.lineWidth = 1.5; rr(x + 0.75, y + 0.75, bw - 1.5, rowH - 1.5, 9); ctx.stroke();
     const slot = b.querySelector('.shop-slot'), name = b.querySelector('b'), desc = b.querySelector('i'), em = b.querySelector('em');
-    txt(slot ? slot.textContent : '', x + 10, y + 8, 9.5, rc);
-    txt(name ? name.textContent : '', x + 10, y + 24, 14, INK, 'left', 700);
-    txt(desc ? desc.textContent : '', x + 110, y + 8, 10.5, INK, 'left', 400, 0.8);
-    txt(em ? em.textContent : '', x + bw - 10, y + 26, 12, '#a8752a', 'right', 700);
+    txt(slot ? slot.textContent : '', x + 10, y + 5, 10, '#875737');
+    txt(name ? name.textContent : '', x + 10, y + 20, 13, INK, 'left', 700);
+    const details = wrapText(desc?.textContent || '',bw - 156,10.5);
+    details.slice(0,2).forEach((line,i)=>txt(line,x+103,y+6+i*13,10.5,INK));
+    txt(em ? em.textContent : '', x + bw - 10, y + 14, 12, '#a8752a', 'right', 700);
     const hint = b.querySelector('.ad-hint');
-    if (hint && !sold) txt(hint.textContent, x + 10, y + 38, 10, '#b9603f');
+    if (hint && !sold) txt(hint.textContent, x + 10, y + rowH-13, 10, '#b9603f');
     ctx.restore();
     if (!sold) hit(b, x, y, bw, rowH);
     y += rowH + gap;
@@ -650,7 +539,7 @@ export function hitTest(x, y, ev) {
   for (let i = hits.length - 1; i >= 0; i--) {
     const h = hits[i];
     if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {
-      if (!h.consume) h.e.dispatch('click', ev);
+      if (!h.consume) { hits = []; immediate = true; dirty(); h.e.dispatch('click', ev); }
       return true;
     }
   }
