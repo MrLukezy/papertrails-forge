@@ -33,6 +33,8 @@ import { killXp, bossXp, applyDefense } from './balance.js';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const NUM = (k, d) => (params.has(k) ? Number(params.get(k)) : d);
+// 结算信息里的分隔点两侧不换行，避免窄屏折行后以「·」开头；数值和它的标签也不拆开。
+const DOT = '\u00A0·\u00A0', NB = '\u00A0';
 
 export { BUILD };
 
@@ -255,7 +257,7 @@ class Game {
     document.body.classList.toggle('picking', pause);
     if (pause) {
       const r = this.rogue;
-      $('pause-info').textContent = r.zone.sub + ' · ' + r.progress;
+      $('pause-info').textContent = r.zone.sub + ' · ' + (r.stage === 'boss' ? '墨主' : r.progress);
       $('reach-info').textContent='纸钉 '+r.stats.range.toFixed(1)+' 步  ·  燃灯 '+r.stats.lightRadius.toFixed(1)+' 步';
       const lineup=PATHS.map(path=>({path,n:points(path,r.taken)})).sort((a,b)=>b.n-a.n);
       const main=lineup[0];
@@ -828,7 +830,7 @@ class Game {
     chapter.textContent='看视频领 30 金';
     const box = $('upgrade-list');
     box.innerHTML = this.offer.map((u, i) => `
-      <button class="up-card" style="--rc:${pathOf(u.id)?.color || '#916129'}" data-i="${i}" type="button">
+      <button class="up-card" style="--rc:${pathOf(u.id)?.color || '#916129'};--i:${i}" data-i="${i}" type="button">
         <span class="up-ico">${u.icon}</span>
         <b>${u.name}</b>
         <i>${u.desc}</i>
@@ -1039,7 +1041,7 @@ class Game {
       this.stateT = 0;
       this.stopMusic();
       this.sfx('lose');
-      $('death-info').textContent = `倒在「${this.rogue.zone.name}」${this.rogue.stage === 'boss' ? ' · 区域 Boss 战中' : ''} · 击败 ${this.kills} · 等级 ${this.rogue.level} · 用时 ${fmtTime(this.time)}`;
+      $('death-info').textContent = `倒在「${this.rogue.zone.name}」${this.rogue.stage === 'boss' ? DOT + '区域 Boss 战中' : ''}${DOT}击败${NB}${this.kills}${DOT}等级${NB}${this.rogue.level}${DOT}用时${NB}${fmtTime(this.time)}`;
       this.later(650, () => $('death').classList.add('on'));
     }
   }
@@ -1134,7 +1136,7 @@ class Game {
     this.stopMusic();
     this.sfx('win');
     $('death').classList.remove('on');
-    $('win-info').textContent = `十折通关 · 击败 ${this.kills} · 等级 ${this.rogue.level} · 用时 ${fmtTime(seconds)}`;
+    $('win-info').textContent = `十折通关${DOT}击败${NB}${this.kills}${DOT}等级${NB}${this.rogue.level}${DOT}用时${NB}${fmtTime(seconds)}`;
     $('win').classList.add('on');
     this.log.push({ t: this.time, ev: 'win' });
   }

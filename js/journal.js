@@ -191,13 +191,16 @@ export function drawJournal(c,W,H,top,bottom,panel,bind){
     if(d.unread)btn(5,'拆信选牌 ×'+d.unread,175,171,132,29,red);
     else label('轻点追踪',301,189,12,'#8f612f','right');
     d.rows.forEach((v,i)=>{
-      const y=202+i*43;
-      c.fillStyle=v.done?'#ead7ad':'#fffae5';c.fillRect(23,y,284,39);
+      const y=202+i*43,tracked=!!d.track && v.place===d.track;
+      c.fillStyle=v.done?'#ead7ad':tracked?'#fff1c9':'#fffae5';c.fillRect(23,y,284,39);
+      if(tracked){c.fillStyle=red;c.fillRect(23,y,4,39);}
       label(v.name,33,y+20,14,v.done?'#876f55':ink,'left');
       label(v.info,106,y+20,11.4,'#785132','left');
       label(v.tail,297,y+20,12,v.done?'#886644':red,'right');
       if(!v.done)hit(i,v.name,23,y,284,42);
     });
+    // 行数少时用一行说明填掉空档，并交代红条和支线的含义。
+    if(d.rows.length<4)label(d.track?'红条一行正在追踪 · 点「跟随主线」切回':'点一行可追踪支线 · 随时可切回主线',165,(198+d.rows.length*43+380)/2,11.5,'#936841');
     btn(7,'跟随主线',22,380,139,44,red);btn(8,'纸灯彩铺',168,380,138,44);
     label('收起行程',165,448,14);hit(9,'收起行程',45,428,240,43);
   }else{

@@ -179,6 +179,9 @@ export function banner(g, title, sub = '', dur = 2.4) {
 export function toast(g, text) {
   const p = $('prompt');
   p.textContent = text;
+  // 重新触发入场动效：同一条提示连续更新时也能看见变化。
+  p.classList.remove('on');
+  void p.offsetWidth;
   p.classList.add('on');
   clearTimeout(g.toastTimer);
   g.toastTimer = setTimeout(() => p.classList.remove('on'), 1800);

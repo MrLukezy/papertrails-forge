@@ -247,7 +247,7 @@ export function drawBrief(c,W,H,bottom,el,bind) {
   const b=el('brief');
   if(!b.classList.contains('on'))return;
   const {title,body,mode}=b.dataset;
-  const w=Math.min(305,W-110),x=10,y=H-bottom-90-(mode==='letter'?94:118)+(mode==='house'||mode==='sign'?24:0);
+  const w=Math.min(mode==='letter'?340:305,W-110),x=10,y=H-bottom-90-(mode==='letter'?94:118)+(mode==='house'||mode==='sign'?24:0);
   const h=mode==='talk'?118:94;
   if(mode==='house'||mode==='sign'){
     c.save();c.translate(x,y);
