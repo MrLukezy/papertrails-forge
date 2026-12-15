@@ -12,6 +12,8 @@ try {
     await page.setViewport({width,height:width===390?844:568,isMobile:true,hasTouch:true,deviceScaleFactor:1});
     await page.goto(process.argv[2]||'http://127.0.0.1:8806/?test=1');
     await page.waitForFunction(()=>window.__ready);
+    await page.tap('#shelf');await page.tap('#page-0');
+    await page.waitForSelector('#start-btn',{visible:true,timeout:6000});
     await page.tap('#start-btn');
     await page.evaluate(()=>{
       window.pt=window.__pt;window.g=pt.game();window.r=g.rogue;

@@ -195,7 +195,11 @@ installedWindow.__PT_ATTACH__ = renderer => {
   rendererRef = renderer;
   const orig = renderer.render;
   renderer.__ptOrigRender = orig;
-  renderer.render = (s,c) => { orig.call(renderer,s,c); afterFrame(); };
+  renderer.render = (s,c) => {
+    orig.call(renderer,s,c);
+    // 纸景先渲到景深纹理，只在最终上屏时合成微信触控层。
+    if(!renderer.getRenderTarget())afterFrame();
+  };
 };
 stage('patch');
 

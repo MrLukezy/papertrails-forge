@@ -17,6 +17,8 @@ try {
   await page.setContent(html);
   await page.waitForFunction(()=>window.__ready===true,{timeout:10000});
   assert.equal(await page.evaluate(()=>typeof window.__pt),'undefined');
+  await page.touchscreen.tap(195,320);
+  await page.waitForSelector('#start-btn',{visible:true,timeout:5000});
   await page.tap('#start-btn');
   await page.waitForFunction(()=>document.querySelector('#light-btn').getBoundingClientRect().width>40,{timeout:5000});
   await page.tap('#light-btn');

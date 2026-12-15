@@ -15,6 +15,7 @@ export function initRanks(g){
     const data=JSON.parse(native?wx.getStorageSync(key):localStorage.getItem(key));
     model.local=model.local.map((v,i)=>validScore(data?.[i])?data[i]:0);
   }catch{}
+  g.clearedFolds=model.local[0];
   const buttons=Array.from({length:7},(_,i)=>{
     const b=document.createElement('button');
     b.id='record-'+i;b.type='button';b.addEventListener('click',()=>act(i));
@@ -98,6 +99,7 @@ export function initRanks(g){
     model.remote=null;panel.model=null;
     panel.classList.remove('on');
     g.state=prior;prior=null;g.invalidated=true;
+    if(g.state==='title')g.book.refresh();
   }
   function act(i){
     if(g.state!=='rank')return;

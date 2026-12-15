@@ -1,0 +1,70 @@
+// 覆盖书页手势、选关和分折快照。用实际结算路径取得存档，不预制角色数值。
+import assert from 'node:assert/strict';
+import puppeteer from 'puppeteer-core';
+
+const browser=await puppeteer.launch({
+  executablePath:process.env.CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,
+  args:['--enable-unsafe-swiftshader']
+});
+const url=process.argv[2]||'http://127.0.0.1:8806/?test=1';
+try{
+  const page=await browser.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const size=(width,height)=>page.setViewport({width,height,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+  const ready=()=>page.waitForFunction(()=>window.__ready===true,{timeout:15000});
+  const waitPage=i=>page.waitForFunction(n=>{
+    const m=document.getElementById('title').model;
+    return !m.shelf&&m.index===n&&m.near&&m.destination===null;
+  },{timeout:9500},i);
+  const tap=id=>page.tap('#'+id);
+  const start=()=>page.waitForFunction(()=>window.__pt.state().state==='play',{timeout:3000});
+  const get=()=>page.evaluate(()=>localStorage.getItem('papertrails.page.v2'));
+  await size(390,844);
+  await page.goto(url);await ready();
+  const index=()=>page.evaluate(()=>window.__pt.game().book.index);
+  const visible=id=>page.evaluate(id=>document.getElementById(id).offsetWidth>0,id);
+  assert.equal(await visible('start-btn'),false);
+  await page.touchscreen.touchStart(90,465);
+  await page.touchscreen.touchMove(90,380);
+  await waitPage(0);await page.touchscreen.touchEnd();
+  await page.keyboard.down('ArrowRight');
+  await page.waitForFunction(()=>window.__pt.game().book.index===1);
+  await page.keyboard.up('ArrowRight');
+  assert.equal(await visible('start-btn'),false);
+  await tap('shelf');await tap('page-1');await waitPage(1);
+  assert.equal(await visible('continue-btn'),false);
+  assert.equal(await visible('to-bookmark'),true);
+  await tap('to-bookmark');
+  assert.equal(await index(),1,'需实际走回第一折');
+  await waitPage(0);
+  await page.keyboard.down('s');await page.waitForFunction(()=>!window.__pt.game().book.near);
+  await page.keyboard.up('s');
+  await page.touchscreen.tap(195,295);
+  await waitPage(0);
+  assert.equal(await get(),null);
+  await tap('start-btn');await start();
+  await page.evaluate(()=>{
+    const r=window.__pt.game().rogue;r.finishPage();r.finishPage();
+  });
+  const saved=await get();
+  assert.equal(JSON.parse(saved).zoneIndex,2);
+  // 模拟更新前留下的最新书签。
+  await page.evaluate(()=>localStorage.removeItem('papertrails.page.v2.fold.2'));
+  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+  await size(320,568);
+  await page.reload();await ready();await waitPage(2);
+  for(let i=0;i<10;i++){
+    await tap('shelf');await tap('page-'+i);await waitPage(i);
+    assert.equal(await index(),i);
+  }
+  await tap('shelf');await tap('page-1');await waitPage(1);await tap('continue-btn');await start();
+  assert.equal(await page.evaluate(()=>window.__pt.state().zone.index),1);
+  await page.evaluate(()=>window.__pt.game().rogue.finishPage());
+  assert.equal(await get(),saved,'重游不能倒退或覆盖主书签');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('papertrails.page.v2.fold.2')),saved);
+  await page.reload();await ready();await waitPage(2);
+  await tap('continue-btn');await start();
+  assert.equal(await page.evaluate(()=>window.__pt.state().zone.index),2);
+  assert.deepEqual(errors,[]);
+  console.log('STORYBOOK PASS · walk / tap / keys / 10 folds / locked preview / reduced motion / replay / legacy bookmark');
+}finally{await browser.close();}

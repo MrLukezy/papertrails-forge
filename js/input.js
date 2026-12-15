@@ -17,15 +17,12 @@ export function bindInput(g) {
     const k = e.key.toLowerCase();
     if(g.state==='rank'){if(k==='escape')g.closeRank();return;}
     if(g.state==='journal'){if(k==='escape')g.closeBook();return;}
-    g.keys.add(k);
-    if (k === 'tab') e.preventDefault();
     if (g.state === 'title') {
-      if (k === 'enter' || k === ' ') {
-        e.preventDefault();
-        g.start();
-      }
+      g.book.key(e,k);
       return;
     }
+    g.keys.add(k);
+    if (k === 'tab') e.preventDefault();
     if (g.state === 'dead') {
       if (k === 'enter') g.revive(true);
       else if (k === 'r') g.restart();
@@ -78,7 +75,6 @@ export function bindInput(g) {
     if (g.hidden) hide();
     else g.invalidated = true;
   });
-  $('continue-btn').addEventListener('click', () => g.resumeBook());
   $('light-btn').addEventListener('click', () => g.releaseLight());
   $('pause-btn').addEventListener('click', () => g.togglePause());
   $('resume-btn').addEventListener('click', () => g.togglePause());
@@ -96,7 +92,6 @@ export function bindInput(g) {
     g.zoomTarget = clamp(g.zoomTarget + Math.sign(e.deltaY) * 0.08, 0.7, 1.45);
   }, { passive: true });
 
-  $('start-btn').addEventListener('click', () => g.start());
   $('retry-btn').addEventListener('click', () => g.restart());
   $('again-btn').addEventListener('click', () => g.nextLoop());
   $('again2-btn').addEventListener('click', () => g.restart());

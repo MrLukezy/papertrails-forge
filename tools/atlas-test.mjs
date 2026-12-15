@@ -40,6 +40,8 @@ for(const width of [1200,320]){
 if(remote){
   const res=await page.goto(remote+'papertrails-play.html');assert.ok(res.ok());
   await page.waitForFunction(()=>window.__ready,{timeout:10000});
+  await page.tap('#shelf');await page.tap('#page-0');
+  await page.waitForSelector('#start-btn',{visible:true,timeout:5000});
   await page.tap('#start-btn');await page.waitForSelector('#light-btn',{visible:true});
   await page.tap('#light-btn');await page.waitForFunction(()=>document.querySelector('#light-btn').classList.contains('cool'),{timeout:3500});
   await page.screenshot({path:'logs/atlas-play.png'});

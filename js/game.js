@@ -25,7 +25,8 @@ import { installDebug } from './debug.js';
 import { mountCards, paintHand, tickCards } from './card-art.js';
 import { InkFX } from './fx.js';
 import { Marks, Pools } from './marks.js';
-import { loadPage, savePage, restorePage, clearPage } from './bookmark.js';
+import { loadPage, savePage, restorePage, clearPage, keepPage } from './bookmark.js';
+import { openBook } from './bookshelf.js';
 import { PATHS, pathOf, points, nextPerk } from './upgrades.js';
 import { canWatch, watch } from './ad.js';
 import { killXp, bossXp, applyDefense } from './balance.js';
@@ -183,10 +184,8 @@ class Game {
     this.rogue = new Rogue(this);
     this.buildHud();
     this.bookmark = loadPage();
-    if (this.bookmark) {
-      $('continue-btn').textContent = '续读 · 第 ' + (this.bookmark.zoneIndex + 1) + ' 折';
-      $('continue-btn').classList.add('on');
-    }
+    this.replayThrough = 0;
+    this.book = openBook(this);
     this.showTitle();
     $('ad-revive').textContent = '重燃纸灯 · 保留构筑';
     $('halve-revive').textContent = '轻装重试 · 成长减半';
@@ -223,8 +222,11 @@ class Game {
   stopMusic() { return this.audio.stopMusic(); }
 
   // ------------------------------------------------------------------ 流程
-  start() {
+  start(index = 0) {
     if (this.state !== 'title') return;
+    this.book.close();
+    keepPage(this.bookmark);
+    if (index < this.bookmark?.zoneIndex) this.replayThrough = this.bookmark.zoneIndex;
     this.state = 'play';
     this.time = this.dayT = this.stateT = 0;
     $('title').classList.remove('on');
@@ -239,10 +241,10 @@ class Game {
     this.updateHud();
   }
 
-  resumeBook() {
-    if (this.state !== 'title' || !this.bookmark) return;
-    this.start();
-    restorePage(this, this.bookmark);
+  resumeBook(data = this.bookmark) {
+    if (this.state !== 'title' || !data) return;
+    this.start(data.zoneIndex);
+    restorePage(this, data);
     this.recordPage((this.loop-1)*10+this.rogue.zoneIndex);
     this.nextHeading();
   }
@@ -1108,6 +1110,7 @@ class Game {
   victory(seconds=this.time) {
     if (this.state !== 'play') return;
     this.state = 'win';
+    this.replayThrough = 0;
     clearPage();
     const answers=this.rogue.tales.filter(Boolean);
     const ties=answers.filter(a=>a==='a').length;
@@ -1179,6 +1182,11 @@ class Game {
     if (dt > 0.1) dt = 0.1;
     if (this.state !== 'play') {
 
+      if(this.state==='title'){
+        this.book.tick(dt,this.stillState!=='title'||this.invalidated||window.__PT_DIRTY__?.());
+        this.stillState='title';this.invalidated=false;
+        return;
+      }
       if(this.state==='pick')tickCards($('upgrade-list'),dt);
       // 静态弹层仅重画变化的 HUD，网页端只补齐首帧。
       if (this.stillState !== this.state || this.invalidated || window.__PT_DIRTY__?.()) {

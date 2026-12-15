@@ -513,17 +513,13 @@
       }
       #title { width:100vw; height:100%; max-height:none; max-width:none; border:0; position:fixed; inset:0; margin:0; padding:0; transform:none; overflow:hidden; background:#f8e7c4; color:#422d21; z-index:20; }
       #cover {position:absolute; inset:0; width:100%; height:100%}
-      .mast,.launch {position:absolute; width:100%; left:0; text-align:center}
-      .mast {top: max(8%, env(safe-area-inset-top));}
-      .mast h2 {color:#aa4327; font-size:clamp(12px,1.65vh,16px); letter-spacing:.16em}
-      .mast h1 {font-size:min(11.2vw,6.4vh); letter-spacing:.06em; color:#422b1d; text-shadow:0 2px #fff5d8, 0 4px #e3bb84}
-      .mast p {line-height:1.72; font-size:min(3.65vw,1.9vh); letter-spacing:.08em; font-weight:500}
-      .launch {top:73%;color:#ffe8bc;}
-      #title button {margin:0 4px; font-size:16px; letter-spacing:.16em; padding:13px 22px; border:1px solid #f6ba67; border-radius:4px; background:#c2512d; box-shadow:inset 0 0 0 3px #bd4925,inset 0 0 0 4px #f19854,0 5px 0 #772f1c}
-      #title #continue-btn {display:none}
-      #title #continue-btn.on {display:inline-block;}
-      #title #continue-btn.on + button {background:transparent; color:#ffe3ad; box-shadow:none; font-size:13px; padding:13px 10px}
-      .launch small {margin-top:22px; opacity:.9; font-size:12px; letter-spacing:.12em}
+      #title {padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);touch-action:none;box-sizing:border-box;background:transparent;box-shadow:none;border-radius:0}
+      body.in-book > :not(#atlas):not(#title):not(#rank):not(#fatal){visibility:hidden!important}
+      #title button {position:absolute;display:none;margin:0;padding:0;border:none;box-shadow:none;background:transparent;overflow:hidden;color:transparent;letter-spacing:0;white-space:nowrap;font-size:1px;cursor:pointer}
+      #title button:active {background:#ffc35333}
+      #title button:focus-visible {outline:2px solid #fcab4a;outline-offset:-2px}
+      #cover {cursor:grab;touch-action:none}
+      #cover:active {cursor:grabbing}
       .card.on:not(#title) {border:4px double #b99360; box-shadow:0 0 0 100vmax #1f18135e,0 10px 32px #24150875; transform:translate(-50%,-50%); max-height:92vh; overflow-y:auto}
       #build-info {white-space:pre-line; text-align:left}
       #memo, #ending, #story:not(:empty) {padding:8px 10px; border-left:3px solid #b9502b; text-align:left; background:#f9efda; font-size:13px; line-height:1.65}
@@ -571,7 +567,7 @@
         #potions .pot i {font-size:10px}
       }
       #letter {top:65%;}
-      @media (max-height:650px) {#upgrade {padding:10px 12px} #upgrade small {display:none} .mast h2 {margin:0} .mast p {margin:1px} }
+      @media (max-height:650px) {#upgrade {padding:10px 12px} #upgrade small {display:none} }
       /* 与微信共用战斗面板，DOM 按钮仅承担点击与辅助功能。 */
       #panel-top,#panel-bottom {position:fixed;left:0;width:100%;height:160px;box-sizing:content-box;pointer-events:none;z-index:5}
       #panel-top {top:0;padding-top:env(safe-area-inset-top)}
@@ -617,20 +613,13 @@
     #rank.on{display:block}
     #rank-art{display:block;width:100%;height:100%;pointer-events:none}
     #rank button{position:absolute;opacity:0;touch-action:manipulation;margin:0;padding:0}
-    #title #rank-title{position:absolute;left:50%;transform:translateX(-50%);margin:0;bottom:max(2.5vh,env(safe-area-inset-bottom));z-index:3;padding:8px 25px;font-size:14px;background:#164440;color:#fff1c3;border-color:#dfb377;box-shadow:0 3px #68371d}
-    @media(max-height:560px){.launch{top:67%}}
     /* ---------- 动效与可读性 ---------- */
-    @keyframes riseIn { from { opacity: 0; transform: translateY(14px); } }
     @keyframes fadeIn { from { opacity: 0; } }
     @keyframes popIn { from { opacity: 0; translate: 0 6px; } }
     @keyframes upIn { from { opacity: 0; transform: translateY(10px) scale(.97); } }
-    @keyframes breathe { 50% { box-shadow: inset 0 0 0 3px #bd4925, inset 0 0 0 4px #f19854, 0 5px 0 #772f1c, 0 0 0 7px #ffc45a55; } }
     /* 卡片收起要快（不挡操作），弹出带一点回弹 */
     .card:not(.on) { transition: opacity .16s ease-in, transform .16s ease-in, visibility .16s; }
     .card.on { transition: opacity .3s ease-out, transform .46s cubic-bezier(.2,.9,.3,1.16), visibility 0s; }
-    #title.on .mast { animation: riseIn .7s cubic-bezier(.2,.8,.3,1) backwards; }
-    #title.on .launch { animation: riseIn .7s .16s cubic-bezier(.2,.8,.3,1) backwards; }
-    #title #start-btn { animation: breathe 2.4s ease-in-out infinite; }
     #upgrade .up-card { animation: upIn .36s cubic-bezier(.2,.8,.3,1) backwards; animation-delay: calc(var(--i, 0) * 70ms); }
     #prompt.on { animation: popIn .24s cubic-bezier(.2,.8,.3,1) backwards; }
     #banner.on { transition: opacity .32s ease-out, transform .5s cubic-bezier(.2,.9,.3,1.14); }
@@ -641,7 +630,7 @@
     /* 触屏没有键盘：隐藏只对键鼠有用的按键提示 */
     @media (pointer: coarse) { .card > small.kbd { display: none; } }
     @media (prefers-reduced-motion: reduce) {
-      #title.on .mast, #title.on .launch, #title #start-btn, #upgrade .up-card, #prompt.on, #journal.on, #rank.on { animation: none; }
+      #upgrade .up-card, #prompt.on, #journal.on, #rank.on { animation: none; }
       .card.on, #banner.on { transition: opacity .2s; }
     }
     </style>
@@ -704,18 +693,13 @@
     <button id="light-btn" type="button" aria-label="燃灯，清除近身墨弹">燃灯</button>
     <button id="pause-btn" type="button">暂停</button>
     <div id="title" class="card">
-      <canvas id="cover"></canvas>
+      <canvas id="cover" aria-label="拾灯记，拖动或用方向键走到纸屋，按 E 进入关卡"></canvas>
+      <button id="start-btn" type="button">提灯启程</button>
+      <button id="continue-btn" type="button">续读家书</button>
+      <button id="to-bookmark" type="button">回到书签</button>
+      <button id="shelf" type="button">目录</button>
       <button id="rank-title" type="button">战绩簿</button>
-      <div class="mast">
-        <h2>拾 灯 记　·　十 折 家 书</h2>
-        <h1>纸片人大冒险</h1>
-        <p>妹妹消失在墨潮里。<br>只留下一盏灯，照着十页回家的路。</p>
-      </div>
-      <div class="launch">
-        <button id="continue-btn" type="button"></button>
-        <button id="start-btn" type="button">提灯启程</button>
-        <small>按住拖动走位　·　纸钉自动攻击</small>
-      </div>
+      <button id="shelf-close" type="button">关闭目录</button>
     </div>
     <div id="pause" class="card tag">
       <h2 id="pause-info"></h2><h1>旅人手记</h1>

@@ -404,24 +404,8 @@ function cardFrame(W, H, w, hEst) {
 }
 
 function drawTitle(W, H) {
-  drawCover(ctx,W,H);
-  const y = Math.max(safeTop+10,H*0.1);
-  const size = Math.min(W*0.112,H*0.062);
-  txt('拾 灯 记   ·   十 折 家 书',W/2,y,13,RED,'center',700);
-  txt('纸片人大冒险',W/2,y+28,size,'#dcb47d','center',700);
-  txt('纸片人大冒险',W/2,y+25,size,INK_DARK,'center',700);
-  const sy = y+size+40;
-  txt('妹妹消失在墨潮里。',W/2,sy,13,INK,'center');
-  txt('只留下一盏灯，照着十页回家的路。',W/2,sy+22,13,INK,'center');
-  const by = Math.min(H*0.75,H-safeBottom-132);
-  const resume = el('continue-btn');
   hit(el('title'),0,0,W,H,true);
-  if (resume.classList.contains('on')) {
-    button(resume,resume.textContent,W/2-136,by,150,48);
-    button(el('start-btn'),'重新启程',W/2+22,by,114,48,true);
-  } else button(el('start-btn'),'提  灯  启  程',W/2-90,by,180,48);
-  txt('按住拖动走位   ·   纸钉自动攻击',W/2,by+66,12,'#ffe9c1','center');
-  button(el('rank-title'),'好友榜',W/2-54,by+86,108,36,true);
+  drawCover(ctx,W,H,safeTop,safeBottom,el('title').model,(id,x,y,w,h)=>hit(el(id),x,y,w,h));
 }
 
 function drawPause(W,H) {
@@ -534,6 +518,7 @@ export function hitTest(x, y, ev) {
     const h = hits[i];
     if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {
       if (!h.consume) { hits = []; immediate = true; dirty(); h.e.dispatch('click', ev); }
+      else if(h.e.id==='title')h.e.dispatch('pointerdown',ev);
       return true;
     }
   }

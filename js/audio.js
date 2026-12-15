@@ -27,6 +27,7 @@ function sample(ac,name) {
   }
   function notes(seq,step,vol,delay=0){seq.forEach((f,i)=>pluck(f,vol,delay+i*step));}
   switch(name){
+    case 'paper':brush(.17,.32,0,.42,.024);brush(.23,.44,.115,.7,.05);knock(.83,.16,.36);break;
     case 'bell':pluck(659,.43,0,.87);pluck(1318,.14,.055,.72);break;
     case 'bird':tone(1820,2980,.14,.12,0,.04,.02);tone(2380,3150,.13,.1,.16,.03,.02);break;
     case 'break':drum(.63);knock(.69,.82,.034);brush(.13,.45,.006);break;

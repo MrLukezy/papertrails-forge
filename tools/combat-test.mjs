@@ -14,6 +14,8 @@ try {
     await page.setViewport({width,height,isMobile:true,hasTouch:true,deviceScaleFactor:1});
     await page.goto(process.argv[2]||'http://127.0.0.1:8806/?test=1');
     await page.waitForFunction(()=>window.__ready===true);
+    await page.touchscreen.tap(width/2,Math.round(height*.36));
+    await page.waitForSelector('#start-btn',{visible:true,timeout:5000});
     await page.tap('#start-btn');
     const result=await page.evaluate(()=>{
       const pt=window.__pt,g=pt.game(),r=g.rogue,p=g.player;

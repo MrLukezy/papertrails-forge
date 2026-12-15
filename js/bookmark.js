@@ -3,19 +3,26 @@ import { ZONES } from './zones.js';
 import { xpNeed } from './balance.js';
 const KEY = 'papertrails.page.v2';
 
-function store(value) {
+function store(value, key=KEY) {
   try {
-    if (typeof wx !== 'undefined') wx.setStorageSync(KEY, value);
-    else localStorage.setItem(KEY, value);
+    if (typeof wx !== 'undefined') wx.setStorageSync(key, value);
+    else localStorage.setItem(key, value);
   } catch { return false; }
   return true;
 }
 export const clearPage = () => store('');
-export function loadPage() {
+const shelfKey=i=>KEY+'.fold.'+i;
+// 老版本只有一个续读点。开始续读时先留住这一折，之后翻到下一折仍能从目录重游。
+export function keepPage(data){
+  if(data && !loadPage(data.zoneIndex))store(JSON.stringify(data),shelfKey(data.zoneIndex));
+}
+export function loadPage(index) {
   try {
-    const value = typeof wx !== 'undefined' ? wx.getStorageSync(KEY) : localStorage.getItem(KEY);
+    const key=index===undefined?KEY:shelfKey(index);
+    const value = typeof wx !== 'undefined' ? wx.getStorageSync(key) : localStorage.getItem(key);
     if (!value) return null;
     const s = JSON.parse(value);
+    if (index!==undefined && s?.zoneIndex!==index) return null;
     if (!Number.isInteger(s.zoneIndex) || s.zoneIndex < 1 || !ZONES[s.zoneIndex] || !Number.isInteger(s.level) || s.level < 1 || !s.taken || !s.equipped || !s.potions) return null;
     return s;
   } catch { return null; }
@@ -30,8 +37,16 @@ export function savePage(g) {
   // 只序列化地标及互动状态，不保存场景、材质、碰撞或临时指针。
   const regions=g.world.regions.map(({stop})=>({...stop,detour:null,landmarks:undefined}));
   const trail={regions,x:g.player.x,z:g.player.z,houses:[...g.rogue.lootedHouses],unread,sites:g.rogue.wildSites};
-  if (!store(JSON.stringify({trail,zoneIndex,level,xp,taken,gold,equipped,potions,giftUsed,kills,score,time,loop,hp,buffs,wardT,tales,adUses,cargo}))) {
+  const value=JSON.stringify({trail,zoneIndex,level,xp,taken,gold,equipped,potions,giftUsed,kills,score,time,loop,hp,buffs,wardT,tales,adUses,cargo});
+  // 重游期间不倒退主书签。每折最多留一份实存快照，不按战绩推算装备和等级。
+  if (zoneIndex<=g.replayThrough) {
+    if (!loadPage(zoneIndex)) store(value,shelfKey(zoneIndex));
+    return;
+  }
+  if (!store(value)) {
     g.toast('本机无法存档 · 本局可继续');
+  } else {
+    store(value,shelfKey(zoneIndex));
   }
 }
 

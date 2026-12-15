@@ -153,6 +153,8 @@ try {
       await page.screenshot({path:'logs/canvas-'+w+'-'+name+'.png'});
     };
     const state=()=>page.evaluate(()=>pt.state().state);
+    const bookTop=top+36,bookHeight=h-bookTop-bottom;
+    const tapCover=(x,ratio)=>page.evaluate(([x,y])=>tap(x,y),[x,bookTop+bookHeight*ratio]);
     if(subdomain){
       const wait=ms=>new Promise(done=>setTimeout(done,ms));
       const at=async(x,y)=>{
@@ -162,7 +164,8 @@ try {
       };
       await page.waitForFunction(()=>!!pt.game());
       await wait(450);
-      await page.evaluate(y=>{pt.game().recordPage(4);tap(innerWidth/2,y);},Math.min(h*.75,h-bottom-132)+104);
+      await page.evaluate(()=>pt.game().recordPage(4));
+      await page.evaluate(([x,y])=>tap(x,y),[w-48,bookTop+22]);
       await snap('rank-start');
       assert.equal(await state(),'rank');
       await at(160,395);
@@ -222,7 +225,18 @@ try {
     }
     await snap('cover',850);
     assert.equal(await state(),'title');
-    await page.evaluate((h)=>tap(innerWidth/2,h*0.75+20),h);
+    await page.evaluate(()=>{send('Start',110,340);send('Move',176,340);});
+    await page.waitForFunction(()=>pt.game().state==='title' && pt.game().book.index===1,{timeout:6000});
+    await page.evaluate(()=>send('End',176,340));
+    await snap('walk',350);
+    assert.equal(await state(),'title');
+    await page.evaluate(([x,y])=>tap(x,y),[w-(w<350?120:136),bookTop+21]);
+    await snap('shelf');
+    const row=Math.min(55,(bookHeight-84)/10);
+    await page.evaluate(y=>tap(innerWidth/2,y),bookTop+bookHeight/2-4.5*row+18);
+    await page.waitForFunction(()=>pt.game().book.index===0&&pt.game().book.near,{timeout:6000});
+    await snap('back',310);
+    await tapCover(w/2,.844);
     await snap('start',1200);
     assert.equal(await state(),'play');
     await page.evaluate(()=>{send('Start',90,370); send('Move',150,370);});

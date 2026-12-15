@@ -1,118 +1,155 @@
-// 书封只在打开和屏幕尺寸改变时绘制，网页和小游戏共用纸雕插画。
-export function drawCover(c, w, h) {
-  c.save();
-  const scale = Math.max(w/400,h/850);
-  const sky = c.createLinearGradient(0,0,0,h);
-  sky.addColorStop(0,'#f8e7c4'); sky.addColorStop(0.57,'#f8e1b5'); sky.addColorStop(1,'#cf9959');
-  c.fillStyle = sky;
-  c.fillRect(0,0,w,h);
-  c.translate(w/2, h*0.53);
-  const u = Math.min(h/750, w/380);
-  c.scale(u,u);
-  const extent = Math.ceil(w/u/2)+10;
-  function paper(fill, pts, shadow = true) {
-    c.save();
-    if (shadow) {
-      c.shadowColor='rgba(65,36,19,.3)'; c.shadowOffsetY=4*u; c.shadowBlur=5*u;
+import { brushes } from './book-art.js';
+import { ZONES } from './zones.js';
+
+const ink='#174341', paper='#fff1c8', gold='#efc078', red='#b23820';
+const serif='"Songti SC","STSong","SimSun","Noto Serif CJK SC",serif';
+const numerals='一二三四五六七八九十';
+function label(c,str,x,y,size,color,weight=600,font=serif){
+  c.font=weight+' '+size+'px '+font;
+  c.textAlign='center';c.textBaseline='middle';c.fillStyle=color;c.fillText(str,x,y);
+}
+
+function icon(b,x,y,s,id,f){
+  const {at,line,poly,star,c,stroke}=b;
+  at(x,y,s,()=>{
+    if(id==='shelf'){
+      for(const d of [-1,1])line(f,1.6,0,8,d*5,6,d*11,6,d*11,-8,d*5,-8,0,-6,0,8);
+    }else if(id==='rank'){
+      line(f,1.8,-6,9,6,9,0,9,0,3);
+      for(const d of [-1,1])line(f,1.65,d*6,-6,d*10,-6,d*9,-1,d*4,2);
+      c.beginPath();c.moveTo(-6,-9);c.quadraticCurveTo(-6,16,6,-9);c.closePath();stroke(f,1.8);
+      star(0,-4,2.7,f);
+    }else if(id==='lock'){
+      c.beginPath();c.arc(0,-2,5,Math.PI,2*Math.PI);stroke(f,2);
+      poly(f,-8,-2,8,-2,8,9,-8,9);line(ink,2,0,1,0,5);
+    }else if(id==='close'){
+      line(f,2,-6,-6,6,6);line(f,2,-6,6,6,-6);
     }
-    c.fillStyle = fill;
-    c.beginPath();
-    for(let i=0;i<pts.length;i+=2) i ? c.lineTo(pts[i],pts[i+1]) : c.moveTo(pts[i],pts[i+1]);
-    c.closePath(); c.fill(); c.restore();
-  }
-  function disc(x,y,r,color) {
-    c.fillStyle=color; c.beginPath(); c.arc(x,y,r,0,Math.PI*2); c.fill();
-  }
-  const E=extent;
-  // 两侧的悬灯、金线与剪纸云，让标题与下方山谷连起来。
-  for (const side of [-1,1]) {
-    for (let i=0;i<2;i++) {
-      const x=side*(E-30-i*29),y=-175+28*i+side*14;
-      c.save(); c.translate(x,y); c.scale(i?.61:.92,i?.61:.92);
-      c.fillStyle='#bf8448';c.fillRect(-.65,-510,1.3,500);
-      disc(0,1,25,'rgba(255,203,83,.22)');
-      paper('#b6381e',[-12,-12,12,-12,16,-5,14,10,7,17,-7,17,-14,10,-16,-5]);
-      paper('#ef6931',[-7,-12,7,-12,10,2,6,15,-6,15,-10,2],false);
-      paper('#ffbf54',[-3,-12,3,-12,4,3,2,14,-2,14,-4,3],false);
-      paper('#724225',[-12,-11,0,-18,12,-11],false);
-      paper('#814526',[-10,13,10,13,6,17,-6,17],false);
-      paper('#ca5929',[0,18,3,33,-3,33],false);disc(0,20,2.5,'#efb456');
-      c.restore();
+  });
+}
+
+function vignette(b,i,x,y,size){
+  const {at,poly,star,line,dot,crane,lamp}=b;
+  at(x,y,size/32,()=>{
+    const z=ZONES[i],a=z.accent;
+    dot(0,0,14,'#f9e8b8');dot(0,0,13,a);
+    dot(-4,-5,5,'#fff0bd');
+    if(i===7){lamp(0,-2,.46);return;}
+    if(i===9){crane(2,1,.54);return;}
+    if(i===4){
+      for(let j=0;j<5;j++)star(Math.sin(j*1.257)*7,Math.cos(j*1.257)*7,5,'#fcf3d6');
+      dot(0,0,3,'#c53422');return;
     }
-    for(let i=0;i<7;i++){
-      const x=side*(50+i*21),y=-158+12*Math.sin(i*6.75+side);
-      paper('#edb663',[x,y-2,x+1.7,y,x,y+3,x-1.7,y],false);
+    if(i===2){
+      line(ink,3,1,9,1,-9);line(ink,3,-6,-4,-6,1,6,1,6,-5);
+      star(1,-9,3,'#cf4427');return;
     }
-  }
-  paper('#fff3d6',[-138,-126,-108,-130,-99,-142,-71,-144,-62,-134,-37,-132,-18,-126,-80,-123]);
-  paper('#ffe1aa',[-111,-131,-70,-132,-59,-126,-108,-125],false);
-  disc(76,-80,52,'#ed904f');
-  paper('#fff3d5',[4,-99,76,-102,112,-99,150,-99,127,-94,32,-96]);
-  paper('#fff3d5',[-192,-110,-100,-114,-48,-110,-108,-106]);
-  for(const [x,y] of [[-50,-94],[-29,-116],[0,-104]]) {
-    paper('#6d5440',[x-9,y-4,x,y-1,x+7,y-6,x+2,y+1,x,y+3],false);
-  }
-  paper('#92ad98',[-E,170,-E,-13,-183,-58,-139,-27,-74,-88,-12,-21,27,-59,86,-17,163,-75,E,-31,E,180]);
-  paper('#779787',[-74,-88,-85,-31,-19,-25],false);
-  paper('#ffedcd',[-111,-53,-74,-88,-43,-54,-74,-65,-87,-58,-87,-66],false);
-  paper('#537e71',[-E,160,-E,15,-147,-27,-66,14,29,-30,85,-4,127,-41,E,12,E,185]);
-  function tree(x,y,k,a,b) {
-    c.save(); c.translate(x,y); c.scale(k,k);
-    paper('#583931',[-3,5,-2,-35,2,-35,3,5],false);
-    for(let i=0;i<3;i++) {
-      const top=-95+19*i, width=17+i*5;
-      paper(a,[-width,top+45,0,top,width,top+45,0,top+50]);
-      paper(b,[0,top,0,top+50,width,top+45],false);
+    if(i===1||i===6){
+      for(const [X,Y] of [[-5,7],[4,4],[4,8]])poly(ink,X-6,Y,X,Y-14,X+6,Y);
+      return;
     }
-    c.restore();
+    poly(ink,-12,6,-5,-5,0,1,5,-9,13,6);
+    poly('#fff6d2',0,1,5,-9,9,-1,4,-3);
+  });
+}
+
+function directory(b,m,W,H,top,bind){
+  const {c,poly,grad,line,star,crane}=b;
+  const x=W/2,y=top+H/2;
+  const cols=H<505 && W>478?2:1, rows=ZONES.length/cols;
+  const w=Math.min(W-26,cols===1?410:680),rh=Math.min(55,(H-84)/rows),h=rh*rows+72;
+  const left=x-w/2,t=y-h/2;
+  c.fillStyle='rgba(3,25,30,.79)';c.fillRect(0,0,W,window.innerHeight);
+  c.save();c.translate(x,y);
+  const a=w/2,k=h/2;
+  for(let j=2;j>=0;j--){
+    const d=4*j;
+    poly(j===2?'#782e1b':'#c59152',-a-d/2,-k+d/2,a+d/2,-k+d/2,a+d/2,k+d,-a-d/2,k+d);
+    line('#ffda91',1,-a,k+d,a,k+d);
   }
-  for(let x=-E;x<E;x+=21) tree(x,50+Math.sin(x*0.04)*15,0.48+0.18*Math.cos(x),'#385f51','#284d46');
-  paper('#92a654',[-E,330,-E,15,-135,1,-70,30,8,41,97,16,153,20,E,9,E,320]);
-  paper('#cfb55f',[-E,245,-E,49,-131,26,-27,58,105,29,E,55,E,230]);
-  for (const d of [-1,1]) {
-    tree(d*158,49,1.45,'#28574e','#163f3a');
-    tree(d*109,63,0.86,'#467060','#234739');
-    tree(d*184,86,1.2,'#3d6753','#244c3b');
+  poly(grad(-a,0,a,0,'#efcc8b','#fff5d8','#f9e2af'),-a,-k,a,-k,a,k,-a,k);
+  c.strokeStyle='#c89553';c.lineWidth=1;c.strokeRect(-a+5,-k+5,w-10,h-10);
+  label(c,'十 折 家 书',0,-k+30,19,ink);
+  for(const d of [-1,1]){
+    star(d*76,-k+30,5,'#c27c33');
+    line('#c27c33',.8,d*66,-k+30,d*90,-k+30);
   }
-  paper('#718e48',[-E,320,-E,64,-144,86,-65,61,17,50,91,65,143,52,E,24,E,340]);
-  paper('#e9c081',[-82,189,13,114,-11,93,-7,71,11,65,5,53,14,52,27,64,13,76,18,88,70,112,-15,186]);
-  paper('#f8dea5',[-11,93,18,88,70,112,13,114],false);
-  // 提灯的小旅人，衣摆、斗笠和披风都沿折线分色。
-  paper('#42332a',[-15,44,-3,45,-6,65,-17,65]); paper('#42332a',[3,44,14,44,17,64,7,64]);
-  paper('#b53f2b',[-10,8,12,8,24,49,0,55,-24,49]);
-  paper('#e76b36',[0,12,12,8,24,49,0,55],false);
-  paper('#963b29',[-8,13,-46,0,-80,6,-69,15,-82,20,-44,15,-10,23]);
-  paper('#fff0cc',[-20,-16,21,-16,15,5,1,13,-14,5]);
-  disc(-6,0,2.5,'#413126');disc(8,0,2.5,'#413126');
-  paper('#bc6a23',[-39,-9,0,-38,39,-9,1,-3]);
-  paper('#ffbd45',[-39,-9,0,-38,3,-7],false);
-  paper('#e9962a',[3,-7,0,-38,39,-9],false);
-  disc(0,-38,4,'#a33924');
-  paper('#4c3623',[11,25,42,10,43,13,13,29],false);
-  disc(39,27,17,'rgba(255,200,56,0.42)');
-  paper('#f9cb57',[32,19,45,19,46,33,38,37,31,33]);
-  paper('#fff1a2',[36,20,42,20,42,34,36,34],false);
-  paper('#654327',[29,20,39,12,48,20]);
-  for(let i=0;i<36;i++) {
-    const x = ((i*137)%360)-180, y=44+((i*73)%63);
-    if(Math.abs(x)<50) continue;
-    paper(i%3?'#fbe494':'#ef8e47',[x,y-4,x+3,y,x,y+3,x-3,y],false);
-  }
-  paper('#315748',[-E,60,-124,83,-74,113,-16,122,75,93,116,95,E,52,E,500,-E,500]);
-  paper('#193f37',[-E,74,-161,106,-83,135,18,128,115,117,E,78,E,h/u,-E,h/u]);
-  for(let i=0;i<25;i++) {
-    const x = Math.sin(i*74)*E, y=120+i*13;
-    disc(x,y,i%3===0?1.4:0.7,'#b69c5e');
-  }
+  poly('#ac3623',-a+19,-k-3,-a+45,-k-3,-a+45,-k+43,-a+32,-k+35,-a+19,-k+43);
+  crane(-a+33,-k+21,.43);
+  icon(b,a-27,-k+28,1,'close',ink);
+  bind('shelf-close',left+w-49,t+6,44,44,'关闭目录');
   c.restore();
-  c.save();
-  let seed = 137;
-  const roll=() => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for(let i=0;i<4500;i++) {
-    c.fillStyle=i%2?'rgba(90,52,20,0.055)':'rgba(255,252,227,0.085)';
-    c.fillRect(roll()*w,roll()*h,(roll()*2+0.6)*scale,0.7);
+  const cw=(w-28)/cols;
+  ZONES.forEach((z,i)=>{
+    const px=left+14+Math.floor(i/rows)*cw,py=t+54+(i%rows)*rh;
+    const active=m.index===i,cy=py+rh/2;
+    const ready=m.available[i],f=active?paper:ink;
+    if(active){
+      poly(ink,px,py+1,px+cw,py+1,px+cw,py+rh-1,px,py+rh-1);
+      star(px+8,cy,4,gold);
+    }
+    const size=Math.min(16,cw/18,rh*.41);
+    const state=i===m.current?(i?'续读':'启程'):ready?'重游':'预览';
+    line('#ba8a504f',1,px,py,px+cw,py);
+    vignette(b,i,px+cw*.085,cy,size*2);
+    label(c,'第'+numerals[i]+'折',px+cw*.225,cy,size*.85,active?gold:'#8c562b');
+    label(c,z.name+' · '+z.chapter,px+cw*.54,cy,size,f);
+    if(!ready)icon(b,px+cw*.78,cy,.63,'lock',active?gold:'#957344');
+    label(c,state,px+cw*.89,cy,size*.85,active?paper:ready?red:'#785d3c');
+    bind('page-'+i,px,py,cw,rh,z.name+' · '+z.chapter+'，'+state);
+  });
+}
+
+// 书上的交互只显示在纸条上；书本身由 BookScene 渲染。
+export function drawCover(c,W,h,top,bottom,m,bind){
+  const b=brushes(c),{poly,at,line,dot}=b,H=h-top-bottom;
+  c.clearRect(0,0,W,h);
+  if(m.shelf){directory(b,m,W,H,top,bind);return;}
+  const s=Math.min(1.16,W/360,H/578),y=top+24*s;
+  function tag(X,Y,width,height,angle,draw){
+    at(X,Y,s,()=>{
+      c.rotate(angle);
+      const w=width/2,k=height/2;
+      c.shadowColor='#35160461';c.shadowBlur=7;c.shadowOffsetY=3;
+      poly('#fff0cf',-w,-k,w-1,-k,w,k-1,-w,k);
+      c.shadowColor='transparent';c.shadowBlur=0;c.shadowOffsetY=0;
+      draw();
+    });
   }
-  c.strokeStyle='rgba(189,150,88,0.8)'; c.lineWidth=1;
-  c.strokeRect(10,10,w-20,h-20);
-  c.restore();
+  tag(73*s,y,122,29,-.025,()=>{
+    label(c,'拾灯记',-26,0,15,'#633d25',700);
+    line('#af845a',1,4,-8,4,8);
+    label(c,(m.index+1)+' / '+ZONES.length,32,0,13,'#804526',700);
+  });
+  for(const [id,X,name,ic] of [['shelf',W-138*s,'目录','shelf'],['rank-title',W-54*s,m.rank,'rank']]){
+    tag(X,y,ic==='rank'?84:68,30,ic==='rank'?.022:-.012,()=>{
+      icon(b,ic==='rank'?-24:-17,0,.73,ic,'#893c1d');
+      label(c,name,11,0,13,'#5b361e');
+    });
+    bind(id,X-38*s,y-22,76*s,44,name);
+  }
+  const i=m.index,z=ZONES[i],current=m.current===i;
+  const x=W/2,Y=top+H*.844;
+  if(m.near){
+    const action=!m.available[i]?(m.current?'回书签':'回首折'):current?(i?'续读':'启程'):'重游';
+    const heading='第'+numerals[i]+'折 · '+z.chapter;
+    tag(x,Y,222,43,-.017,()=>{
+      label(c,heading,-37,0,16,'#61311d',700);
+      poly('#b04524',36,-17,106,-17,106,17,36,17);
+      label(c,action+' ›',71,0,15,'#ffefc2',700);
+    });
+    bind(!m.available[i]?'to-bookmark':i?'continue-btn':'start-btn',x-112*s,Y-24,224*s,48,heading+' · '+action);
+  }
+  const target=m.destination;
+  const hint=target!=null?'前往「'+ZONES[target].name+'」…':m.near&&!m.available[i]?
+    (i<m.current?'这一折还没有留下书签':'读完「'+ZONES[i-1].chapter+'」后解锁'):
+    m.near?'沿路向两侧走，探访其他章节':'拖动走位 · 轻点纸屋前往选关';
+  const foot=top+H-22*s;
+  c.save();c.shadowColor='#1e0c04';c.shadowBlur=4;c.shadowOffsetY=1;
+  label(c,hint,x,foot,13.5*s,'#ffefce');c.restore();
+  if(m.pad){
+    const p=m.pad;
+    dot(p.x,p.y,43,'#55281455');c.beginPath();c.arc(p.x,p.y,43,0,Math.PI*2);b.stroke('#ffedc0cc',1.5);
+    dot(p.x+p.dx,p.y+p.dy,17,'#ffecbcdf');
+  }
 }

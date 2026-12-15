@@ -7,7 +7,6 @@ import { BIOMES } from './world.js';
 import { PATHS, points } from './upgrades.js';
 import { ZONES } from './zones.js';
 import { drawHeader, drawControls } from './panel.js';
-import { drawCover } from './cover.js';
 import { POTIONS } from './gear.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,21 +17,7 @@ export function buildHud(g) {
   const max = g.rogue ? g.rogue.stats.maxHp : PLAYER.maxHp;
   for (let i = 0; i < max; i++) bar.appendChild(document.createElement('i'));
   $('build').textContent = '拾灯记  ·  十折家书';
-  if (!window.__PT_MOBILE__) {
-    const paintCover = () => {
-      if (g.state !== 'title') return;
-      const cv = $('cover'), w=window.innerWidth, h=window.innerHeight;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      cv.width = Math.round(w*dpr);
-      cv.height = Math.round(h*dpr);
-      const ctx = cv.getContext('2d');
-      ctx.setTransform(dpr,0,0,dpr,0,0);
-      drawCover(ctx,w,h);
-    };
-    makeWebPanels(g);
-    paintCover();
-    window.addEventListener('resize',paintCover);
-  }
+  if (!window.__PT_MOBILE__) makeWebPanels(g);
   updateHud(g);
 }
 
