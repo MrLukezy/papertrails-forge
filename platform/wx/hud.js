@@ -1,3 +1,4 @@
+import {drawSkillCard} from '../../js/card-art.js';
 import { drawRank } from '../../js/rank.js';
 import { drawJournal } from '../../js/journal.js';
 import { crest, drawHeader, drawControls, drawBrief } from '../../js/panel.js';
@@ -468,26 +469,19 @@ function drawEnd(W, H, kind) {
 function drawUpgrade(W, H) {
   const w = Math.min(450, W * 0.94);
   const cards = el('upgrade-list').children;
-  const story = wrapText(el('story').textContent,w-40,13);
+  const storySize=w<330?12:13;
+  const story=wrapText(el('story').textContent,w-32,storySize);
   const rowH = H<600 ? 73 : 84, gap = 10;
   const hEst = 146 + cards.length*(rowH+gap) + story.length*20;
   const c = cardFrame(W,H,w,hEst);
   if (c.y>safeTop+28) crest(ctx,W/2,c.y-10,23,'lamp','#bd4928');
   let y = c.y+20;
   txt(el('upgrade-title').textContent,W/2,y,22,INK_DARK,'center',700); y+=33;
-  for (const line of story) { txt(line,c.x+20,y,13,INK); y+=20; }
+  for (const line of story) { txt(line,c.x+16,y,storySize,INK); y+=20; }
   txt(el('upgrade-level').textContent,W/2,y+4,12,'#8a6040','center'); y+=29;
   for (const b of cards) {
     const x=c.x+14, bw=w-28;
-    const rc=b.style.getPropertyValue('--rc') || RED;
-    ctx.fillStyle='#d8c393';rr(x,y+2,bw,rowH,11);ctx.fill();
-    ctx.fillStyle='#fff9e9';rr(x,y,bw,rowH,11);ctx.fill();
-    ctx.fillStyle=rc+'20';rr(x+3,y+3,54,rowH-6,9);ctx.fill();
-    crest(ctx,x+30,y+rowH*.5,22,b.querySelector('em').textContent.split(' ·')[0],rc);
-    txt(b.querySelector('b').textContent,x+66,y+9,17,INK_DARK,'left',700);
-    txt(b.querySelector('em').textContent,x+bw-13,y+11,12,rc,'right',700);
-    txt(b.querySelector('i').textContent,x+66,y+32,W<355?11:12,INK);
-    txt(b.querySelector('small').textContent,x+66,y+51,W<355?11:12,rc,'left',600);
+    drawSkillCard(ctx,x,y,bw,rowH,b.card,el('upgrade-list').reveal??1);
     hit(b,x,y,bw,rowH);
     y+=rowH+gap;
   }

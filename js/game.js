@@ -22,11 +22,11 @@ import { updateCameraAndLights } from './camera.js';
 import { buildHud, updateHud, setHint, banner, toast, showTitle, drawMap, updatePointer } from './hud.js';
 import { bindInput, toggleMap, toggleNight, toggleMusic, cycleView, toggleLantern, scanHouse, lootHouse } from './input.js';
 import { installDebug } from './debug.js';
-import { crest } from './panel.js';
+import { mountCards, paintHand, tickCards } from './card-art.js';
 import { InkFX } from './fx.js';
 import { Marks, Pools } from './marks.js';
 import { loadPage, savePage, restorePage, clearPage } from './bookmark.js';
-import { PATHS, pathOf, points, nextPerk, cardLabel } from './upgrades.js';
+import { PATHS, pathOf, points, nextPerk } from './upgrades.js';
 import { canWatch, watch } from './ad.js';
 import { killXp, bossXp, applyDefense } from './balance.js';
 
@@ -828,30 +828,11 @@ class Game {
     const chapter=$('chapter-ad');
     chapter.classList.toggle('on',!!reward && canWatch(this,'chapter'));
     chapter.textContent='看视频领 30 金';
-    const box = $('upgrade-list');
-    box.innerHTML = this.offer.map((u, i) => `
-      <button class="up-card" style="--rc:${pathOf(u.id)?.color || '#916129'};--i:${i}" data-i="${i}" type="button">
-        <span class="up-ico">${u.icon}</span>
-        <b>${u.name}</b>
-        <i>${u.desc}</i>
-        <em>${cardLabel(u, r.taken)}</em>
-        <small>${this.perkHint(u)}</small>
-      </button>`).join('');
-    box.querySelectorAll('.up-card').forEach((b) => {
-      if (!window.__PT_MOBILE__) {
-        const icon=b.querySelector('.up-ico'), cv=document.createElement('canvas');
-        icon.textContent='';
-        cv.width=cv.height=104;
-        const path=pathOf(this.offer[Number(b.dataset.i)].id);
-        crest(cv.getContext('2d'),52,50,46,path?.name,path?.color||'#75523b');
-        icon.appendChild(cv);
-      }
-      b.addEventListener('click', () => this.chooseUpgrade(Number(b.dataset.i)));
-    });
     const info = $('upgrade-level');
     if (info) info.textContent = this.opening?'六种流派任选 · 可来回切换':reward ? '选好折法 · 去'+r.zone.name+'找'+r.goal.name : `等级 ${r.level} · 纸钉 ${r.stats.range.toFixed(1)} 步`+(r.stats.picks<4?' · 选牌后 +0.4':' · 同系 3 / 6 层成型');
     $('upgrade').classList.add('on');
     document.body.classList.add('picking');
+    mountCards($('upgrade-list'),this.offer,r.taken,u=>this.perkHint(u),i=>this.chooseUpgrade(i));
   }
 
   perkHint(u) {
@@ -1173,6 +1154,7 @@ class Game {
 
   // ------------------------------------------------------------------ 帧
   resize() {
+    if(this.state==='pick')paintHand($('upgrade-list'));
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.invalidated = true;
@@ -1197,6 +1179,7 @@ class Game {
     if (dt > 0.1) dt = 0.1;
     if (this.state !== 'play') {
 
+      if(this.state==='pick')tickCards($('upgrade-list'),dt);
       // 静态弹层仅重画变化的 HUD，网页端只补齐首帧。
       if (this.stillState !== this.state || this.invalidated || window.__PT_DIRTY__?.()) {
         this.stillState = this.state;
