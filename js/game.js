@@ -1,3 +1,4 @@
+import { LanternBook } from './lantern-book.js';
 import {impact,tickBuild} from './impact.js';
 import {Effects3D,signatures} from './spectacle.js';
 import {buildBoundary} from './boundary.js';
@@ -8,6 +9,10 @@ import { clamp, damp, angleDamp, TAU, rng, fmtTime } from './util.js';
 import { Wildlife } from './wildlife.js';
 import { Weather } from './weather.js';
 import { Meadow } from './meadow.js';
+import { Folds } from './folds.js';
+import {safeZone,materialDrop} from './river.js';
+import {Portal,locationLabel} from './portal.js';
+import { ChapterTurn } from './chapter-turn.js';
 import { resetActions, roll, launchCranes, tickActions, ROLL_TIME } from './actions.js';
 import { Vista } from './vista.js';
 import { World, BIOMES } from './world.js';
@@ -98,8 +103,10 @@ class Game {
     // 世界与实体
     this.world = new World(this.scene);
     this.vista = new Vista(this.scene);
+    this.portal=new Portal(this.scene);
     this.wildlife = new Wildlife(this.scene,window.__PT_LOW_END__);
     this.weather = new Weather(this.scene);
+    this.landscape=this.scene.children.filter(o=>!o.isLight&&o!==this.sun.target);
     this.playerGroup = makePlayer();
     this.scene.add(this.playerGroup);
     this.confetti = new Confetti(this.scene, window.__PT_LOW_END__ ? 90 : 175);
@@ -123,14 +130,16 @@ class Game {
     hero.material = hero.material.clone();
     hero.material.emissive.set('#ffc070');
     hero.material.emissiveIntensity = 0;
-    // 只调整主角在颜色通道的深度。保留模型自身遮挡、投影与碰撞，避免巨像落点吞没角色。
+    // 起伏的折纸屋檐和墨主都可能挡住脚下的玩家。
+    this.heroDepthBias = { value: 0 };
     hero.material.onBeforeCompile = shader => {
+      shader.uniforms.heroDepthBias = this.heroDepthBias;
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',
         `float edge=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
         outgoingLight+=vec3(.55,.26,.073)*edge*edge*(.68+.32*normal.y);
         #include <opaque_fragment>`);
-      shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
-        '#include <project_vertex>\n gl_Position.z -= 4.5 / max(1.0, gl_Position.w - 4.5);');
+      shader.vertexShader = 'uniform float heroDepthBias;\n' + shader.vertexShader.replace('#include <project_vertex>',
+        '#include <project_vertex>\n gl_Position.z -= heroDepthBias / max(1.0, gl_Position.w - heroDepthBias);');
     };
     this.playerGroup.userData.blade.material = hero.material;
 
@@ -179,7 +188,8 @@ class Game {
     // 肉鸽层：纸钉、毒圈、摇杆、区域推进（要先于 HUD 建立，HUD 会读等级和血量上限）
     this.shots = new Shots(this.scene);
     this.pools = new Pools(this.scene);
-    this.stick = new Joystick($('stick'), $('knob'));
+    this.folds=new Folds(this);
+    this.stick = new Joystick($('stick'), $('knob'),(x,y)=>this.folds.tap(x,y));
     this.autofireT = 0;
     this.offer = [];
     this.pendingUp = 0;
@@ -224,12 +234,17 @@ class Game {
   stopMusic() { return this.audio.stopMusic(); }
 
   // ------------------------------------------------------------------ 流程
-  start(index = 0) {
+  start(index = 0, story = false) {
     if (this.state !== 'title') return;
-    this.meadow=new Meadow(this.book.close(),this.world,this.scene,this.playerGroup.userData.body);
-    this.meadow.sync(this.world);
+    const atlas=this.book.close();
+    if(story){
+      this.landscape.forEach(o=>o.visible=false);
+    }else{
+      this.meadow=new Meadow(atlas,this.world,this.scene,this.playerGroup.userData.body);
+      this.meadow.sync(this.world);
+    }
     resetActions(this);
-    keepPage(this.bookmark);
+    if(!story&&!this.previewForest)keepPage(this.bookmark);
     if (index < this.bookmark?.zoneIndex) this.replayThrough = this.bookmark.zoneIndex;
     this.state = 'play';
     this.time = this.dayT = this.stateT = 0;
@@ -239,19 +254,27 @@ class Game {
     this.startMusic();
     this.checkpoints = [{ x: this.player.x, z: this.player.z }];
     this.syncHearts();
-    if(!index){
+    this.reducedMotion=!!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if(story){this.story=new LanternBook(this,atlas);this.story.start();}
+    else if(!index){
       this.player.rot=Math.PI;
-      const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-      if(!reduced){
-        this.intro={t:0,dur:2.65,x:this.player.x,z:this.player.z};
+      if(!this.reducedMotion){
+        this.intro={t:0,dur:1.2,x:this.player.x,z:this.player.z};
         $('banner').classList.add('intro');
         document.body.classList.add('intro');
       }
-      this.setHint('拖动跟上小狐 · 靠近墨怪自动攻击');
-      this.banner('初灯 · 消失的村庄','钟声停了，小狐叼来了阿笺的信',2.65);
+      this.setHint('拖动走位 · 纸钉会自己飞向墨怪');
+      this.banner('初灯 · 消失的村庄','钟声停了，小狐叼来了阿笺的信',1.2);
+      this.log.push({t:0,ev:'start'});
     }
     this.sfx('wave');
     this.updateHud();
+  }
+
+  turnChapter(index){
+    if(this.reducedMotion||this.pageTurn)return;
+    this.pageTurn=new ChapterTurn(this,index);
+    this.log.push({t:this.time,ev:'page-turn',index});
   }
 
   skipIntro(){
@@ -295,11 +318,12 @@ class Game {
       ].join('\n');
       $('loadout').textContent = Object.values(r.equipped).filter(Boolean).map(it=>it.name).join(' · ') || '未装备纸具';
       $('memo').textContent = r.zoneIndex ? this.lastPage || '' : '妹妹阿笺消失在墨潮里。循着她的纸灯，收回散落的十页家书。';
+      this.story?.pause();
       $('music-btn').textContent = this.musicOn ? '关闭音乐' : '开启音乐';
     } else {
       this.player.inv = Math.max(this.player.inv, 0.45);
       if(this.audio.actx?.state==='suspended') this.audio.actx.resume?.();
-      this.startMusic();
+      if(!this.story?.cut)this.startMusic();
     }
   }
 
@@ -329,6 +353,9 @@ class Game {
   /** 死亡后复活：keep=重燃纸灯保留装备/构筑；否则等级/装备/构筑随机减半 */
   revive(keep) {
     if (this.state !== 'dead') return;
+    // 在开战前倒下时仍回探索检查点，不能从村口远程开启钟楼战场。
+    this.ferry=null;
+    this.folds.reset();
     this.clearLater();
     this.removeArena();
     this.camCine = null;
@@ -345,7 +372,11 @@ class Game {
     this.pickups.clear();
     this.shots.clear();
     this.pools.clear();
-    if (!keep) this.rogue.halve();
+    if (!keep) {
+      const r=this.rogue,first=Object.keys(r.taken)[0];
+      r.halve();
+      if(r.firstTrail && first && !r.stats.glow){r.taken[first]=1;r.recalc();}
+    }
     const cp = this.checkpoints[this.checkpoints.length - 1] || { x: this.player.x, z: this.player.z };
     this.player.x = cp.x;
     this.player.z = cp.z;
@@ -377,6 +408,10 @@ class Game {
   }
 
   restart() {
+    this.pageTurn?.dispose();this.pageTurn=null;
+    this.conversation=this.speech=null;
+    this.combatZoom=0;
+    this.previewForest=false;
     this.skipIntro();
     resetActions(this);
     this.clearLater();
@@ -454,7 +489,7 @@ class Game {
     e.setLevel(Math.max(1, Math.min(this.rogue ? this.rogue.zone.lv : 1, this.rogue ? this.rogue.level : 1)));
     this.enemies.push(e);
     this.confetti.burst(ex, 0.3, ez, kind === 'boss' ? 40 : 8, ['#2a2740', '#4a4470', '#efe0c2'], kind === 'boss' ? 7 : 3.5);
-    this.updateHud();
+    if(!this.story)this.updateHud();
     return e;
   }
 
@@ -466,6 +501,7 @@ class Game {
 
   /** 把玩家/敌人限制在当前区域内 */
   clampArena(pos) {
+    if(this.story)return this.story.clamp(pos);
     const A = this.rogue && this.rogue.arena;
     if (!A) return;
     const dx = pos.x - A.x;
@@ -559,13 +595,13 @@ class Game {
     const bottom = window.__PT_BOTTOM__ || 0;
     const ymin = Math.max(-.75, -1 + 2 * (bottom + 70) / height);
     const skillLeft = 1 - 2 * 160 / window.innerWidth;
-    const skillTop = -1 + 2 * (bottom + 160) / height;
+    const skillTop = -1 + 2 * (bottom + (this.folds.current?229:160)) / height;
     for (const e of this.enemies) {
       v.set(e.x, (e.y || 0) + (e.kind === 'boss' ? 1 : .46), e.z).project(this.camera);
       e.inView = !e.dead && v.z > -1 && v.z < 1 && Math.abs(v.x) < .91 && v.y < ymax && v.y > ymin
         && !(v.x > skillLeft && v.y < skillTop)
         && !(v.x>1-174/window.innerWidth && v.y<-1+2*(bottom+229)/height);
-      e.targetable = e.inView && e.age >= .14;
+      e.targetable = !e.diving && e.inView && e.age >= .14 && !e.pressed && !e.inGate;
     }
   }
 
@@ -576,7 +612,8 @@ class Game {
     for (const e of this.enemies) {
       if (e.dead || !e.targetable) continue;
       const d = Math.hypot(e.x-p.x,e.z-p.z);
-      if (d < bd && d <= st.range + (e.kind==='boss' ? .8 : 0)) { bd=d; best=e; }
+      const priority=d-(this.story&&e.seal>this.time?1.8:0);
+      if (priority < bd && d <= st.range + (e.kind==='boss' ? .8 : 0)) { bd=priority; best=e; }
     }
     if (!best) return false;
     const angle = Math.atan2(best.x-p.x,best.z-p.z);
@@ -656,7 +693,7 @@ class Game {
       m.visible = false;
       return;
     }
-    m.visible = !this.rogue.firstTrail;
+    m.visible = !s.kind;
     const d = Math.hypot(this.player.x - s.x, this.player.z - s.z);
     const near = clamp(1 - d / 30, 0, 1); // 越近提示越强
     m.position.y = Math.sin(s.t * 1.6) * 0.06;
@@ -670,9 +707,9 @@ class Game {
     }
     const p = $('prompt');
     if (!p) return;
-    if (d < 7.5) {
+    if (d < 7.5 && !s.kind) {
       this.nearStele = true;
-      p.textContent = this.rogue.firstTrail?'钟楼里传来发条声':d < 3.6 ? '触碰印记，唤醒墨主' : '碑旁传来脚步声';
+      p.textContent = d < 3.6 ? '触碰印记，唤醒墨主' : '碑旁传来脚步声';
       p.dataset.stele = '1';
       p.classList.add('on');
     } else if (this.nearStele) {
@@ -824,7 +861,7 @@ class Game {
   /** 升级三选一 */
   addTrailReward() {
     this.rogue.addGold(18);
-    this.setHint('收到 18 金 · 去问木匠婆婆');
+    this.setHint('点一张牌 · 点亮纸灯');
     this.confetti.burst(this.player.x,.7,this.player.z,18,['#ffd860','#fff3b0'],4);
     this.offerUpgrade(null,true);
   }
@@ -853,7 +890,7 @@ class Game {
   /** 渲染当前三选一（供首次与免费换牌共用） */
   renderUpgrade() {
     const r = this.rogue, reward = this.pageReward;
-    $('upgrade-title').textContent = reward ? reward.chapter + ' · 第 ' + r.zoneIndex + ' 页' : Object.keys(r.taken).length ? '添一笔' : '选择起手折法';
+    $('upgrade-title').textContent = reward ? reward.chapter + ' · 第 ' + r.zoneIndex + ' 页' : Object.keys(r.taken).length ? '添一笔' : '选一张牌 · 点亮纸灯';
     $('story').textContent = reward ? reward.story : !Object.keys(r.taken).length ? '「哥，如果我没回家，去问村里的木匠婆婆。」' : '';
     $('reroll-ad').textContent = this.opening ? (this.rerolled?'切换 · 飞羽 / 朱砂 / 霜灯':'切换 · 震山 / 鸣雷 / 星环') : !this.rerolled ? '换一组 · 本次免费' : canWatch(this,'reroll') ? '看视频 · 额外换一组' : '本次已换过';
     const chapter=$('chapter-ad');
@@ -908,6 +945,23 @@ class Game {
   rescuePack(){
     const death=this.deathId;
     watch(this,'supply',()=>this.state==='dead' && this.deathId===death,()=>{
+      if(!this.rogue.zoneIndex){
+        // 可选的首折原地重燃保留场上敌人与折页进度，免费重燃仍走原检查点。
+        this.clearLater();
+        this.player.hp=this.rogue.stats.maxHp;
+        this.player.inv=2;
+        this.player.dead=false;
+        this.stick.release();
+        this.keys.clear();
+        this.state='play';
+        this.stateT=0;
+        $('death').classList.remove('on');
+        document.body.classList.remove('picking');
+        this.startMusic();
+        this.updateHud();
+        this.fx.wave(this.player.x,this.player.z,2.7,0xffcb66);
+        return;
+      }
       this.rogue.potions.heal+=2;
       this.rogue.potions.fury++;
       this.revive(true);
@@ -920,6 +974,10 @@ class Game {
     const u = this.offer[i];
     if (!u) return;
     this.rogue.pick(u);
+    if(this.opening){
+      this.log.push({t:this.time,ev:'first-pick',card:u.id});
+      this.rogue.updateFoldPack();
+    }
     if (this.pageReward) {
       if(this.rogue.unread[0]===this.pageReward)this.rogue.unread.shift();
       this.lastPage = this.pageReward.story;
@@ -945,7 +1003,8 @@ class Game {
     const r=this.rogue;
     this.checkpoints=[{x:this.player.x,z:this.player.z}];
     r.stop.depart=true;
-    this.banner('下一站 · '+r.zone.name,r.unread.length?'可自由探索 · 点行程领取家书':'循着来信去找'+r.goal.name,3.5);
+    if(r.zoneIndex===1)this.banner('第二折 · 松林扑火','雨打松针 · 去找'+r.goal.name,3.6);
+    else this.banner('下一站 · '+r.zone.name,r.unread.length?'可自由探索 · 点行程领取家书':'循着来信去找'+r.goal.name,3.5);
     this.setHint('点左上「行程」可追踪驿客、房屋和奇遇');
     this.updatePointer();
   }
@@ -1023,6 +1082,8 @@ class Game {
 
   hurtPlayer(n, src = '', srcLv = 0) {
     const p = this.player;
+    if(this.story?.talk||this.story?.cut)return;
+    if(src!=='debug' && this.rogue.stage==='explore' && safeZone(this.world.local,p))return;
     if (p.inv > 0 || this.state !== 'play' || this.god) return;
     // 玩家防御：按自身等级减伤；来敌等级高于自身过多则被碾压
     const lv = this.rogue ? this.rogue.level : 1;
@@ -1040,7 +1101,7 @@ class Game {
     }
     this.delayedHp=Math.max(p.hp,this.delayedHp||0);
     this.hpHold=.24;this.healthFlash=.14;
-    p.hp = Math.max(0, p.hp - real);
+    p.hp = Math.max(this.story?.page===0?1:0, p.hp - real);
     p.inv = 1.0;
     this.lastDamageSource = src;
     this.fx.wave(p.x,p.z,1.15,0xff4935);
@@ -1050,10 +1111,14 @@ class Game {
     this.confetti.burst(p.x, 0.6, p.z, 10, ['#c8552a', '#fbf6ea'], 4.5);
     this.updateHud();
     if (p.hp <= 0) {
+      if(this.story)return this.story.fail('家灯暗了');
       p.dead = true;
+      this.combatZoom=0;this.camCine=null;
+      this.folds.reset();updateCameraAndLights(this,0);
       this.state = 'dead';
       this.deathId=(this.deathId||0)+1;
       $('ad-supply').classList.toggle('on',canWatch(this,'supply'));
+      $('ad-supply').textContent=this.rogue.zoneIndex?'看视频重燃 · 回血药×2 增伤药×1':'看视频原地重燃 · 保留当前战况';
       this.stateT = 0;
       this.stopMusic();
       this.sfx('lose');
@@ -1063,7 +1128,9 @@ class Game {
   }
 
   onEnemyKilled(e) {
+    if(this.story)return this.story.kill(e);
     this.kills++;
+    materialDrop(this,e);
     const exitKind=e.kind==='boss'||e.den?3:e.kind==='moth'?1:e.kind==='spitter'?2:e.rare??0;
     this.sparks.burst(e.x,e.z,e.kind==='boss'?signatures[this.rogue.zoneIndex][1]:[0xd7794c,0xf1caff,0x9980d2,0xffb629][exitKind],exitKind,e.kind==='boss'||!!e.den);
     this.score += e.def.score;
@@ -1144,7 +1211,7 @@ class Game {
     if (this.state !== 'play') return;
     this.state = 'win';
     this.replayThrough = 0;
-    clearPage();
+    if(!this.previewForest)clearPage();
     const answers=this.rogue.tales.filter(Boolean);
     const ties=answers.filter(a=>a==='a').length;
     const epilogue=!answers.length?'':ties*2>=answers.length?' 窗外挂满了驿客寄来的红线，一直牵到门前。':' 门前停着一群纸鸟，每一只都带回一位驿客的梦。';
@@ -1160,6 +1227,7 @@ class Game {
 
   nextLoop() {
     if (this.state !== 'win') return;
+    this.previewForest=false;
     this.clearLater();
     this.loop++;
     resetActions(this);
@@ -1296,10 +1364,14 @@ class Game {
 
   step(dt) {
     if (this.state !== 'play') return;
+    if(this.pageTurn?.update(dt)){
+      this.pageTurn.dispose();this.pageTurn=null;
+    }
     if (this.hitStop > 0) {
       this.hitStop -= dt;
       dt *= 0.15;
     }
+    if(this.story?.cinematic(dt))return;
     this.time += dt;
     this.lightCd = Math.max(0,this.lightCd-dt);
     this.chainT = Math.max(0,this.chainT-dt);
@@ -1331,6 +1403,7 @@ class Game {
       const kz = (K.has('s') || K.has('arrowdown') ? 1 : 0) - (K.has('w') || K.has('arrowup') ? 1 : 0);
       if (kx || kz) { mx = kx; mz = kz; }
     }
+    if(this.pageTurn||this.ferry)mx=mz=0;
     let len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; len = 1; }
     if(this.intro && (this.stick.active || len>.06 || Math.hypot(p.x-this.intro.x,p.z-this.intro.z)>1 || this.rogue.stage!=='explore'))this.skipIntro();
@@ -1345,7 +1418,7 @@ class Game {
       p.rot=Math.atan2(roll.x,roll.z);
       for(let i=0;i<steps;i++){
         p.x+=roll.x*dist/steps;p.z+=roll.z*dist/steps;
-        this.world.resolve(p,PLAYER.radius,this._n);
+        if(!this.story)this.world.resolve(p,PLAYER.radius,this._n);
         this.clampArena(p);
       }
       if(to===1)this.roll=null;
@@ -1356,6 +1429,9 @@ class Game {
         const mods = this.rogue.stats;
         const swift = this.rogue.buffs.swift > 0 ? 1.35 : 1;
         speed = PLAYER.walk * this.rogue.terrainSpeed * (p.chill > 0 ? 0.58 : 1) * mods.move * swift * Math.min(1, len) * (K.has('shift') ? 1.5 : 1);
+        if(this.rogue.firstTrail && this.rogue.stage==='explore'){
+          speed*=this.rogue.guide?.5:.76;
+        }
         const camYaw = this.viewYaw || 0;
         const c = Math.cos(camYaw);
         const s = Math.sin(camYaw);
@@ -1366,7 +1442,7 @@ class Game {
         p.x += wx * speed * dt;
         p.z += wz * speed * dt;
         // 正面顶住立牌时沿切线滑行，避免卡死
-        if (this.world.resolve(p, PLAYER.radius, this._n) && wx * this._n.nx + wz * this._n.nz < -0.7) {
+        if (!this.story && this.world.resolve(p, PLAYER.radius, this._n) && wx * this._n.nx + wz * this._n.nz < -0.7) {
           const side = wx * -this._n.nz + wz * this._n.nx >= 0 ? 1 : -1;
           p.x += -this._n.nz * side * speed * dt * 0.75;
           p.z += this._n.nx * side * speed * dt * 0.75;
@@ -1378,12 +1454,7 @@ class Game {
         p.rot = angleDamp(p.rot, Math.atan2(wx, wz), 14, dt);
       }
     }
-    const bridge=this.world.local?.bridge;
-    if(bridge?.opening>0)bridge.opening=Math.max(0,bridge.opening-dt);
-    if(bridge && (!bridge.open || bridge.opening>0) && Math.abs(p.x-bridge.x)<9.5 && Math.abs(p.z-bridge.z)<2.77){
-      p.z=bridge.z+(p.prevZ<bridge.z?-2.77:2.77);
-      speed=Math.hypot(p.x-p.prevX,p.z-p.prevZ)/Math.max(dt,.0001);
-    }
+    if(this.folds.constrain(p))speed=Math.abs(p.x-p.prevX)/Math.max(dt,.0001);
     p.moving = speed > 0.2;
     if (this.state === 'play') this.clampArena(p);
     const step=Math.floor(p.bob/Math.PI);
@@ -1409,6 +1480,7 @@ class Game {
       g.position.z-=roll.z*.63*Math.sin(ang);
     }
     const u = g.userData;
+    this.heroDepthBias.value = this.story?.page || (this.boss && !this.boss.dead) ? 4.5 : 0;
     // 护身期间保留红披风和脚下定位点，受击用暖色脉冲表示。
     u.body.material.emissiveIntensity = p.inv > 0 ? 0.26 + 0.21 * Math.sin(p.inv * 22) : 0;
     const sw = 1-p.attackT/.32;
@@ -1416,33 +1488,47 @@ class Game {
     if(p.attackT>0)g.rotation.y=p.aim;
     u.blade.rotation.set(-.08+cut*.18,-1.14+2.08*(1-back)*Math.min(1,sw*1.48),.44-.77*cut,'YXZ');
     u.blade.position.set(-.37+cut*.28,.48+.23*cut,.12+cut*.34);
-    u.blade.scale.setScalar(this.meadow?.active ? .42+.69*cut : 1);
+    u.blade.scale.setScalar(this.meadow?.active||this.story ? .42+.69*cut : 1);
     u.body.scale.set(1, p.moving ? 1 + Math.sin(p.bob * 2) * 0.03 : 1, 1);
 
     // ---- 世界 ----
-    updateCameraAndLights(this,dt);
-    this.markTargets();
-    if(this.world.page.userData.lightTime)this.world.page.userData.lightTime.value=this.time;
-    this.meadow?.sync(this.world);
-    this.world.update(dt, p.x, p.z, this.camera, this.boss);
-    this.meadow?.update(this,dt);
-    this.vista.update(this,dt);
-    this.world.setGlows(this.lanterns, this.time);
 
+    if(this.story)this.story.camera(dt);
+    else updateCameraAndLights(this,dt);
+    this.markTargets();
+    if(!this.story){
+      if(this.world.page.userData.lightTime)this.world.page.userData.lightTime.value=this.time;
+      const before=this.world.local;
+      this.world.locate(p.z);
+      const after=this.world.local;
+      if(before!==after && before?.bridge && after?.bridge && p.moving)
+        this.turnChapter(after.index);
+      this.meadow?.sync(this.world);
+      this.world.update(dt, p.x, p.z, this.camera, this.boss);
+      this.meadow?.update(this,dt);
+      this.vista.update(this,dt);
+      this.world.setGlows(this.lanterns, this.time);
+    }
     // ---- 导演 / 敌人 ----
     // ---- 纸钉 / 毒圈 / 区域推进 ----
     this.bars.begin();
     tickActions(this,dt);
     this.shots.update(dt, this);
-    if(this.state==='play')tickBuild(this,dt);
+    if(this.state==='play'&&!this.story?.forming)tickBuild(this,dt);
     if (this.state === 'play') this.pools.update(dt, this);
     if (this.state === 'play') this.mode = this.rogue.stage === 'boss' ? 'boss' : this.rogue.stage === 'gate' ? 'gate' : this.rogue.stage === 'waves' ? 'wave' : 'explore';
     if (this.state === 'play') {
-      if(!roll)this.autoAttack(dt);
-      this.rogue.update(dt);
-      this.updateStele(dt);
-      this.updateWorldProps(dt);
-      this.updateWall(dt);
+      if(!roll&&!this.story?.forming)this.autoAttack(dt);
+      if(this.story){
+        this.story.tick(dt);
+        if(this.story.cut||this.story.ending){this.story.cinematic(0);return;}
+      }
+      else {
+        this.rogue.update(dt);
+        this.updateStele(dt);
+        this.updateWorldProps(dt);
+        this.updateWall(dt);
+      }
     }
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -1452,7 +1538,19 @@ class Game {
         continue;
       }
       if (this.state !== 'play') break;
-      e.update(dt, this);
+      if(e.pressed && (e.pressed-=dt)<=0){
+        this.fx.stain(e.x,e.z);
+        e.kill(this);
+        continue;
+      }
+      if(e.wild&&this.rogue.stage==='explore' && safeZone(this.world.local,e)){e.dead=true;continue;}
+      if(this.story)this.story.move(e,dt);
+      else e.update(dt, this);
+      if(e.pressed){
+        const k=Math.min(1,e.pressed/.24);
+        e.group.scale.set(1.5-.5*k,Math.max(.035,k*k),1.3-.3*k);
+        e.group.position.y=.06;
+      }
       // 碰撞：敌人之间
       for (let j = i - 1; j >= 0; j--) {
         const o = this.enemies[j];
@@ -1509,8 +1607,9 @@ class Game {
       const b = this.bullets.inks[i];
       const dx = p.x - b.x;
       const dz = p.z - b.z;
-      if (this.state === 'play' && dx * dx + dz * dz < (PLAYER.radius + 0.22) ** 2) {
-        this.hurtPlayer(b.dmg, 'ink');
+      const blocked=this.story?.blocksInk(b);
+      if (blocked || (this.state === 'play' && dx * dx + dz * dz < (PLAYER.radius + 0.22) ** 2)) {
+        if(!blocked)this.hurtPlayer(b.dmg, 'ink');
         this.bullets.freeInk.push(b);
         this.bullets.inks[i] = this.bullets.inks[this.bullets.inks.length-1];
         this.bullets.inks.pop();
@@ -1520,7 +1619,7 @@ class Game {
     // ---- 玩家不被墨怪压在身下：沿半径顶出去 ----
     if (this.state === 'play') {
       for (const e of this.enemies) {
-        if (e.dead || (e.kind === 'boss' && e.state === 'aim' && e.move === 'leap')) continue;
+        if (e.dead || e.pressed || (e.kind === 'boss' && e.state === 'aim' && e.move === 'leap')) continue;
         const dx = p.x - e.x;
         const dz = p.z - e.z;
         const rr = e.r + 0.42;
@@ -1532,6 +1631,7 @@ class Game {
         }
       }
       this.clampArena(p);
+      this.folds.constrain(p);
     }
 
     // ---- 补给 / 特效 ----
@@ -1550,18 +1650,19 @@ class Game {
     }, this.rogue.stats.pickup);
     this.confetti.update(dt);
     this.bars.end();
-    this.mobs.sync(this.enemies,this.time);
+    if(this.story)this.story.stage.ink.sync(this.enemies,this.time);
+    else this.mobs.sync(this.enemies,this.time);
     // 接触阴影贴片：玩家 + 存活怪，1 个 drawcall
     this.blobs.begin();
-    this.wildlife.update(dt,this);
+    if(!this.story)this.wildlife.update(dt,this);
     this.blobs.push(this.player.x, this.player.z, 0.55);
     for (const e of this.enemies) if (!e.dead) this.blobs.push(e.x, e.z, e.r * (e.kind === 'boss' ? 1.15 : 1));
-    for (const pr of this.world.shade) this.blobs.push(pr.x+.13,pr.z-.07,(pr.kind==='bush'||pr.kind==='rock'?.53:1.02)*pr.s);
+    if(!this.story)for (const pr of this.world.shade) this.blobs.push(pr.x+.13,pr.z-.07,(pr.kind==='bush'||pr.kind==='rock'?.53:1.02)*pr.s);
     this.blobs.end();
     this.slashes.update(dt);
 
     this.telegraph.update(this.boss,p,this.rogue);
-    this.weather.update(this,dt);
+    if(!this.story)this.weather.update(this,dt);
     this.sparks.update(this,dt);
     this.fx.update(dt,this);
 
@@ -1596,10 +1697,16 @@ class Game {
       this.updateHud();
     }
     if (this.log.length > 360) this.log.splice(0,120);
-    this.scanHouse();
-    this.updatePointer();
+    if(!this.story){
+      this.folds.present();
+      this.scanHouse();
+      this.updatePointer();
+      locationLabel(this);
+      this.portal.update(this);
+    }
 
-    this.renderer.render(this.scene, this.camera);
+    if(this.pageTurn)this.pageTurn.draw(this.renderer);
+    else this.renderer.render(this.scene, this.camera);
   }
 
   /** 房子可搜刮（实现见 input.js） */

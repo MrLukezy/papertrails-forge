@@ -1,6 +1,7 @@
 // 只存完整一折结算后的快照。没有储存权限时仍可正常游玩。
 import { ZONES } from './zones.js';
 import { xpNeed } from './balance.js';
+import { forestStops } from './expedition.js';
 const KEY = 'papertrails.page.v2';
 
 function store(value, key=KEY) {
@@ -29,6 +30,7 @@ export function loadPage(index) {
 }
 
 export function savePage(g) {
+  if(g.previewForest)return;
   const {zoneIndex,level,xp,taken,gold,equipped,potions,giftUsed} = g.rogue;
   const {kills,score,time,loop} = g;
   const {buffs,wardT,tales,adUses,cargo} = g.rogue;
@@ -67,17 +69,31 @@ export function restorePage(g, data) {
   if(path?.regions?.length===zoneIndex+1 && path.regions.every((s,i)=>s?.index===i && s.dens && s.stele && s.start)){
     g.player.x=path.x;g.player.z=path.z;g.camLook.set(path.x,.6,path.z);
     for(const s of path.regions){
-      s.landmarks=[s.start,s.letter,s.npc,s.shop,s.shrine,s.bridge,s.stele].filter(Boolean);
+      if(s.index===1 && !s.bridge?.lamps){
+        forestStops(s,{origin:s.start,route:s.route},zoneIndex>1);
+        // 旧版第二折可能存于钟楼脚下或松林途中。新书签按实际站位恢复。
+        if(zoneIndex===1){
+          if(path.z>s.start.z+10 && s.depart){
+            g.player.x=s.start.x;g.player.z=s.start.z;g.camLook.set(g.player.x,.6,g.player.z);
+          }
+          if(g.player.z<s.bridge.z){
+            s.bridge.open=s.bridge.far=true;
+            s.bridge.lamps.forEach(l=>l.lit=true);
+            if(g.player.z>s.bridge.z-s.bridge.half)g.player.z=s.bridge.z-s.bridge.half-2;
+          }else if(g.player.z<s.bridge.z+s.bridge.half)g.player.z=s.bridge.z+s.bridge.half+2;
+        }
+      }
+      s.landmarks=[s.start,s.letter,s.gate,s.npc,s.shop,s.shrine,s.bridge,s.stele].filter(Boolean);
       g.world.register(s,ZONES[s.index]);
     }
     const s=path.regions[zoneIndex];
     Object.assign(r,{origin:s.start,route:s.route,stop:s,stele:s.stele,guide:null,letterSpot:null,firstTrail:false,
       merchant:s.shop,wildSites:path.sites||[],lootedHouses:new Set(path.houses||[]),unread:path.unread.map(i=>ZONES[i]).filter(Boolean)});
-    g.world.stop=s;g.world.locate(path.z);
+    g.world.stop=s;g.world.locate(g.player.z);
     g.hideMerchant();if(s.shop)g.buildMerchant(s.shop);
     g.buildStele(s.stele);
     g.vista.show(g.world.local,g.world.local.index);
-    g.checkpoints=[{x:path.x,z:path.z}];
+    g.checkpoints=[{x:g.player.x,z:g.player.z}];
   }else r.enterExplore(false);
   g.updateHud();
 }

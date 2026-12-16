@@ -249,6 +249,19 @@ export function drawControls(c,w,h,bottom,el,bind) {
   text(c,'燃 灯',x,y+25,12,cream,'center');
   bind(light,x-38,y-38,76,76);
   action(c,el('crane-btn'),x,y-74,'纸鹤',true,bind);
+  const fold=el('fold-btn');
+  if(fold.classList.contains('on')){
+    const cx=x-75,cy=y-72;
+    c.save();c.translate(cx,cy);
+    disc(c,0,2,33,'#65391e');disc(c,0,0,33,ink);
+    arc(c,0,0,31,'#ffd56a',3,Number(fold.dataset.ticks||16)/16);
+    const interrupt=fold.dataset.ticks;
+    disc(c,0,0,27,interrupt?'#b13220':'#ffdc82');
+    star(c,0,-14,6,interrupt?'#ffdd7f':red);
+    text(c,fold.textContent,0,5,17,interrupt?cream:'#633316','center');
+    c.restore();
+    bind(fold,cx-34,cy-34,68,68);
+  }
   if(!el('brief').classList.contains('on'))action(c,el('roll-btn'),x-75,y+6,'翻滚',false,bind);
   let i=0;
   for(const kind of ['heal','swift','fury']) {
@@ -273,8 +286,11 @@ export function drawBrief(c,W,H,bottom,el,bind) {
   const b=el('brief');
   if(!b.classList.contains('on'))return;
   const {title,body,mode}=b.dataset;
-  const w=Math.min(mode==='letter'?340:305,W-110),x=10,y=H-bottom-90-(mode==='letter'?94:118)+(mode==='house'||mode==='sign'?24:0);
-  const h=mode==='talk'?118:94;
+  const talk=mode==='talk';
+  const w=talk?Math.min(340,W>=800?W*.5-80:W-22):Math.min(mode==='letter'?340:305,W-110);
+  const x=talk?(W>=800?W*.5+62:W-w-11):10;
+  const y=talk?H-bottom-204:H-bottom-90-(mode==='letter'?94:118)+(mode==='house'||mode==='sign'?24:0);
+  const h=talk?178:94;
   if(mode==='house'||mode==='sign'){
     c.save();c.translate(x,y);
     const ivory='#fff2ce';
@@ -309,18 +325,18 @@ export function drawBrief(c,W,H,bottom,el,bind) {
   text(c,title,x+34,y+16,size,cream);
   star(c,x+21,y+16,8,gold);
   let line='',row=0;
-  const n=mode==='letter'&&w<245?11.3:12;
+  const n=talk?(w<285?13:14):mode==='letter'&&w<245?11.3:12;
   c.font='600 '+n+'px '+font;
   for(const ch of body){
     if(c.measureText(line+ch).width>w-22 && !'，。？！、：'.includes(ch)) {
-      text(c,line,x+12,y+40+row*16,n,'#452f26','left',600);
+      text(c,line,x+12,y+(talk?48+row*20:40+row*16),n,'#452f26','left',600);
       line='';row++;
     }
     line+=ch;
   }
-  if(line)text(c,line,x+12,y+40+row*16,n,'#452f26','left',600);
+  if(line)text(c,line,x+12,y+(talk?48+row*20:40+row*16),n,'#452f26','left',600);
   if(mode!=='letter'){
-    const count=mode==='talk'?2:1, bw=(w-18)/count,by=y+h-46;
+    const count=el('talk-alt').textContent?2:1, bw=(w-18)/count,by=y+h-46;
     for(let i=0;i<count;i++){
       const bx=x+9+bw*i,button=el(i?'talk-alt':'loot-btn');
       pill(c,bx,by+4,bw-4,33,'#9b693d');

@@ -30,11 +30,11 @@ try {
       ][route];
       const pages = [];
       let choices=0, firstPick=0, begin=0, deaths=0, maxEnemies=0, maxInk=0;
-      let seals=0, rare=0;
+      let seals=0, rare=0,folds=[];
       let lastRare=null;
       const defeats=[];
       let bossAt, phase=0, attacks=0, last='', lastMove='';
-      for (let i=0; i<36000 && g.state!=='win'; i++) {
+      for (let i=0; i<42500 && g.state!=='win'; i++) {
         if (g.state==='dead') {
           defeats.push([r.zone.name,g.lastDamageSource,g.boss?.hp,Math.round(g.time)]);
           if (++deaths > 3) break;
@@ -49,6 +49,10 @@ try {
           continue;
         }
         const p = g.player;
+        const fold=g.folds.target();
+        if(fold && (!['dash','wing'].includes(fold.kind)||route%2===0)){
+          if(g.folds.press())folds.push([fold.kind,+g.time.toFixed(1)]);
+        }
         if (p.hp <= r.stats.maxHp - 2 && r.potions.heal) r.usePotion('heal');
         if (r.stage==='explore') {
           if(r.unread.length){r.readReward();continue;}
@@ -58,8 +62,17 @@ try {
           if(r.stop?.hunted && lastRare!==r.stop){rare++;lastRare=r.stop;}
           // 灯路图把驿舍列为主线上的一站：主线指向石碑时顺路搜一次，再去唤醒墨主。
           const shrine=r.stop?.shrine;
-          const goal=(r.goal===r.stele || r.goal===r.stop?.bridge) && shrine && !shrine.looted ? shrine : r.goal;
+          const goal=shrine && !shrine.looted && (r.stop?.bridge ? r.stop.npc.visited : r.goal===r.stele) ? shrine : r.goal;
           const a = Math.atan2(goal.x-p.x, goal.z-p.z) + 0.13*Math.sin(g.time*3);
+          const patrol=g.enemies.find(e=>!e.dead && (e.carry||e.watch));
+          if(patrol){
+            if(!g.lightCd&&Math.hypot(p.x-patrol.x,p.z-patrol.z)<r.stats.lightRadius)g.releaseLight();
+            const d=Math.hypot(p.x-patrol.x,p.z-patrol.z),v=Math.atan2(patrol.x-p.x,patrol.z-p.z);
+            const turn=v+Math.max(0,Math.min(2.7,1.57+(2.35-d)*.97));
+            pt.move(Math.sin(turn)*.74,Math.cos(turn)*.74);
+          }else pt.move(Math.sin(a),Math.cos(a));
+        } else if(r.portal){
+          const a=Math.atan2(r.portal.x-p.x,r.portal.z-p.z);
           pt.move(Math.sin(a),Math.cos(a));
         } else if (r.arena) {
           const target = g.boss || r.arena;
@@ -102,16 +115,18 @@ try {
       const near=g.world.list.flatMap(t=>t.colliders).filter(c=>Math.hypot(c.x-g.player.x,c.z-g.player.z)<2.6);
       const stalled=g.state==='win'?null:{time:g.time,target:[r.goal?.x,r.goal?.z],near,range:r.stats.range,
         enemies:g.enemies.map(e=>[e.kind,e.hp,e.targetable,Math.hypot(e.x-g.player.x,e.z-g.player.z)])};
-      return {route,stalled,rare,location:r.progress,pos:[g.player.x,g.player.z],seals,defeats,state:g.state,zone:r.zone.name,firstPick,deaths,maxEnemies,maxInk,pages,build:r.taken};
+      return {route,folds,stalled,rare,location:r.progress,pos:[g.player.x,g.player.z],seals,defeats,state:g.state,zone:r.zone.name,firstPick,deaths,maxEnemies,maxInk,pages,build:r.taken};
     },Number(route));
     console.log(JSON.stringify(summary));
     await page.close();
     assert.equal(summary.state,'win');
     assert.ok(summary.build[['multi','burst','frost','impact','bolt','moon'][Number(route)]]>0);
     assert.equal(summary.pages.length,10);
+    assert.deepEqual(summary.folds.map(([k])=>k).filter(k=>!['dash','wing'].includes(k)),['bridge','tower','beacon']);
+    assert.equal(summary.folds.some(([k])=>k==='dash'),Number(route)%2===0);
     assert.ok(summary.rare>=5);
     assert.ok(summary.firstPick>0 && summary.firstPick < 25);
-    assert.ok(summary.pages[0].at < 180);
+    assert.ok(summary.pages[0].at >= 160);
     assert.ok(summary.seals>0);
     assert.ok(summary.maxInk<=96 && summary.maxEnemies<=16);
     assert.ok(summary.pages.every(p=>p.attacks>0 && p.phase>=2));

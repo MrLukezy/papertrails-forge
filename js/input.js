@@ -1,7 +1,7 @@
 import { initRanks } from './rank.js';
 // 输入绑定 + 视角/昼夜/音乐/灯笼开关 + 房子搜刮交互。
 import { initJournal } from './journal.js';
-import { chooseStop,FOLD_SECONDS } from './expedition.js';
+import { chooseStop } from './expedition.js';
 import { drawBrief } from './panel.js';
 import { clamp } from './util.js';
 import { rollItem } from './gear.js';
@@ -21,6 +21,11 @@ export function bindInput(g) {
       g.book.key(e,k);
       return;
     }
+    if(g.story?.talk&&g.state==='play'){
+      if(['enter',' ','e'].includes(k)){e.preventDefault();g.story.nextLine();}
+      return;
+    }
+    if(g.story&&(g.state==='leaf'||g.state==='play'&&(g.story.cut||g.story.ending)||['tab','v','l','n'].includes(k)))return;
     g.keys.add(k);
     if (k === 'tab') e.preventDefault();
     if (g.state === 'dead') {
@@ -52,7 +57,7 @@ export function bindInput(g) {
       e.preventDefault();
       if (!lootHouse(g)) g.releaseLight();
     } else if (k === 'q') g.rogue.usePotion('heal');
-    else if (k === 'e') g.rogue.usePotion('swift');
+    else if (k === 'e' && !lootHouse(g)) g.rogue.usePotion('swift');
     else if (k === 'f') g.rogue.usePotion('fury');
     else if (k === 'l') toggleLantern(g);
     else if (k === 'n') toggleNight(g);
@@ -67,7 +72,8 @@ export function bindInput(g) {
   const hide = () => {
     g.keys.clear();
     g.stick.release();
-    if (g.state === 'play') g.togglePause();
+    // 对白本身在等玩家，切回窗口后必须能直接点下一句。
+    if (g.state === 'play' && !g.story?.talk) g.togglePause();
   };
   window.addEventListener('blur', hide);
   window.addEventListener('pagehide', () => { g.hidden = true; hide(); });
@@ -78,6 +84,20 @@ export function bindInput(g) {
     else g.invalidated = true;
   });
   $('roll-btn').addEventListener('click',()=>g.rollPaper());
+  // 摇杆已占用第一根手指时，浏览器不会为第二根手指合成 click。
+  for(const id of ['fold-btn','interrupt']){
+    const button=$(id);
+    if(!button)continue;
+    const act=()=>g.folds.press(id==='interrupt');
+    button.addEventListener('click',act);
+    if(!window.__PT_MOBILE__){
+      button.addEventListener(window.PointerEvent?'pointerdown':'touchstart',e=>{
+        if(e.pointerType==='mouse')return;
+        e.preventDefault();
+        act();
+      },{passive:false});
+    }
+  }
   $('crane-btn').addEventListener('click',()=>g.sendCranes());
   $('light-btn').addEventListener('click', () => g.releaseLight());
   $('pause-btn').addEventListener('click', () => g.togglePause());
@@ -155,8 +175,10 @@ function houseKey(pr) { return pr.x.toFixed(2)+','+pr.z.toFixed(2); }
 export function scanHouse(g) {
   const r=g.rogue,p=g.player,s=r.stop && (g.world.local||r.stop);
   let best=null,npc=null,bd=2.65;
-  if (g.state==='play' && r.stage==='explore' && s) {
-    if(!s.npc.choice && Math.hypot(p.x-s.npc.x,p.z-s.npc.z)<3.7)npc=s.npc;
+  const fold=g.folds.target();
+  if(g.conversation && (s?.npc!==g.conversation.npc || Math.hypot(p.x-s.npc.x,p.z-s.npc.z)>4.6))g.conversation=null;
+  if (g.state==='play' && r.stage==='explore' && s && !fold) {
+    if(g.conversation || !s.npc.choice && Math.hypot(p.x-s.npc.x,p.z-s.npc.z)<3.7)npc=s.npc;
     const fixed=s.shrine;
     if(!fixed.looted && Math.hypot(p.x-fixed.x,p.z-fixed.z)<3.5)best=fixed;
     if(!npc && !best)for (const t of g.world.list) {
@@ -171,28 +193,41 @@ export function scanHouse(g) {
   g.nearHouse=npc?null:best;
   g.nearNpc=npc;
   const el=$('brief'),btn=$('loot-btn'),alt=$('talk-alt');
-  const bridge=s?.bridge;
-  g.atBridge=!!(g.state==='play' && r.stage==='explore' && bridge && !bridge.open &&
-    Math.abs(p.x-bridge.x)<5 && Math.abs(p.z-bridge.z)<6);
-  g.atStone=!!(g.state==='play' && r.stage==='explore' && r.stele && Math.hypot(p.x-r.stele.x,p.z-r.stele.z)<3.6);
+  g.atBridge=fold?.kind==='bridge';
+  g.atStone=!!(g.state==='play' && r.stage==='explore' && r.stele && !r.stele.kind && Math.hypot(p.x-r.stele.x,p.z-r.stele.z)<3.6);
   g.letterReward=!!(g.state==='play'&&r.stage==='explore'&&r.unread.length&&!r.guard&&!npc&&!best&&r.stop?.depart);
-  const mode=g.atBridge?'sign':g.letterReward?'sign':g.atStone?'sign':npc?'talk':best?'house':(g.state==='play' && $('letter').classList.contains('on'))?'letter':'';
-  const title=g.atBridge?'河岸 · 一座折起来的桥':g.letterReward?r.unread[0].chapter+' · 家书落在你手心':g.atStone?r.zone.chapter+' · '+r.zone.bossName:npc?npc.name+(npc.delivery?' · 异兽来信':' · 驿路奇遇'):best?(best.name||'驿舍')+' · 选一处搜寻':
+  const mode=fold?'':g.letterReward?'sign':g.atStone?'sign':npc?'talk':best?'house':(g.state==='play' && $('letter').classList.contains('on'))?'letter':'';
+  const reply=npc&&g.conversation;
+  const title=reply?npc.name+' · '+reply.reward:g.letterReward?r.unread[0].chapter+' · 家书落在你手心':g.atStone?r.zone.chapter+' · '+r.zone.bossName:npc?npc.name+(npc.delivery?' · 异兽来信':' · 驿路奇遇'):best?(best.name||'驿舍')+' · 选一处搜寻':
     mode?$('letter-meta').textContent:'';
-  const body=g.atBridge?'让灯光沿折痕铺向对岸。':g.letterReward?'可继续探索，稍后从行程拆信。':g.atStone?(r.firstTrail?'赶走墨怪，帮守钟熊拧紧发条。':'唤醒墨主将升起结界，可稍后回来。'):npc?npc.ask:best?'柜里有药香，桌上压着一封信。':mode?$('letter-body').textContent:'';
+  const extra=s?.index===0?'过了桥，循着风铃去找两枚铜铃。听泉河里只有白石能落脚，慢慢走，你会听见阿笺的曲子。':
+    s?.index===1?'苔径尽头有只信鸟。跟着它，走到渡口两盏岸灯跟前。灯都亮了，去水边，竹筏就来接你。':
+    '路上遇见青色纸鹤，记得跟紧些。它会停下三次，最后一站藏着一封信。';
+  const body=reply?(reply.page===1?reply.reply:extra):g.letterReward?'可继续探索，稍后从行程拆信。':g.atStone?'唤醒墨主将升起结界，可稍后回来。':npc?npc.ask:best?'柜里有药香，桌上压着一封信。':mode?$('letter-body').textContent:'';
+  if(npc&&g.speech?.body!==body)g.speech={body,next:g.time,n:0};
+  if(!npc)g.speech=null;
+  if(g.speech&&g.time>=g.speech.next){
+    const v=g.speech,i=v.n++;
+    if(i<Math.min(19,Math.ceil(body.length*.65))){
+      g.audio.play(i%4===3?'reply':'voice',(s.index%2?1.18:.89)*[1,1.12,.94,1.07,1.16,.91][i%6]);
+      v.next=g.time+([2,6].includes(i%7)?.25:.122);
+    }else v.next=Infinity;
+  }
   const key=mode?mode+title+body+window.innerWidth+','+window.innerHeight:'';
   if(g.briefKey===key)return;
   g.briefKey=key;
   Object.assign(el.dataset,{mode,title,body});
+  document.body.classList.toggle('talking',!!npc);
   el.classList.toggle('on',!!mode);
   document.body.classList.toggle('reading',!!mode);
-  btn.classList.toggle('on',!!npc||!!best||g.atBridge||g.atStone||g.letterReward);
-  alt.classList.toggle('on',!!npc||!!best);
+  btn.classList.toggle('on',!!npc||!!best||g.atStone||g.letterReward);
+  alt.classList.toggle('on',!reply && (!!npc||!!best));
   if(!mode)return;
-  btn.textContent=g.atBridge?'展开纸桥':g.letterReward?'拆信选牌':g.atStone?(r.firstTrail?'敲响钟楼':'唤醒墨主'):npc?npc.a:'开药柜';
-  alt.textContent=npc?npc.b:best?'读旧信':'';
+  btn.textContent=reply?(reply.page===1?'再听一句 ›':'谢谢，出发'):g.letterReward?'拆信选牌':g.atStone?'唤醒墨主':npc?npc.a:'开药柜';
+  alt.textContent=reply?'':npc?npc.b:best?'读旧信':'';
   if(window.__PT_MOBILE__)return;
   const w=window.innerWidth,dpr=Math.min(2,window.devicePixelRatio||1);
+  el.style.bottom=npc?(w>=800?Math.max(95,window.innerHeight*.53-222)+'px':'max(8px, var(--safe-b))'):'';
   el.width=w*dpr; el.height=222*dpr;
   const ctx=el.getContext('2d');
   ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -203,20 +238,14 @@ export function scanHouse(g) {
 }
 
 export function lootHouse(g,mail=false) {
-  if(g.atBridge){
-    const b=g.world.local?.bridge,p=g.player;
-    if(!b||b.open||g.state!=='play'||g.rogue.stage!=='explore'||Math.abs(p.x-b.x)>=5||Math.abs(p.z-b.z)>=6)return false;
-    b.open=true;b.opening=FOLD_SECONDS;
-    p.hp=Math.min(g.rogue.stats.maxHp,p.hp+1);
-    g.sfx('bell');
-    g.fx.wave(b.x,b.z+2.5,2.4,0xffc451);
-    g.confetti.burst(b.x,.7,b.z+2.5,18,['#ffecc9','#ff9933','#ffffcf'],4);
-    g.showLetter('河那头，守钟熊还在等我。哥，听见钟声，大家就能回家了。','阿笺 · 留在桥上的字');
-    g.scanHouse();g.updateHud();
-    return true;
-  }
+  if(g.folds.press())return true;
+
   if(g.letterReward){g.rogue.readReward();return true;}
   if(g.atStone && g.rogue.stele && Math.hypot(g.player.x-g.rogue.stele.x,g.player.z-g.rogue.stele.z)<3.6)return g.rogue.activateStele();
+  if(g.nearNpc && g.conversation){
+    if(++g.conversation.page>2)g.conversation=null;
+    g.scanHouse();return true;
+  }
   if(g.nearNpc) { chooseStop(g.rogue,false); return true; }
   const pr = g.nearHouse, r=g.rogue;
   if(g.state!=='play'||r.stage!=='explore')return false;

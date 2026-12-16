@@ -18,6 +18,8 @@ const {outputFiles} = await esbuild.build({
 });
 const code = outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
+  .replace(/assets\/lantern\/[a-z-]+\.webp/g, file =>
+    'data:image/webp;base64,' + fs.readFileSync(path.join(root, file)).toString('base64'))
   .replace(/<script type="importmap">[\s\S]*?<\/script>/, '')
   .replace('<script type="module" src="./js/game.js"></script>', () => '<script>' + code + '</script>');
 if (!html.includes(code)) throw Error('index.html 缺少游戏入口');

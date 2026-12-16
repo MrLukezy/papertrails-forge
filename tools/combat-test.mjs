@@ -103,7 +103,7 @@ try {
     assert.equal(result.corners,27);
     assert.ok(result.init<7 && result.distance>=55);
     for(const k of ['clean','clipped','first','grown','aimed','reset','buttonSafe','noShot','offscreen','impact','standstill','retry','light'])assert.ok(result[k],k);
-    assert.ok(result.fx>0 && result.voiceLimit<=13 && result.maxHp===250);
+    assert.ok(result.fx>0 && result.voiceLimit<=13 && result.maxHp>1000);
     assert.deepEqual(errors,[]);
     await page.close();
   }

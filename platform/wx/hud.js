@@ -347,7 +347,7 @@ export function draw() {
     txt(el('banner-sub').textContent,W/2,top+28,12,'#ffdfa0','center',600);
   }
   const prompt = el('prompt'), hint=el('hint');
-  const msg = prompt.classList.contains('on') ? prompt : hint.classList.contains('on') ? hint : null;
+  const msg = prompt.classList.contains('on') && !el('fold-btn').classList.contains('on') ? prompt : hint.classList.contains('on') ? hint : null;
   if (msg && !reading) {
     const hintWidth=intro?W-24:W-183;
     const lines = wrapText(msg.textContent,hintWidth-16,12).slice(0,2);
@@ -444,7 +444,7 @@ function drawEnd(W, H, kind) {
   y += 10;
   if (kind === 'death') {
     button(el('ad-revive'), '重燃纸灯 · 保留构筑', c.x + 20, y, w - 40, 40); y += 48;
-    if(supply){button(el('ad-supply'),'看视频重燃 · 回血药×2 增伤药×1',c.x+20,y,w-40,36,true); y+=44;}
+    if(supply){button(el('ad-supply'),el('ad-supply').textContent,c.x+20,y,w-40,36,true); y+=44;}
     button(el('halve-revive'), '轻装重试 · 成长减半', c.x + 20, y, w - 40, 36, true); y += 44;
     button(el('retry-btn'), '从头再来', c.x + 20, y, w - 40, 36, true);
   } else {

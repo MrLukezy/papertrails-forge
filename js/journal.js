@@ -8,8 +8,9 @@ const colors=['#ffc74d','#ff89bd'];
 const lamps=['初照','绯樱'];
 const crestColors=['#aa4325','#bc4a74'];
 const font='px Georgia,"Songti SC","STSong","SimSun",serif';
-const labels=['家书','木匠婆婆','折纸桥','钟楼'];
+const labels=['家书','木匠婆婆','杉木桥','铜铃','钟楼'];
 function remember(g){
+  if(g.previewForest)return;
   try{
     const value=JSON.stringify(g.collection);
     if(typeof wx!=='undefined')wx.setStorageSync(KEY,value);
@@ -39,8 +40,10 @@ function road(g){
   const r=g.rogue,s=r.stop;
   const goal=r.goal;
   const met=s.npc.choice||s.npc.met;
-  const list=r.firstTrail?labels:[s.npc.name,r.zone.name+'碑'];
-  const steps=r.firstTrail?[!r.guide,met,s.bridge?.open||s.bridge?.passed,false]:[met,false];
+  const forest=s.index===1;
+  const list=r.firstTrail?labels:forest?['阿翎','点亮双灯','搭竹筏','引蛾灯']:[s.npc.name,r.zone.name+'碑'];
+  const steps=r.firstTrail?[!r.guide,met||s.npc.visited,s.bridge?.open,s.tasks?.every(a=>a.done),false]:
+    forest?[met||s.npc.visited,s.bridge.lamps.every(l=>l.lit),s.bridge.open,false]:[met,false];
   const rows=[];
   const side=(name,place,finished,info)=>{
     const d=Math.round(Math.hypot(place.x-g.player.x,place.z-g.player.z));

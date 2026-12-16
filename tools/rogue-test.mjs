@@ -140,13 +140,13 @@ try {
   // 击杀 → 领地消散（没有纸门，回世界自己找石碑）
   const goldBeforeBoss = await page.evaluate(() => window.__pt.state().gold);
   await page.evaluate(() => window.__pt.hurtBoss(99999));
-  await sleep(700);
+  await page.waitForFunction(()=>window.__pt.game().rogue.clearT<=0);
   s = await page.evaluate(() => window.__pt.state());
   check('Boss 倒下给一笔金币', s.gold - goldBeforeBoss >= 40, `+${s.gold - goldBeforeBoss}（总 ${s.gold}）`);
   check('Boss 必掉金箔装备', Object.values(s.equipped).some((x) => x && x.rarity === 2), JSON.stringify(s.equipped));
   check('Boss 倒下 → 撤墙不切场地', (s.stage === 'clear' || s.stage === 'explore') && s.biome === 0, `stage=${s.stage} biome=${s.biome}（应仍是草甸 0）`);
 
-  // 等延时换区完成（期间可能弹 Boss 奖励卡）
+  await page.evaluate(()=>window.__pt.approachPortal());
   for (let i = 0; i < 20; i++) {
     const st = await page.evaluate(() => window.__pt.state());
     if (st.state === 'pick') { await page.evaluate(() => window.__pt.pickUpgrade(0)); await sleep(250); continue; }
@@ -155,7 +155,7 @@ try {
   }
   s = await page.evaluate(() => window.__pt.state());
   check('换区回到无限世界探索', s.zone.index === 1 && s.zone.key === 'forest' && s.stage === 'explore' && s.arena === null && s.arenaWall === false, `${s.zone.name} stage=${s.stage} arena=${JSON.stringify(s.arena)}`);
-  check('Boss 后群系原地保留（触碑才换）', s.biome === 0, `biome=${s.biome}（找到下一块碑前应是草甸 0）`);
+  check('收页后抵达松林入口', s.biome === 1, `biome=${s.biome}`);
   check('换区后给了新石碑', !!s.stele, s.stele ? `${s.stele.x},${s.stele.z}` : '没有石碑');
   check('换区后清场', s.enemies.length === 0 && s.darts === 0, `enemies=${s.enemies.length} darts=${s.darts}`);
 
@@ -173,7 +173,7 @@ try {
   await page.waitForFunction("window.__pt.state().stage === 'waves'", { timeout: 15000 });
   s = await page.evaluate(() => window.__pt.state());
   check('第二区石碑圈地后开波', s.stage === 'waves' && s.wave === 1 && !!s.arena, `wave=${s.wave} arena r=${s.arena && s.arena.r}`);
-  check('触碑才切到松林群系', s.biome === 1, `biome=${s.biome}`);
+  check('在松林进入引蛾灯战场', s.biome === 1, `biome=${s.biome}`);
 
   // 第二个区域能出另一只 Boss
   await page.evaluate(() => window.__pt.bossNow());

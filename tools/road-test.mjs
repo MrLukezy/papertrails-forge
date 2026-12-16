@@ -16,9 +16,9 @@ try{
     g.renderer.render=()=>{};g.ensureAudio=()=>{};pt.start();
     function run(n){for(let i=0;i<n;i++)g.step(1/30);}
     r.xp=r.xpMax-1;
-    pt.move(0,-.6);run(14);pt.move(0,0);run(30*120);
+    pt.move(0,-.6);run(22);pt.move(0,0);run(30*120);
     const still={level:r.level,xp:r.xp,pending:r.wildXP,kills:g.kills,active:g.enemies.length,state:g.state};
-    pt.move(0,-1);run(20);pt.move(0,0);
+    pt.move(0,-1);run(32);pt.move(0,0);
     const resumed={level:r.level,pending:r.wildXP,state:g.state};
     pt.pickUpgrade(0);
     g.restart();pt.god();r.wildT=0;
@@ -26,19 +26,20 @@ try{
     pt.teleport(s.npc.x,s.npc.z);run(2);g.lootHouse();
     pt.teleport(s.shrine.x,s.shrine.z+1.5);run(2);g.lootHouse();
     const looted=s.shrine.looted && r.clues===1;
+    r.guide=null;s.gate.open=s.bridge.open=true;s.tasks[0].done=true;
     r.wildSites=[{x:1e5,z:1e5},{x:1e5,z:0}];
-    pt.teleport(s.crane.x,s.crane.z+3);pt.move(0,-1);run(1);pt.move(0,0);
+    pt.teleport(s.crane.x,s.crane.z-3);pt.move(0,-1);run(1);pt.move(0,0);
     const e=g.enemies.find(m=>m.rare===0);
     if(!e)throw Error('未遇到衔信狐');
     e.kill(g);
-    pt.goStele();pt.bossNow();run(5);pt.hurtBoss(100000);run(45);
+    pt.goStele();pt.bossNow();run(5);pt.hurtBoss(100000);run(65);pt.approachPortal();run(136);
     while(g.state==='pick')pt.pickUpgrade(0);
     run(30*24);
     return {still,resumed,looted,next:r.goal?.name,delivery:r.stop.npc.delivery,departure:r.stop.depart,banner:document.getElementById('banner-title').textContent,
       visible:document.getElementById('banner').classList.contains('on')};
   });
   console.log(report);
-  assert.deepEqual(report.still,{level:1,xp:19,pending:2,kills:1,active:0,state:'play'});
+  assert.deepEqual(report.still,{level:1,xp:19,pending:4,kills:2,active:0,state:'play'});
   assert.deepEqual(report.resumed,{level:2,pending:0,state:'pick'});
   assert.equal(report.next,'邮差阿翎');
   assert.ok(report.looted && report.delivery && report.departure && !report.visible && report.banner.includes('松林'));

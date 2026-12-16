@@ -2,9 +2,9 @@
 import { B } from './world.js';
 
 const pages = [
-  ['meadow','草甸',B.MEADOW,'#a4bf69','slimeking','发条守钟熊','看见红圈就走开 · 它停下时靠近燃灯',
+  ['meadow','草甸',B.MEADOW,'#a4bf69','slimeking','发条守钟熊','红圈要躲 · 冲撞蓄力时点打断',
     '初灯','钟响了，纸屋一间间立了起来。小熊递来阿笺的信。「哥，我把回家的路折进了灯里。」',
-    [[3,0,0],[3,1,0],[3,1,1]], ['迎面','两翼','缺口']],
+    [[5,2,0],[6,3,1],[7,3,2]], ['迎面','两翼','缺口']],
   ['forest','松林',B.FOREST,'#659677','mothqueen','纸蛾母','红线锁定后，横穿俯冲路线',
     '扑火','蛾翅上粘着半枚邮戳。那夜阿笺冒雨出门，是去送一封没写完的信。',
     [[2,5,0],[4,4,1],[3,6,2]], ['两翼','回旋','迎面']],
@@ -45,7 +45,7 @@ export const waveCount=cfg=>Object.values(cfg).reduce((a,b)=>a+b,0);
 export const waveLimit=(i,n,low)=>Math.min(low?12:16,7+i+n*2);
 export const ZONES = pages.map(([key,name,biome,accent,boss,bossName,bossSub,chapter,story,groups,forms,field], i) => ({
   key, name, biome, accent, boss, bossName, bossSub, chapter, story, forms, field,
-  bossHpScale:i===0 ? .39 : 1.39+i*.062, waveHpScale:i===0 ? .57 : .82,
+  bossHpScale:i===0 ? 1.72 : 1.39+i*.062, waveHpScale:i===0 ? .57 : .82,
   lv: 3 * (i + 1), sub: `第 ${i + 1} 折 · ${chapter}`,
   waves: groups.map(wavePlan), waveBudget:groups.map(([a,b,c])=>a+b+c),
 }));

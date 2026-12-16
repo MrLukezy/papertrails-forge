@@ -13,7 +13,7 @@ try{
     cancelAnimationFrame(g.raf);
     pt.start();
     const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-    let fixed=Infinity,random=Infinity,clear=Infinity,visits=0;
+    let fixed=Infinity,random=Infinity,clear=Infinity,visits=0,first;
     const gaps=[];
     for(let i=0;i<10;i++){
       if(i){
@@ -21,7 +21,10 @@ try{
         r.zoneIndex=i;r.enterExplore(false);
       }
       const s=r.stop,sites=[s.npc,s.shrine,s.shop,s.stele].filter(Boolean);
-      for(let j=0;j<sites.length;j++)for(let k=j+1;k<sites.length;k++)fixed=Math.min(fixed,dist(sites[j],sites[k]));
+      if(!i){
+        first={route:[s.letter,s.gate,s.npc,s.shrine,s.bridge,s.stele].map(p=>Math.round(dist(s.start,p))),
+          yard:dist(s.npc,s.shrine),market:Math.min(dist(s.shop,s.npc),dist(s.shop,s.shrine))};
+      }else for(let j=0;j<sites.length;j++)for(let k=j+1;k<sites.length;k++)fixed=Math.min(fixed,dist(sites[j],sites[k]));
       if(!i)gaps.push(...[dist(s.shrine,s.crane),dist(s.crane,s.stele)].map(x=>+x.toFixed(2)));
       const tx=Math.round(s.shrine.x/TILE),tz=Math.round(s.shrine.z/TILE),found=[];
       for(let x=tx-94;x<tx+94;x++)for(let z=tz-94;z<tz+94;z++){
@@ -39,10 +42,13 @@ try{
       }
       g.world.clear();
     }
-    return {fixed,random,clear,visits,gaps};
+    return {first,fixed,random,clear,visits,gaps};
   });
   console.log(data);
   assert.ok(data.fixed>=32 && data.random>=30 && data.clear>=28 && data.visits>400);
-  assert.ok(data.gaps[0]>38 && data.gaps[1]>=45);
+  assert.deepEqual(data.first.route.slice(2),[30,36,116,386]);
+  assert.ok(data.first.route[0]===10 && Math.abs(data.first.route[1]-14.5)<=.51);
+  assert.ok(data.first.yard>7.2 && data.first.yard<8 && data.first.market>16);
+  assert.ok(data.gaps[0]>29 && data.gaps[1]>=35);
   console.log('LAYOUT PASS');
 }finally{await browser.close();}

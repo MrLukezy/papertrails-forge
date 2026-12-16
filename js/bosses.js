@@ -10,7 +10,7 @@ const INK = '#2a2740';
 const BONE='#f1e4c6', GOLD='#d9a441';
 
 export const PATTERNS = {
-  slimeking: [['leap','fan','dash'], ['dash','leap','ring','fan']],
+  slimeking: [['dash','leap','fan'], ['dash','leap','ring','fan']],
   mothqueen: [['dash','spiral'], ['spiral','dash','dash']],
   sporeking: [['fan','spores'], ['spores','press','fan']],
   lanternwraith: [['blink','dash'], ['blink','ring','dash']],
@@ -55,6 +55,9 @@ class BossBase {
     return this.phase === 1 ? Math.max(1,this.def.dmg-1) : this.def.dmg;
   }
   get cue() {
+    if(this.crease && this.state==='aim')return '点'+(this.crease.kind==='wing'?'折翼':'打断')+' · '+this.stateT.toFixed(1)+' 秒';
+    if(this.weak>0)return (this.sub==='mothqueen'?'折翼失衡':'发条外露')+' · '+this.weak.toFixed(1)+' 秒';
+
     if (this.state === 'aim' || this.state === 'spiral') return SKILLS[this.move];
     if(this.broken)return '破势 · 近身燃灯';
     if (this.state === 'tired') return '破绽 · 近身燃灯';
@@ -64,7 +67,7 @@ class BossBase {
 
   damage(n, dx, dz, game) {
     if (this.dead) return;
-    this.hp -= Math.round(n * (this.state === 'tired' ? 1.35 : 1));
+    this.hp -= Math.round(n * (this.crease && this.sub==='slimeking' ? .42 : this.weak>0 ? 1.6 : this.state === 'tired' ? 1.35 : 1));
     if (this.flashCd <= 0) {
       this.hitT = 0.1;
       this.flashCd = 0.28;
@@ -102,6 +105,7 @@ class BossBase {
   }
 
   aim(g, angle, distance) {
+    this.crease=null;
     const pattern = PATTERNS[this.sub][this.phase - 1];
     const move = this.move = pattern[this.index++ % pattern.length];
     this.rot = angle;
@@ -116,6 +120,13 @@ class BossBase {
     this.tx = this.x;
     this.tz = this.z;
     this.radius = this.r + 0.6;
+    if(this.sub==='mothqueen' && move==='spiral' && this.foldPhase!==this.phase){
+      this.foldPhase=this.phase;
+      this.crease={kind:'wing',x:this.x,z:this.z};
+      this.stateT=this.wind=2.55;
+      g.sfx('bird');
+      g.log.push({ev:'fold-window',phase:this.phase,t:g.time,kind:'wing'});
+    }
     if (this.sub==='slimeking' && move==='leap') this.radius=this.phase===1 ? 2.38 : 2.7;
     if (move === 'dash' || move === 'leap' || move === 'blink') {
       const len = move === 'dash' ? Math.min(13, distance + 3.2) : Math.min(10, distance);
@@ -129,6 +140,15 @@ class BossBase {
         this.tz = A.z + (this.tz-A.z) * max / d;
       }
       if (move === 'dash') this.rot = Math.atan2(this.tx-this.x, this.tz-this.z);
+      if(this.sub==='slimeking' && move==='dash'){
+        const hard=this.phase===2;
+        this.charges=(this.charges||0)+1;
+        if(hard && this.charges%2===0)this.summon(g,'slime',2,3.25);
+        this.crease={kind:'dash',x:this.x,z:this.z};
+        this.stateT=this.wind=hard?3.15:4.25;
+        g.sfx('bell');
+        g.log.push({ev:'fold-window',phase:this.phase,t:g.time});
+      }
     }
     if(move==='press'){
       // 封住当前行进方向，红圈落地前留给玩家横移时间。
@@ -151,6 +171,7 @@ class BossBase {
   }
 
   strike(g) {
+    this.crease=null;
     const hard = this.phase > 1;
     const n = hard ? 13 : 9;
     const move = this.move;
@@ -212,17 +233,23 @@ class BossBase {
     this.t += dt;
     this.age += dt;
     this.stateT -= dt;
+    if(this.weak>0)this.weak=Math.max(0,this.weak-dt);
     this.flashCd -= dt;
     this.slowT -= dt;
     this.hitT = Math.max(0, this.hitT - dt);
     const threshold = this.sub==='slimeking' ? .55 : .43;
     const phase = this.phases===3 ? (this.ratio>.66?1:this.ratio>.3?2:3) : (this.ratio>threshold?1:2);
-    if (phase !== this.phase) {
+    // 折翼期间也能唤来小纸蛾，但换阶段不能提前结束失衡。
+    const foldedWings=this.sub==='mothqueen' && this.weak>0;
+    if (phase !== this.phase && (!(this.weak>0)||foldedWings) && !this.crease) {
+      this.crease=null;
       this.phase = phase;
       this.broken=false;
       this.index = 0;
-      this.state = 'roar';
-      this.stateT = 0.9;
+      if(!foldedWings){
+        this.state = 'roar';
+        this.stateT = 0.9;
+      }
       g.onBossPhase(phase);
       if (this.sub === 'slimeking') this.summon(g, 'slime', 1, 3);
       if (this.sub === 'mothqueen') this.summon(g, 'moth', 2, 3);
@@ -304,7 +331,9 @@ class BossBase {
     this.inkMat.emissiveIntensity=(this.phase-1)*(.57+.25*Math.sin(this.t*6));
     const lean=this.state==='dash'?.22:this.broken?.3:this.state==='aim'?-.1:0;
     this.group.userData.body.rotation.x=lean;
-    this.group.userData.body.rotation.z=this.sub==='inkserpent'?Math.sin(this.t*4)*.16:hover?Math.sin(this.t*3)*.08:0;
+    this.group.userData.body.rotation.z=this.weak>1.75 && !g.reducedMotion
+      ? -.86*Math.min(1,(3.6-this.weak)*5,(this.weak-1.75)*3)
+      :this.sub==='inkserpent'?Math.sin(this.t*4)*.16:hover?Math.sin(this.t*3)*.08:0;
     this.inkMat.color.setScalar(1 + this.hitT * 22);
     this.group.position.set(this.x, this.y, this.z);
     this.group.rotation.y = this.rot;

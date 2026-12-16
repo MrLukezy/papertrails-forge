@@ -116,7 +116,7 @@ export class Vista {
       });
     }
     const a=[s.npc,s.shrine,s.terrain,s.ford];
-    this.meshes.forEach((m,j)=>{ m.position.set(a[j].x,0,a[j].z);m.visible=!(s.bridge && j===1); });
+    this.meshes.forEach((m,j)=>{ m.position.set(a[j].x,0,a[j].z);m.visible=!(s.bridge && j===1 || s.tasks && j>=2); });
   }
   update(g,dt) {
     this.water.update(g,this.stop,this.zone,dt);

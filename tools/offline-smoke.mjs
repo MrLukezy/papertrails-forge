@@ -17,9 +17,14 @@ try {
   await page.setContent(html);
   await page.waitForFunction(()=>window.__ready===true,{timeout:10000});
   assert.equal(await page.evaluate(()=>typeof window.__pt),'undefined');
+  const art=await page.evaluate(()=>[...document.querySelectorAll('#illuminations img')]
+    .filter(el=>!el.src.startsWith('data:image/webp;')||!el.naturalWidth).map(el=>el.id));
+  assert.deepEqual(art,[],'离线包缺少剪纸素材');
   await page.touchscreen.tap(195,320);
   await page.waitForSelector('#start-btn',{visible:true,timeout:5000});
   await page.tap('#start-btn');
+  await page.waitForSelector('#lantern-talk button',{visible:true,timeout:5000});
+  for(let i=0;i<5;i++)await page.tap('#lantern-talk button');
   await page.waitForFunction(()=>document.querySelector('#light-btn').getBoundingClientRect().width>40,{timeout:5000});
   await page.tap('#light-btn');
   await page.waitForFunction(()=>document.querySelector('#light-btn').classList.contains('cool'),{timeout:3000});

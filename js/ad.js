@@ -5,6 +5,7 @@ let busy=false;
 export function canWatch(g,slot){
   if(!units[slot] || typeof wx==='undefined' || typeof wx.createRewardedVideoAd!=='function')return false;
   const r=g.rogue;
+  if(!r.zoneIndex && (g.time<30 || slot!=='supply'))return false;
   return !r.adUses[slot] && !Object.values(r.adUses).includes(r.zoneIndex+1);
 }
 

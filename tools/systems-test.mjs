@@ -78,11 +78,11 @@ try {
 
   // 零散野怪：很少、可打、给金币和经验（先把索敌距离归零，避免自动攻击抢杀）
   const originalRange = await page.evaluate(() => window.__pt.game().rogue.stats.range);
-  await page.evaluate(() => { window.__pt.game().rogue.stats.range = 0; window.__pt.wildNow(); window.__pt.move(.32,0); });
-  await sleep(500);
+  await page.evaluate(() => { window.__pt.game().rogue.stats.range = 0; window.__pt.wildNow(); window.__pt.move(.75,0); });
+  await page.waitForFunction(()=>window.__pt.state().wild===2,{timeout:5000});
   s = await page.evaluate(() => window.__pt.state());
   check('探索时刷出零散野怪', s.wild >= 1, `wild=${s.wild}`);
-  check('探索时同场只有一只野怪', s.wild === 1, `wild=${s.wild}`);
+  check('村口两侧各一只教学墨团', s.wild === 2, `wild=${s.wild}`);
   const beforeKill = { gold: s.gold, xp: s.xp, level: s.level };
   await page.evaluate(() => window.__pt.killAll());
   await sleep(500);

@@ -1,7 +1,9 @@
-// 初灯用目录里的纸屋与花木。景物按地点合批，树木沿用世界的实例池。
+// 初灯与松林共用目录里的纸屋与花木。景物按地点合批，树木沿用世界的实例池。
 import * as THREE from 'three';
 import { Cards, paperHouse, travellerBody } from './paper-craft.js';
-import { FOLD_SECONDS } from './expedition.js';
+import {Crossings} from './crossings.js';
+import {inWater} from './river.js';
+import { ForestArt, beacon } from './forest-art.js';
 import { rng, clamp } from './util.js';
 import { TILE } from './config.js';
 import { propOpacity, setCardOpacity, propTilt } from './prop-visibility.js';
@@ -13,6 +15,7 @@ const decor={
   house:['front',2.2,2.6]
 };
 const ease=t=>t*t*(3-2*t);
+const pop=t=>1+(t-1)**2*(2.46*(t-1)+1.46);
 
 export class Meadow {
   constructor({tex,uv},world,scene,hero){
@@ -23,6 +26,7 @@ export class Meadow {
     this.root=new THREE.Group();
     scene.add(this.root);
     this.mat=new THREE.MeshBasicMaterial({map:tex,vertexColors:true,side:THREE.DoubleSide,alphaTest:.42});
+    this.light=this.mat.clone();
     // 与目录同色的纸纤维，直接在纸片着色时处理，无额外全屏缓冲。
     this.mat.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -40,15 +44,24 @@ export class Meadow {
       this.original[kind]={geometry:m.geometry,material:m.material};
       this.print[kind]={geometry:c.mesh(this.mat).geometry,material:this.mat,height:h};
     }
+    this.forestPrint={...this.print};
+    for(const [kind,key,w,h] of [['tree','jade',2.65,3.45],['pine','pine',2.52,3.97],['house','slate',2.2,2.6]]){
+      const c=new Cards(uv);
+      if(kind==='house')paperHouse(c,0,0,1,0,key);
+      else c.stand(key,0,0,w,h);
+      this.forestPrint[kind]={geometry:c.mesh(this.mat).geometry,material:this.mat,height:h};
+    }
   }
   sync(world){
     const s=world.local;
     const active=!!s?.bridge;
-    if(this.active!==active){
+    const forest=s?.index===1;
+    const props=active?(forest?this.forestPrint:this.print):this.original;
+    if(this.props!==props){
+      this.props=props;
       this.active=this.root.visible=active;
       this.hero.geometry=active?this.paperBody:this.normalBody;
-      world.paperProps=active?this.print:null;
-      const props=active?this.print:this.original;
+      world.paperProps=active?props:null;
       for(const k in props){
         const {geometry,material}=props[k];
         Object.assign(world.propMesh[k],{geometry,material});
@@ -59,10 +72,11 @@ export class Meadow {
     this.root.clear();
     this.stop=s;
     const {start,letter,npc,shrine,terrain,bridge,stele,ford}=s;
-    const afterBridge=(t,offset)=>({x:bridge.x+t*(ford.x-bridge.x)+offset,z:bridge.z+t*(ford.z-bridge.z)});
-    const path=world.meadowPath=[{x:start.x,z:start.z+23},start,terrain,letter,npc,
-      {x:shrine.x+2.05,z:shrine.z},bridge,afterBridge(.22,-2.4),afterBridge(.46,-4.5),
-      afterBridge(.76,1.7),ford,{x:stele.x,z:stele.z-1.57}];
+    const ends=o=>[{x:o.x,z:o.z+o.half+1},{x:o.x,z:o.z-o.half-1}];
+    const road=forest?[npc,terrain,s.gate,...ends(bridge),ford]:
+      s.tasks?[letter,s.gate,npc,{x:shrine.x+2.1,z:shrine.z},terrain,s.tasks[0],...ends(bridge),s.tasks[1],s.tasks[2],...ends(ford)]:
+      [letter,npc,terrain,bridge,ford];
+    const path=world.meadowPath=[{x:start.x,z:start.z+23},start,...road.filter(Boolean).map(a=>({...a.post||a})),{x:stele.x,z:stele.z-1.57}];
     const random=rng(2603);
     const add=(c,o,mat=this.mat)=>{
       const m=c.mesh(mat);
@@ -77,17 +91,17 @@ export class Meadow {
       for(let j=1;j<=n;j++){
         const t=j/n,x=a.x+(b.x-a.x)*t,y=a.z+(b.z-a.z)*t;
         const half=j===n?1.1:1.03+random()*.16;
-        paper.quad('white',[last-w,.012,z],[last+w,.012,z],[x+half,.012,y],[x-half,.012,y],'#ffe5ae');
+        paper.quad('white',[last-w,.012,z],[last+w,.012,z],[x+half,.012,y],[x-half,.012,y],forest?'#f0da9d':'#ffe5ae');
         for(const d of [-1,1]){
           const px=x+d*(1.23+random()*.28);
           if(j%3===1)paper.flat('white',x+d*half,.015,y,.13,.11,'#f7dda5');
           if(random()<.45)paper.flat('white',px,.014,y,.1+random()*.16,.06,'#ffe8aa');
-          if(j>2 && j<n-2 && random()<.31)
+          if(j>2 && j<n-2 && !inWater(s,y,1.5) && random()<.31)
             paper.stand(random()<.55?'wild':'rose',px+d*.44,y,1.25,.78,random()-.5);
         }
         last=x;z=y;w=half;
       }
-      add(paper);
+      add(paper).userData.road=true;
     }
     // 按遮挡物拆分，路灯变淡时同组的房屋、地面和河水不受影响。
     // anchor 只负责位置和剧情动画，物件在各自的底边翻折。
@@ -110,14 +124,15 @@ export class Meadow {
       const yard=add(cards,o);
       for(const [x,z,size,angle,roof] of offsets){
         const d=Math.sign(x)||1;
-        stand(yard,'house',x,z,size,2.34*size,angle,roof);
+        stand(yard,'house',x,z,size,2.34*size,angle,forest?'slate':roof);
         stand(yard,'lamp',x-d*1.35*size,z+size,1.26,1.83);
-        stand(yard,d===1?'jade':'maple',x+d*1.35*size,z-.9,2.9,3.8);
+        stand(yard,forest?'pine':d===1?'jade':'maple',x+d*1.35*size,z-.9,2.9,forest?4.25:3.8);
       }
       return yard;
     };
     this.village=garden(start,[[-3.08,-4.6,1.25,-.38],[3.62,-7.5,1.03,.29,'slate']]);
-    garden(npc,[[3.3,-1.88,1.28,.4],[-4.3,-4.45,1.13,-.35,'slate']]);
+    this.gateHouses=s.gate?garden(s.gate,[[-3.35,-3.6,1.08,-.35,'slate'],[3.4,-4.4,1.18,.28]]):null;
+    garden(npc,[[3.3,-1.88,1.28,.4]]);
     garden(shrine,[[0,0,1.2,.3]]);
     const gate=new Cards(this.uv);
     for(const d of [-1,1])for(let j=0;j<4;j++){
@@ -125,79 +140,71 @@ export class Meadow {
       gate.stand(j%2?'wild':'rose',d*(2.02+.8*j),-9.4+random()*.61,1.43,.9);
     }
     const entrance=add(gate,start);
-    stand(entrance,'sign0',2.1,-2.3,1.8,1.48,-.13);
-    stand(entrance,'maple',3.65,-2.85,2.35,3.02);
+    stand(entrance,forest?'sign1':'sign0',2.1,-2.3,1.8,1.48,-.13);
+    stand(entrance,forest?'pine':'maple',3.65,-2.85,2.35,3.02);
     const fox=new Cards(this.uv);
     fox.stand('fox',0,0,1.34,1.12);
     fox.stand('white',-.29,.015,.45,.26,.02,'#fff2ba',.28);
     fox.stand('white',-.29,.04,.1,.09,.02,'#ca3824',.34);
     this.fox=add(fox,start);
     this.foxAt=0;
-    // 中段的纸河，两边可以绕行。一端固定，折板依次沿交替折痕展开。
-    const river=new Cards(this.uv);
-    river.flat('white',0,.02,0,19.3,5.4,'#fff2be');
-    river.flat('white',0,.028,0,19,5.04,'#348c91');
-    for(let i=0;i<72;i++)river.flat('white',random()*18-9,.032,random()*4.9-2.45,.16+random()*.73,.042,i%3?'#56b3b6':'#fff5c9');
-    for(const d of [-1,1]){
-      river.stand('rail',d*3.47,-2.89,3.46,1.08);
-      for(let i=0;i<10;i++)river.stand(i%2?'hedge':'wild',d*(2+i*.74),3+random()*.38,1.36,.85);
-    }
-    const bank=add(river,bridge);
-    for(const d of [-1,1])stand(bank,'lamp',d*1.86,2.99,1.58,2.1);
-    this.folds=[];
-    for(let i=0;i<6;i++){
-      const leaf=new Cards(this.uv);
-      leaf.flat('white',0,0,-.452,2.95,.904,i%2?'#c16d34':'#e99a43');
-      for(const d of [-1,1])leaf.flat('white',d*1.29,.008,-.45,.09,.88,'#ffe191');
-      this.folds.push(add(leaf,bridge));
-    }
+    const bank={position:{x:bridge.x,y:0,z:bridge.z},scale:{y:1},visible:true};
+    for(const d of [-1,1])stand(bank,'lamp',d*1.86,(bridge.half||3)+.32,1.53,2);
+    this.crossings=bridge.half?new Crossings(s,this.uv,add,this.light):null;
+    this.bridgeHouse=garden(bridge,[[forest?5.2:-4.4,-(bridge.half||3)-3.4,1.1,-.29]]);
     const tower=new Cards(this.uv);
-    tower.stand('wall',0,0,2.55,3.6);
-    paperHouse(tower,0,-.75,1.42,-.06);
-    tower.stand('front',0,.05,2.55,3.05,0,'#fff',2.69);
-    tower.stand('clock',0,.16,1.64,1.66,0,'#fff',3.08);
+    if(forest)beacon(tower);
+    else{
+      tower.stand('wall',0,0,2.55,3.6);
+      paperHouse(tower,0,-.75,1.42,-.06);
+      tower.stand('front',0,.05,2.55,3.05,0,'#fff',2.69);
+      tower.stand('clock',0,.16,1.64,1.66,0,'#fff',3.08);
+      tower.stand('white',0,.18,.09,1.02,0,'#a2521e',2.15);
+      tower.stand('white',0,.21,.46,.3,0,'#ffb027',2.01);
+    }
     this.tower=add(tower,stele);this.tower.position.z-=1.67;
     for(const d of [-1,1])stand(this.tower,'lamp',d*1.83,.62,1.24,2.01);
     this.homes=garden(stele,[[-4.2,-2.79,1.36,-.45],[4.4,-3.91,1.23,.38,'slate']]);
     this.restored=0;
+
+    this.forest=forest?new ForestArt(s,this.uv,add,this.light,stand):null;
   }
   update(g,dt){
     if(!this.active)return;
     const s=this.stop,p=g.player,b=s.bridge,r=g.rogue;
+    const short=g.reducedMotion;
+    this.crossings?.update(g,s);
     this.mat.color.setRGB(1-g.world.night*.57,1-g.world.night*.48,1-g.world.night*.23);
     this.village.scale.y=g.intro?ease(Math.min(1,.21+g.intro.t/1.05)):1;
-    this.fox.visible=!!r.guide && r.zoneIndex===0;
-    if(this.fox.visible){
+    if(this.gateHouses)this.gateHouses.scale.y=1;
+    this.fox.visible=r.firstTrail && r.stage==='explore' && !s.npc.visited;
+    if(this.fox.visible && r.guide){
       const progress=clamp((s.start.z-p.z+2.8)/(s.start.z-s.letter.z),0,1);
       this.foxAt=Math.max(this.foxAt,Math.min(progress,this.foxAt+dt*.36));
       const t=this.foxAt;
       this.fox.position.set(s.start.x+(s.letter.x-s.start.x)*t+.76*Math.cos(t*10),
         .06+Math.abs(Math.sin(g.time*7))*(progress>t?.32:.09),s.start.z+(s.letter.z-s.start.z)*t);
+    }else if(this.fox.visible && s.gate){
+      const u=1,a=s.gate;
+      const follow=clamp((a.z-p.z-1)/(a.z-s.npc.z-5),0,1);
+      const waitX=a.x-2.02+u*.7;
+      const tx=waitX+(s.npc.x-waitX)*follow;
+      const tz=a.z+.7-3.25*u+(s.npc.z-a.z+3.25)*follow;
+      const rate=short?1:Math.min(1,dt*9);
+      this.fox.position.x+=(tx-this.fox.position.x)*rate;
+      this.fox.position.z+=(tz-this.fox.position.z)*rate;
+      this.fox.position.y=.11+(short?0:Math.sin(u*Math.PI)*1.25+.08*Math.sin(g.time*5));
+      this.fox.scale.x=-1;
     }
-    if(Math.abs(p.z-b.z)<27){
-      const flat=b.open?1-(b.opening||0)/FOLD_SECONDS:0;
-      const a=(1-ease(flat))*1.43;
-      for(let i=0;i<6;i++){
-        const leaf=this.folds[i];
-        leaf.rotation.x=i%2?-a:a;
-        leaf.position.set(b.x,.095+(i%2)*.904*Math.sin(a),b.z+2.71-i*.904*Math.cos(a));
-      }
-    }
-    const restored=r.zoneIndex>0 || r.stage==='clear';
-    this.restored=restored?Math.min(1,this.restored+dt*.92):0;
+    const restored=r.zoneIndex>s.index || r.stage==='clear';
+    this.restored=restored?(short?1:Math.min(1,this.restored+dt*1.36)):0;
     this.homes.visible=restored;
-    this.homes.scale.y=ease(this.restored);
-    // 迎战时塔楼沿墙脚合拢，钟面折进小熊的胸前。撤墙后回到原址。
-    const bear=r.boss?.sub==='slimeking' && r.boss.state==='entry'?r.boss:null;
-    if(bear){
-      this.tower.position.set(bear.x,0,bear.z-.28);
-      this.tower.scale.y=1-ease(clamp((bear.t-.13)/.73,0,1));
-    }else{
-      this.tower.position.set(s.stele.x,0,s.stele.z-1.67);
-      const upright=restored?this.restored:r.firstTrail&&r.stage==='explore'?1:0;
-      this.tower.scale.y+= (upright-this.tower.scale.y)*Math.min(1,dt*6);
-    }
-    this.tower.visible=this.tower.scale.y>.02;
+    this.homes.scale.y=pop(this.restored);
+    const up=1;
+    this.tower.position.set(s.stele.x,0,s.stele.z-1.67);
+    this.tower.visible=restored||r.stage==='explore'&&!r.returning;
+    this.tower.scale.y=1;
+    this.forest?.update(g,s,1,+b.open,this.tower);
     for(const item of this.standees){
       const {mesh,h,anchor}=item;
       const x=anchor.position.x+item.x,z=anchor.position.z+item.z;
@@ -205,9 +212,9 @@ export class Meadow {
       mesh.visible=anchor.visible && d2<(g.world.presentR*TILE)**2;
       if(!mesh.visible)continue;
       mesh.position.set(x,anchor.position.y,z);
-      mesh.scale.y=anchor.scale.y;
+      mesh.scale.y=anchor.scale.y*(anchor===this.tower?up:1);
       mesh.rotation.x=propTilt(d2,g.world.revealR*TILE);
-      setCardOpacity(mesh,this.mat,propOpacity(x,z,h,p.x,p.z,g.camera,g.boss));
+      if(item.key!=='house')setCardOpacity(mesh,this.mat,propOpacity(x,z,h,p.x,p.z,g.camera,g.boss));
     }
   }
 }

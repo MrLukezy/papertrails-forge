@@ -147,8 +147,13 @@ export class Shots {
         if (e.hp<hp && s.explode > 0) {
           if ((game.burstTime || 0)<game.time) {
             game.burstTime=game.time+.15;
-            game.fx.pulse(s.x,s.z,s.explode,0xff8739);
-            game.sparks.burst(s.x,s.z,0xff4929,6);
+            if(e.undying){
+              // 长影的接触范围较大，散射在外围交汇。把火花收在核心，别挡住阿绫。
+              game.sparks.burst(e.x,e.z,0xffbd56,2);
+            }else{
+              game.fx.pulse(s.x,s.z,s.explode,0xff8739);
+              game.sparks.burst(s.x,s.z,0xff4929,6);
+            }
             game.sfx('burst');
           }
           game.confetti.burst(s.x, 0.5, s.z, 8, ['#2a2740', '#4a4470'], 4, 1);

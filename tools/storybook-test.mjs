@@ -21,6 +21,45 @@ try{
   const get=()=>page.evaluate(()=>localStorage.getItem('papertrails.page.v2'));
   await size(390,844);
   await page.goto(url);await ready();
+  // 固定步长检查左右两面确实沿同一条书缝翻动，并在反向或松手后落回正确一侧。
+  await page.evaluate(()=>{
+    const g=window.__pt.game(),renderer=g.renderer,draw=renderer.render.bind(renderer);
+    cancelAnimationFrame(g.raf);
+    window.stepBook=frames=>{
+      let scene;
+      renderer.render=()=>{};
+      for(let j=1;j<frames;j++)g.book.tick(1/60,true);
+      renderer.render=(s,c)=>{if(c.isPerspectiveCamera)scene=s;draw(s,c);};
+      g.book.tick(1/60,true);
+      renderer.render=draw;
+      const left=scene.getObjectByName('book-leaf-0'),right=scene.getObjectByName('book-leaf-1');
+      const a=left.geometry.attributes.position,b=right.geometry.attributes.position;
+      const {widthSegments:n,heightSegments:m,width}=right.geometry.parameters;
+      let rise=0,gap=0,stretch=0;
+      for(let j=0;j<=m;j++)for(let k=0;k<=n;k++){
+        const u=j*(n+1)+k,v=j*(n+1)+n-k;
+        rise=Math.max(rise,b.getY(u));
+        gap=Math.max(gap,Math.abs(a.getX(v)-b.getX(u)-width),Math.abs(a.getY(v)-b.getY(u)));
+        if(k)stretch=Math.max(stretch,Math.abs(Math.hypot(b.getX(u)-b.getX(u-1),b.getY(u)-b.getY(u-1))-width/n));
+      }
+      return {index:g.book.index,faces:[left.visible,right.visible],rise,gap,stretch};
+    };
+  });
+  const step=n=>page.evaluate(n=>window.stepBook(n),n);
+  await step(77);
+  await page.keyboard.down('d');
+  const lifted=await step(36);
+  assert.deepEqual(lifted.faces,[true,true]);
+  assert.ok(lifted.rise>4&&lifted.stretch<1e-5&&lifted.gap<1e-5,JSON.stringify(lifted));
+  await page.keyboard.up('d');await page.keyboard.down('a');
+  assert.ok((await step(9)).rise<lifted.rise);
+  await page.keyboard.up('a');
+  const back=await step(22);
+  assert.deepEqual(back.faces,[false,true]);assert.ok(back.rise<.001);
+  await page.keyboard.down('d');await step(19);await page.keyboard.up('d');
+  const settled=await step(24);
+  assert.equal(settled.index,1);assert.deepEqual(settled.faces,[true,false]);
+  await page.reload();await ready();
   const index=()=>page.evaluate(()=>window.__pt.game().book.index);
   const visible=id=>page.evaluate(id=>document.getElementById(id).offsetWidth>0,id);
   assert.equal(await visible('start-btn'),false);
@@ -66,5 +105,5 @@ try{
   await tap('continue-btn');await start();
   assert.equal(await page.evaluate(()=>window.__pt.state().zone.index),2);
   assert.deepEqual(errors,[]);
-  console.log('STORYBOOK PASS · walk / tap / keys / 10 folds / locked preview / reduced motion / replay / legacy bookmark');
+  console.log('STORYBOOK PASS · curl / reverse / settle / walk / tap / keys / 10 folds / locked preview / reduced motion / replay / legacy bookmark');
 }finally{await browser.close();}

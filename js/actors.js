@@ -521,12 +521,17 @@ export class Enemy {
     if (this.dead) return;
     // 防御力 + 越级免伤：等级差过大完全打不动
     const atkLv = game && game.rogue ? game.rogue.level : this.lv;
+    if(game?.story){
+      n=game.story.strike(this,n);
+      if(n<=0)return;
+    }
     const real = applyDefense(n, atkLv, this.lv, this.kind === 'boss');
     if (real <= 0) {
       this.immuneT = 0.5;
       if (game && game.onImmune) game.onImmune(this);
       return;
     }
+    if(game?.story?.page===0)game.story.siphon(Math.min(real,this.hp));
     this.hp -= real;
     // 连续挨打时不要一直白成一块：限制闪白频率
     if (this.flashCd <= 0) {
@@ -534,6 +539,7 @@ export class Enemy {
       this.flashCd = 0.5;
 
     }
+    if(this.undying)this.hp=Math.max(1,this.hp);
     if (this.hp <= 0) this.kill(game);
   }
 

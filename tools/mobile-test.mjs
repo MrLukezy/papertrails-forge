@@ -119,7 +119,10 @@ try {
     api.potion('swift');
     api.hurtBoss(999999);
   });
-  await page.waitForFunction(()=>window.__pt.game().letterReward);
+  await page.waitForFunction(()=>window.__pt.game().rogue.clearT<=0);
+  await page.evaluate(()=>window.__pt.approachPortal());
+  await page.waitForFunction(()=>window.__pt.game().letterReward && !window.__pt.game().pageTurn);
+  await page.waitForSelector('#loot-btn.on',{visible:true});
   check('首领战后自由探索',await page.evaluate(()=>window.__pt.game().state==='play'));
   await page.tap('#loot-btn');
   await page.waitForFunction(()=>window.__pt.game().state==='pick' && window.__pt.game().pageReward);

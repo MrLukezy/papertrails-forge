@@ -2,7 +2,8 @@
 // 拖动产生位移向量；桌面端同时保留 WASD 作为备用。
 
 export class Joystick {
-  constructor(baseEl, knobEl) {
+  constructor(baseEl, knobEl, tapCorner) {
+    this.tapCorner=tapCorner;
     this.base = baseEl;
     this.knob = knobEl;
     this.vec = { x: 0, z: 0 };
@@ -18,8 +19,9 @@ export class Joystick {
   _bind() {
     const base = this.base;
     const start = (e) => {
-      if (this.id !== null) return;
       const t = e.changedTouches ? e.changedTouches[0] : e;
+      if(this.tapCorner?.(t.clientX,t.clientY)){e.preventDefault();return;}
+      if (this.id !== null) return;
       this.id = t.pointerId ?? t.identifier ?? 'mouse';
       this.active = true;
       // 底座跟着按下的位置走：拇指自然落点更舒服

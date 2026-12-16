@@ -1,6 +1,7 @@
 // 连续纸面与分块植被。地面覆盖整个视锥，探索半径只用于地图与立牌。
 import { makeSheet, moveSheet } from './landscape.js';
 import { FadedProps, propOpacity, propTilt } from './prop-visibility.js';
+import {inWater} from './river.js';
 import * as THREE from 'three';
 import { PLAYER, TILE, R_REVEAL, R_PRESENT, MAX_TILES, SEED } from './config.js';
 import { hash2, fbm, clamp, rng } from './util.js';
@@ -167,7 +168,7 @@ const CAP = 256;
 // 树/花树/松/雪松不挡路（用户要求）；房子/风车/石头等保留碰撞
 export const COLLIDE = { house: 0.95, windmill: 0.7, rock: 0.42, cactus: 0.3, snowman: 0.36, log: 0.45, lantern: 0.14, sign: 0.14 };
 
-// 所有可能遮挡玩家或首领的立牌都按高度计算透明度，地表小装饰保持实色。
+// 立牌按高度计算远景折叠和近景透明度，房屋保持实色并写入深度。
 const PROP_H = { tree: 2.3, blossom: 2.3, pine: 2.7, snowpine: 2.7, house: 2.1, windmill: 3.3, bush: 1.1, cactus: 1.7, snowman: 1.6, mushroom: 0.9, log: 0.8, reed: 1.3, lantern: 1.5, sign: 1.4, rock: 0.9 };
 export const TABLE = [
   [['tree', 2.8], ['pine', 1.3], ['bush', 1.6], ['flower', 3], ['flower2', 1.6], ['tuft', 2.6], ['rock', 1], ['lantern', 0.4], ['mushroom', 0.5]],
@@ -277,7 +278,7 @@ export class World {
       im.frustumCulled = false;
       scene.add(im);
       this.propMesh[k] = im;
-      if (PROP_H[k]) this.faded[k] = new FadedProps(scene, im);
+      if (PROP_H[k] && k !== 'house') this.faded[k] = new FadedProps(scene, im);
     }
     this.propCount = new Array(KIND_NAMES.length).fill(0);
     this.kindIndex = Object.fromEntries(KIND_NAMES.map((k, i) => [k, i]));
@@ -306,7 +307,7 @@ export class World {
   register(s,zone){
     const i=s.index;
     const rec={stop:s,zone,border:s.start.z+10,color:new THREE.Color(['#94c878','#6fa68a','#f1ca80','#d1e5fc','#ffcade'][zone.biome]).lerp(_c.set(zone.accent),.29)};
-    if(s.bridge)rec.color.set('#bfba7d');
+    if(s.bridge)rec.color.set(i===1?'#86a98a':'#bfba7d');
     this.regions[i]=rec;
     if(!this.local||i===0)this.local=s;
     // 新解锁区域可能已在旧战场远景缓存中。只刷新边界以北的未进入地块。
@@ -320,7 +321,7 @@ export class World {
   regionAt(z){
     const list=this.regions;
     for(let i=list.length-1;i>0;i--)if(list[i]&&z<=list[i].border)return list[i];
-    return list[0];
+    return list[0]||list.find(Boolean);
   }
   locate(z){
     const reg=this.regionAt(z);
@@ -439,10 +440,9 @@ export class World {
     return t;
   }
 
-  /** 每帧更新：生成 / 展开 / 折叠 / 回收 */
+  /** 先由游戏按玩家位置定位并切换纸模，再生成 / 展开 / 折叠 / 回收地块。 */
   update(dt, px, pz, cam, boss) {
     dt = Math.min(dt, 0.05);
-    this.locate(pz);
     const ptx = Math.round(px / TILE);
     const ptz = Math.round(pz / TILE);
     this.scanTimer -= dt;
@@ -565,6 +565,11 @@ export class World {
     if(!s)return false;
     // 只给地图上固定的交互点留出落脚处。移动和切换追踪目标不会改变沿途树石。
     if(s.bridge){
+      if(inWater(s,p.z,1.9) || s.bridge.lamps?.some(l=>Math.hypot(p.x-l.x,p.z-l.z)<3)||
+         s.tasks?.some(a=>Math.hypot(p.x-(a.post||a).x,p.z-(a.post||a).z)<4))return true;
+      if(Math.abs(p.z-s.stele.z+15)<10 && Math.abs(p.x-s.stele.x)<3.5)return true;
+      if(s.gate && Math.abs(p.z-s.gate.z+1.5)<5 && Math.abs(p.x-s.gate.x)<6)return true;
+      if(s.secret && Math.hypot(p.x-s.secret.x,p.z-s.secret.z)<2)return true;
       if(Math.abs(p.z-s.bridge.z)<4 && Math.abs(p.x-s.bridge.x)<10)return true;
       if(Math.abs(p.z-s.start.z+3)<5 && Math.abs(p.x-s.start.x)<5)return true;
       if(Math.abs(p.z-s.stele.z)<5 && Math.abs(p.x-s.stele.x)<5)return true;

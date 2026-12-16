@@ -18,7 +18,7 @@ export const aspects=[
 ];
 export function registerRegion(r){
   const s=r.stop,i=r.zoneIndex,w=r.game.world;
-  const sites=(i===0?[[45,17],[109,-23],[165,23]]:[[31,-23],[76,22],[108,-17]])
+  const sites=(i===0?[[34,22],[145,-24],[337,32]]:[[31,-23],[91,22],[108,-17]])
     .map(([d,off],k)=>({...point(r,d,off),name:dens[i][k],kind:k,area:i,down:false}));
   s.dens=sites;s.index=i;s.route=r.route;
   w.register(s,r.zone);

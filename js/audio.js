@@ -27,6 +27,17 @@ function sample(ac,name) {
   }
   function notes(seq,step,vol,delay=0){seq.forEach((f,i)=>pluck(f,vol,delay+i*step));}
   switch(name){
+    case 'voice':
+      tone(302,368,.094,.35,0,.34,.012);tone(591,734,.065,.082,.012,.22,.009);break;
+    case 'reply':
+      tone(248,194,.102,.36,0,.3,.013);tone(490,405,.084,.085,0,.21);break;
+    case 'stream':
+      tone(221,220,1.43,.42,0,.08,.014);
+      tone(441,440,1.06,.18,.008,.1,.018);
+      tone(662,660,.51,.067,.014,.1,.01);
+      tone(220.2,220,1.35,.1,.17,.1,.04);break;
+    case 'fold':knock(1.26,.48);brush(.18,.24,.09,.36,.05);brush(.53,.42,.23,.74,.12);knock(.68,.47,.86);break;
+    case 'chime':pluck(329.63,.54,0,1.64);pluck(660,.24,.045,1.36);pluck(987,.13,.12,1.08);break;
     case 'paper':brush(.17,.32,0,.42,.024);brush(.23,.44,.115,.7,.05);knock(.83,.16,.36);break;
     case 'bell':pluck(659,.43,0,.87);pluck(1318,.14,.055,.72);break;
     case 'bird':tone(1820,2980,.14,.12,0,.04,.02);tone(2380,3150,.13,.1,.16,.03,.02);break;
@@ -154,7 +165,9 @@ export class AudioSys {
     if (!this.actx||this.timer||!this.g.musicOn)return;
     const tick=()=>{
       const boss=!!this.g.boss, battle=boss||this.g.rogue.stage==='waves';
-      if(this.g.state==='play' && !this.g.hidden){
+      const stop=this.g.world.local;
+      const listening=stop?.tasks && Math.abs(stop.ford.z-this.g.player.z)<stop.ford.half+4;
+      if(this.g.state==='play' && !this.g.hidden && !listening){
         const i=this.step++%32;
         const note=boss?BATTLE[i%16]:THEME[i];
         if(note>=0)this.play('music',NOTES[note]*(boss?.75:1));

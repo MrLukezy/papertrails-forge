@@ -118,7 +118,7 @@ export function initRanks(g){
   window.addEventListener('resize',paint);
   g.closeRank=close;
   g.recordPage=(pages,seconds=0)=>{
-    if(window.__PT_SELFTEST__)return;
+    if(window.__PT_SELFTEST__||g.previewForest)return;
     let changed=false;
     for(const [tab,value] of [[0,pages],[1,seconds]]){
       if(!beats(tab,value,model.local[tab]))continue;

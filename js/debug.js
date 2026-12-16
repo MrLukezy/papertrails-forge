@@ -93,6 +93,13 @@ export function installDebug(game) {
       return true;
     },
     stele: () => (game.rogue.stele ? { x: +game.rogue.stele.x.toFixed(2), z: +game.rogue.stele.z.toFixed(2) } : null),
+    // 把角色放在门前，再由移动判定过门。不能跳过胜利结算。
+    approachPortal:()=>{
+      const a=game.rogue.portal;
+      if(!a)return false;
+      Object.assign(game.player,{x:a.x,z:a.z+2.15});
+      game.stick.vec.x=0;game.stick.vec.z=-1;return true;
+    },
     goStele: () => {
       const s = game.rogue.stele;
       if (!s) return false;

@@ -1,8 +1,8 @@
 // 十折的驿站、异闻和纸鹤。每个地点只有一次相遇，画面只取当前折。
-export const FOLD_SECONDS=.68;
+import { updateRiver } from './river.js';
 export const STOPS = [
-  ['木匠婆婆','晴风','浅滩','钟停那天，阿笺借走了我的折纸刀。','问她去了哪','问钟为何停','她去给守钟熊上发条了。看见河边那盏灯了吗？靠近它就能把桥展开。','墨水糊住了钟，村子也折了起来。到河边展开纸桥，去找守钟熊吧。'],
-  ['邮差阿翎','林雨','苔径','这封没写地址的信，翅膀还在抖。','放飞信鸟','拆看背面','信鸟绕了三圈，衔回一片沾墨的松针。','背面有两行齿痕。有人叼着信，走过了整座松林。'],
+  ['木匠婆婆','晴风','浅滩','昨夜阿笺来借小锤，说要修好山上的钟。可她刚走，河上就传来一声巨响……','问她去了哪','问怎么过河','她往北去了。你得先从河岸的墨团手里夺回杉木梁，修好桥，再沿路找回两枚铜铃。','碧水浅，可蹚过去。蓝水深，先打倒岸边的墨团，拾起杉木梁。桥头的绳子我备好了。'],
+  ['邮差阿翎','林雨','苔径','我跟着这封湿信走了半宿，雨水早把地址冲掉了。可一到苔径尽头，信封就扑棱棱地抖起来。','问怎么送信','问谁寄的','信鸟认得收信人的灯。沿着青苔走，脚步会轻快些，快到河边时留神看它往哪儿飞。','我认得阿笺的字。昨夜她冒雨来寄信，一只纸蛾叼走了半枚邮戳。'],
   ['捞沙人','沙岚','流沙','沙底传来敲门声。你敢回它几声？','回敲两下','侧耳听','两声过后，沙里伸出一只手，摊开一枚旧铜钱。','沙在念一串名字。你的名字后面，紧跟着阿笺。'],
   ['守炉童子','细雪','冰湖','火只够烤干一件东西。选信，还是选鞋？','先烤信','先烤鞋','水渍退开，露出两个字。别怕。','童子踢了踢鞋底。雪落下来，拼出了一行归雁。'],
   ['借花客','花雨','花田','借我一段记忆，好让这棵树开花。','讲个笑话','讲个梦','满树的花都在笑，其中一朵的声音很像她。','梦里的船停在窗边。客人折下一朵花，当作船票。'],
@@ -22,7 +22,7 @@ export function makeStop(r) {
   const [name,weather,land,ask,a,b,left,right]=STOPS[z];
   // 以本折入口为固定原点。驿舍、商摊分居两翼，主线和支线不抢同一段视野。
   const side=z%2?-1:1;
-  const npc={...point(r,first?48:25,-5*side),name,ask,a,b,left,right};
+  const npc={...point(r,first?30:25,first?-2:-5*side),name,ask,a,b,left,right};
   // 封蜡残信随书签过折。不同异兽的信会替换下一位驿客的第一段对白。
   const mail=r.cargo;
   if(mail && mail.to===z){
@@ -31,15 +31,36 @@ export function makeStop(r) {
     npc.left=mail.left;npc.right=mail.right;
     npc.delivery=true;
   }
-  const hub=first?119:82;
+  const hub=first?124:82;
   const trail=[point(r,hub+17,8*side),point(r,hub+24,15*side),point(r,hub+31,12*side)];
   const crane={name:'青羽纸鹤',...trail[0],trail,step:0,travel:0};
-  const shrine={...point(r,first?82:51,first?5:15*side),name:first?'补灯坊':'驿舍'};
-  const bridge=first?{...point(r,102),name:'折纸桥',open:false}:null;
-  const landmarks=[r.origin,r.guide,npc,r.merchant,shrine,bridge,r.stele].filter(Boolean);
-  return {start:r.origin,bridge,letter:r.guide,stele:r.stele,shop:r.merchant,npc,weather,land,crane,shrine,landmarks,
-    terrain:point(r,first?14:38),ford:point(r,first?191:119),rarity:z%RARE.length};
+  const shrine={...point(r,first?36:51,first?2.5:15*side),name:first?'补灯坊':'驿舍'};
+  const gate=first?{...point(r,15),name:'小狐巷',open:true}:null;
+  const bridge=first?{...point(r,116),name:'杉木桥',kind:'bridge',half:7,open:false}:null;
+  if(first)Object.assign(r.stele,{kind:'tower',name:'钟楼'});
+  const stop={start:r.origin,gate,bridge,letter:r.guide,stele:r.stele,shop:r.merchant,npc,weather,land,crane,shrine,
+    terrain:point(r,first?61:38),ford:point(r,first?285:119),rarity:z%RARE.length};
+  if(first){
+    stop.terrain.half=10;
+    Object.assign(stop.ford,{name:'听泉石径',half:30});
+    stop.tasks=[[96,-4,'夺回杉木梁','杉木梁'],[169,5,'风铃坡','东铃'],[225,-6,'夕照岗','西铃']]
+      .map(([d,x,name,item])=>({...point(r,d,x),name,item}));
+  }
+  if(z===1)forestStops(stop,r);
+  stop.landmarks=[r.origin,r.guide,stop.gate,npc,r.merchant,shrine,stop.bridge,r.stele].filter(Boolean);
+  return stop;
 }
+
+export function forestStops(s,route,passed=false){
+  s.gate={...point(route,46),name:'引路信鸟',open:true};
+  s.bridge={...point(route,72),name:'双灯渡口',half:7,open:passed};
+  const b=s.bridge;
+  b.lamps=[-1,1].map(d=>({x:b.x+d*4.4,z:b.z+9.6,name:d<0?'西岸引灯':'东岸引灯',lit:passed}));
+  b.dock={x:b.x,z:b.z+7.6,name:'登上竹筏'};
+  Object.assign(s.stele,{name:'引蛾灯',kind:'beacon',open:passed});
+  s.ford=point(route,96);
+}
+
 export function chooseStop(r,answer) {
   const local=r.game.world.local||r.stop,npc=local?.npc;
   if (!npc || npc.choice || r.game.state!=='play' || Math.hypot(npc.x-r.game.player.x,npc.z-r.game.player.z)>3.8) return;
@@ -53,7 +74,10 @@ export function chooseStop(r,answer) {
     else r.addPotion('swift');
   }
   g.fx.wave(npc.x,npc.z,2.4,0xffdb72);
-  g.showLetter(answer?npc.right:npc.left,npc.name+' · '+(npc.delivery?(answer?'增伤药与廿四金':'双药与十二金'):answer?'增伤药 ×1':'回血药 ×1 · 十二金'));
+  g.stick.release();g.keys.clear();
+  g.conversation={npc,page:1,reply:answer?npc.right:npc.left,
+    reward:npc.delivery?(answer?'增伤药与廿四金':'双药与十二金'):answer?'增伤药 ×1':'回血药 ×1 · 十二金'};
+  g.scanHouse();
   g.sfx('chain');
   r.tales[local.index]=npc.choice;
   g.updateHud();
@@ -71,15 +95,37 @@ export function recoverMail(r,kind){
   r.game.showLetter('收件人是'+STOPS[r.zoneIndex+1][0]+'。下一折把它带给对方，听听这封信的来历。','异兽遗物 · 未拆的信');
 }
 
-// 首折沿家书、木匠、纸桥走到钟楼。允许从岸边绕行，也能直接到钟楼。
-export function objective(r) {
-  if (!r.stele || r.stage!=='explore')return null;
-  const s=r.stop;
+// 目标在对岸时，先把路标指向过河的位置。
+export function objective(r){
+  const to=destination(r),s=r.stop,p=r.game.player;
+  if(!to||!s?.bridge?.half)return to;
+  const dir=Math.sign(to.z-p.z);
+  for(const o of s.tasks && dir>0?[s.ford,s.bridge]:s.tasks?[s.bridge,s.ford]:[s.bridge]){
+    if(!o.open && o!==s.ford || (o.z-p.z)*dir<o.half-.1 || (to.z-o.z)*dir<o.half)continue;
+    return {x:o.x,z:o.z-dir*(o.half-2),name:o===s.ford?'听泉石径':o.lamps?'登上竹筏':'杉木桥'};
+  }
+  return to;
+}
+function destination(r) {
+  if(r.stage==='clear')return r.portal;
+  if(!r.stele||r.stage!=='explore')return null;
+  const s=r.stop,p=r.game.player;
   if(!s)return r.stele;
-  if(s.detour)return s.detour;
   if(r.guide)return r.guide;
+  const b=s.bridge;
+  const side=s.detour;
+  if(side && (!b || b.open || side.z>b.z+b.half))return side;
   if(!s.npc.visited && !s.npc.choice)return s.npc;
-  if(s.bridge && !s.bridge.open && !s.bridge.passed)return s.bridge;
+  if(b && !b.open){
+    if(b.lamps)return b.lamps.find(l=>!l.lit)||b.dock;
+    const t=s.tasks[0];
+    return t.done?b:t.drop||t;
+  }
+  if(s.tasks){
+    const t=s.tasks.find(a=>!a.done);
+    if(t)return t.drop||t;
+    if(p.z>=s.ford.z+s.ford.half-.1)return {x:s.ford.x,z:s.ford.z+s.ford.half-3,name:s.ford.name};
+  }
   return r.stele;
 }
 export function updateStop(r,dt) {
@@ -91,7 +137,8 @@ export function updateStop(r,dt) {
   if(!npc.visited && dn<3.6){
     npc.visited=true;
     g.sfx('pop');
-    g.setHint(r.firstTrail?'再往前是折纸桥 · 先听听婆婆怎么说':'驿客在等你 · 听完再去找石碑');
+    g.setHint(s.index===1?'跟随信鸟 · 走近两盏岸灯唤来竹筏':
+      r.firstTrail?'钟楼断了音 · 听听木匠婆婆怎么说':'驿客在等你 · 听完再去找石碑');
   }
   if(npc.visited && dn>3.75)npc.met=true;
   const side=s.detour;
@@ -126,7 +173,12 @@ export function updateLandscape(r,s,dt){
       }
     }
   }
-  if(s.bridge && p.z<s.bridge.z-3)s.bridge.passed=true;
+  if(s.bridge && p.z<(s.index===1?s.gate.z:s.bridge.z)+9)s.npc.visited=true;
+  if(s.tasks || s.bridge?.lamps){
+    updateRiver(r,s,dt);
+    if(s.bridge.lamps)updateStones(r,s,1);
+    return;
+  }
   const kind=s.index===6?0:s.index%5;
   const t=s.terrain;
   const inside=((p.x-t.x)/5.3)**2+((p.z-t.z)/3.4)**2<1;
@@ -140,9 +192,11 @@ export function updateLandscape(r,s,dt){
   }
   s.inside=inside;
   r.terrainSpeed=inside ? [Math.abs(p.x-t.x)<1?1:.76,1.2,.8,1.26,1][kind] : 1;
-  if(s.bridge?.open && Math.abs(p.z-s.bridge.z)<2.65 && Math.abs(p.x-s.bridge.x)<9.5){
-    r.terrainSpeed=Math.abs(p.x-s.bridge.x)<1.5 ? 1.16 : .68;
-  }
+  updateStones(r,s,kind);
+}
+
+function updateStones(r,s,kind){
+  const g=r.game,p=g.player;
   const ford=s.ford,dx=p.x-ford.x,dz=p.z-ford.z;
   const wading=Math.abs(dz)<5.9 && Math.abs(dx)<4.3;
   if(wading) {
@@ -150,13 +204,13 @@ export function updateLandscape(r,s,dt){
     const onStone=((dx-Math.sin(j*1.07)*1.28)/1.1)**2+((dz-1.75*j)/.95)**2<=1;
     r.terrainSpeed=onStone?1.26:[.7,.82,.64,1.3,.9][kind];
     if(!s.fordSeen){
-      g.setHint('渡灯汀 · 踏上白石可加速');
+      g.setHint((s.index===1?'苔石径':'渡灯汀')+' · 踏上白石可加速');
       s.fordSeen=true;
     }
     if(onStone && s.lastStone!==j && p.moving){
       s.lastStone=j;
       g.fx.wave(p.x,p.z,1.14,0x9afae6);
-      g.audio.play('bell',1+j*.07);
+      g.audio.play('stream',[1,.84,1,.75,.63,.56,.5][j+3]);
     }
   }
 }

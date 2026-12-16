@@ -1,7 +1,7 @@
 // 用一张 512 图集、一个动态网格绘制拖尾、印圈、暴击、飘字和飞花。
 import * as THREE from 'three';
 import { TAU, rng } from './util.js';
-const LIGHT=10, FLASH=11, ARC=12, RING=13, LEAF=14, TAIL=15, GLYPH=16, WING=17, BADGE=18, LETTER=19, DROP=20, BOLT=22, COMET=23;
+const LIGHT=10, FLASH=11, ARC=12, RING=13, LEAF=14, TAIL=15, GLYPH=16, WING=17, BADGE=18, LETTER=19, DROP=20, STAIN=21, BOLT=22, COMET=23;
 const white=0xffffff, amber=0xffcf55, frost=0x78eaff, mint=0x79ffdc, vermilion=0xff6941;
 const color=new THREE.Color();
 const quadX=[-.5,.5,.5,-.5],quadY=[-.5,-.5,.5,.5];
@@ -64,6 +64,11 @@ function makeAtlas() {
     } else if(k===DROP){
       c.fillStyle='rgba(255,255,255,.87)';
       path(0,30,-5,15,0,-31,4,15);
+    } else if(k===STAIN){
+      path(-24,4,-14,-7,-27,-17,-8,-12,1,-19,8,-10,24,-14,15,-3,28,6,12,8,16,19,0,13,-13,20,-11,10);
+      for(const [x,y,r] of [[-24,13,3],[-15,-22,2],[19,-21,4],[25,16,2]]){
+        c.beginPath();c.arc(x,y,r,0,TAU);c.fill();
+      }
     } else if(k===BOLT){
       path(4,-30,-18,4,-3,4,-10,30,20,-6,4,-6,16,-30);
     } else if(k===COMET){
@@ -118,6 +123,9 @@ export class InkFX {
     this.items.push(p);
     return p;
   }
+  stain(x,z){
+    this.add(STAIN,x,.21,z,1.18,2.25,0x302643,.88,x+z,true,.94);
+  }
   pulse(x,z,r,tint){
     this.add(RING,x,.18,z,.54,r*2.28,tint,.34,0,true,.95);
     this.add(LIGHT,x,.46,z,1.21,r*1.82,tint,.28,0,false,.88);
@@ -168,6 +176,10 @@ export class InkFX {
   }
   styleHit(e,st,dx,dz){
     const a=st.pathPoints,x=e.x,z=e.z;
+    if(e.undying){
+      this.add(FLASH,x,1.46,z,.54,.83,amber,.22,.83);
+      return;
+    }
     if(a[0])this.feathers(x,z,dx,dz,a[0]>=6?2:1);
     if(a[1]){
       const q=this.add(LEAF,x,.46,z,.76,.17,0xff6638,.37,-.6);
@@ -178,7 +190,8 @@ export class InkFX {
     if(a[4])this.add(BOLT,x,1.24,z,.78,.25,0xe2b4ff,.23,-.19);
   }
   hit(e,n,critical,tint=amber) {
-    if(n<=0)return;
+    if(n<=0||e.leader&&e.t<e.nextNumber)return;
+    if(e.leader)e.nextNumber=e.t+.31;
     const y=(e.y||0)+(e.kind==='boss'?1.18:.61);
     const heavy=critical || n>65;
     this.add(FLASH,e.x,y,e.z,heavy?1.76:1.07,.12,white,.16,this.rand()*2);
@@ -268,12 +281,13 @@ export class InkFX {
     const st=r.stats,glow=st.glow;
     if(st.moons){
       const starRadius=st.orbitRadius,full=t<r.eclipseUntil,sz=full?.91:.68;
+      const warm=full||g.story?.page===0;
       for(let i=0;i<st.moons;i++){
         const a=r.orbit+TAU*i/st.moons;
         const x=p.x+starRadius*Math.cos(a),z=p.z+starRadius*Math.sin(a);
-        this.draw(LIGHT,x,.59,z,1.44,1.44,full?amber:0xff52bc,.98,0,false);
-        this.draw(COMET,x,.64,z,sz,sz,full?white:0xffccec,1,t*4+a,false);
-        this.draw(TAIL,p.x+starRadius*Math.cos(a-.33),.56,p.z+starRadius*Math.sin(a-.33),1.28,.35,full?amber:0xff6dc4,.94,.33-a-Math.PI*.5,true);
+        this.draw(LIGHT,x,.59,z,1.44,1.44,warm?amber:0xff52bc,.98,0,false);
+        this.draw(COMET,x,.64,z,sz,sz,warm?white:0xffccec,1,t*4+a,false);
+        this.draw(TAIL,p.x+starRadius*Math.cos(a-.33),.56,p.z+starRadius*Math.sin(a-.33),1.28,.35,warm?amber:0xff6dc4,.94,.33-a-Math.PI*.5,true);
       }
     }
     if(st.surge&&t<r.surgeUntil)this.draw(BOLT,p.x+.72,1.25,p.z,.64,.84,0xc697ff,.93,.2,false);

@@ -3,7 +3,9 @@ import { spawnSync } from 'node:child_process';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8806/?test=1';
 const suites = [
-  ['初灯镜头、主动技能与纸桥', 'tools/first-fold-test.mjs'],
+  ['初灯镜头、主动技能与修桥', 'tools/first-fold-test.mjs'],
+  ['村庄对话、深浅水、琴石、打断与实体地图翻转', 'tools/turn-page-test.mjs'],
+  ['松林岸灯、竹筏、引蛾灯、折翼与双向翻页', 'tools/forest-test.mjs'],
   ['场景物件近景半透与远景折叠', 'tools/trees-test.mjs'],
   ['怪群、纸兽网格与切区回收', 'tools/menagerie-test.mjs'],
   ['构筑成长与硬直抗性', 'tools/build-test.mjs'],

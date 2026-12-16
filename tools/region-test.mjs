@@ -26,8 +26,8 @@ try{
       near(s.terrain,1.6);
       check(w.local===s&&g.vista.stop===s&&g.wildlife.stop===s,'地貌切换');
       const water=g.vista.water;
-      check(water.plane.visible===[0,3,5,6,8].includes(i),'水面 '+i);
-      if(water.plane.visible)check(water.mirror.visible&&water.u.ice.value===+(i%5===3),'倒影');
+      check(water.plane.visible===[0,1,3,5,6,8].includes(i),'水面 '+i);
+      if(i!==1 && water.plane.visible)check(water.mirror.visible&&water.u.ice.value===+(i%5===3),'倒影');
       sights.push(g.wildlife.list.length);
       for(const d of s.dens){
         near(d,9);check(!r.guard,'远处不引战');
@@ -47,8 +47,8 @@ try{
       pt.goStele();step(3);check(g.wall&&r.stage==='waves','大首领战围墙');
       arenas.push(g.wall.uuid);
       pt.bossNow();step(7);check(!!g.boss,'首领登场');
-      pt.hurtBoss(1e9);step(62);
-      check(g.state==='play'&&!g.wall&&r.stage==='explore'&&w.local===s,'战后原地探索');
+      pt.hurtBoss(1e9);step(48);check(r.stage==='clear'&&r.portal,'必须走入传送口');pt.approachPortal();step(80);
+      check(g.state==='play'&&!g.wall&&r.stage==='explore'&&w.local===r.stop,'收页后站点不正确');
       check(r.unread.length===i+1,'家书留待自选');
       const goal=r.goal;
       near(s.npc,1);

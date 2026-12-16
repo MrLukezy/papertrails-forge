@@ -1,4 +1,5 @@
 // 生灵没有敌人、碰撞或掉落组件。共用一份纸艺网格，只更新姿态和位置，不上传逐顶点动画。
+import {inWater} from './river.js';
 import * as THREE from 'three';
 import { P, part, merge } from './geo.js';
 import { TAU, rng, clamp } from './util.js';
@@ -258,7 +259,7 @@ export class Wildlife {
       const above=a.y>.44;
       const water=(!a.water && (this.biome===0||this.biome===5) && !above &&
         ((a.x-pond.x)/5.48)**2+((a.z-pond.z)/3.55)**2<1);
-      const obscure=water || (!above && (a.x-this.stop.shrine.x)**2+(a.z-this.stop.shrine.z)**2<3);
+      const obscure=water || (!a.water && !a.bird && !a.flying && inWater(this.stop,a.z,.3)) || (!above && (a.x-this.stop.shrine.x)**2+(a.z-this.stop.shrine.z)**2<3);
       const size=a.size*a.fade*(obscure?0:1);
       this.place[a.i].set(a.x,a.y,a.z,size);
       this.pose[a.i].set(Math.sin(a.a),Math.cos(a.a),wing,tail);

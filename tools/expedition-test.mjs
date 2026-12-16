@@ -30,18 +30,18 @@ try {
       run(85);
     });
     const shot=async name=>{await new Promise(f=>setTimeout(f,100));await page.screenshot({path:'logs/field-'+width+'-'+name+'.png'});};
-    // 石碑不再封印：开局不拾信、不拜访驿客，直接唤醒。
+    // 首折不可绕过选牌和折门直接唤醒钟楼。
     await page.evaluate(()=>near(r.stele,0,5));
     assert.equal(await page.evaluate(()=>r.stage),'explore');
-    await page.tap('#loot-btn');
-    assert.equal(await page.evaluate(()=>r.stage),'waves');
+    assert.equal(await page.evaluate(()=>g.lootHouse() || !!g.folds.target()),false);
     await page.evaluate(()=>{g.restart();pt.god();r.wildT=1000;run(85);});
     await page.tap('#route-btn');
     await shot('map');
     assert.equal(await page.evaluate(()=>g.state),'journal');
     await page.tap('#fold-8');await shot('lamps');
     await page.tap('#fold-9');await page.tap('#fold-7');
-    await page.evaluate(()=>{near(r.guide);pt.pickUpgrade(0);run(90);near(r.stop.npc,1.6);});
+    await page.evaluate(()=>{near(r.guide);pt.pickUpgrade(0);run(12);});
+    assert.ok(await page.evaluate(()=>{near(r.stop.npc,1.6);return !g.folds.target()&&g.nearNpc===r.stop.npc;}));
     await shot('npc');
     await page.tap('#talk-alt');
     assert.equal(await page.evaluate(()=>r.tales[0]),'b');
@@ -55,6 +55,9 @@ try {
     await page.tap('#loot-btn');
     await page.evaluate(()=>run(2));
     assert.deepEqual(await page.evaluate(()=>({looted:r.stop.shrine.looted,clues:r.clues,mode:document.getElementById('brief').dataset.mode})),{looted:true,clues:1,mode:'letter'});
+    await page.evaluate(()=>{r.stop.tasks.forEach(a=>a.done=true);near(r.stop.bridge,8);});
+    await page.tap('#fold-btn');
+    await page.evaluate(()=>run(45));
     const crane=await page.evaluate(()=>{
       const f=r.stop.crane,initial=r.gold;
       // 分开统计沿途击杀掉落，避免将队伍金币算入奇遇奖励。
@@ -74,9 +77,11 @@ try {
     assert.deepEqual(crane,[3,16]);
     await page.evaluate(()=>{near(r.stele,0,5);});
     assert.equal(await page.evaluate(()=>r.stage),'explore');
-    await page.tap('#loot-btn');
+    await page.tap('#fold-btn');
+    await page.evaluate(()=>run(45));
     assert.equal(await page.evaluate(()=>r.stage),'waves');
-    await page.evaluate(()=>{pt.bossNow();run(6);pt.hurtBoss(9999999);run(45);while(g.state==='pick')pt.pickUpgrade(0);run(30);});
+    await page.evaluate(()=>{pt.bossNow();run(6);pt.hurtBoss(9999999);run(12);});
+    await page.evaluate(()=>{run(32);pt.approachPortal();run(83);});
     assert.ok(await page.evaluate(()=>r.zoneIndex===1&&r.goal===r.stop.npc && !g.world.path && !g.world.trail && !g.flies && document.getElementById('wave').textContent.includes('邮差阿翎')));
     assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('pt.records.v1'))),[1,0]);
     await shot('next');
@@ -97,7 +102,8 @@ try {
       await shot('bridge');
       // 木桥靠近家书保护区。到纸鹤附近的空地触发第三次遭遇。
       await page.evaluate(()=>{
-        near(r.stop.crane,3,1);
+        r.guide=null;r.stop.gate.open=r.stop.bridge.open=true;
+        near(r.stop.crane,-3,1);
         r.wildT=0;r.wildSites=[r.origin,r.stop.npc];
         pt.move(0,-1);run(1);pt.move(0,0);run(53);
       });
@@ -105,7 +111,7 @@ try {
       assert.ok(await page.evaluate(()=>g.enemies.some(e=>e.rare===0)));
     }
     assert.deepEqual(errors,[]);
-    console.log('PASS',width,'no seal / dialogue / house / crane / transition / weather');
+    console.log('PASS',width,'folds / dialogue / house / crane / transition / weather');
     await page.close();
   }
 }finally{await browser.close();}

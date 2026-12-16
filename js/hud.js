@@ -55,7 +55,8 @@ function makeWebPanels(g){
       drawHeader(c,w,0,$,(b,x,y,bw,bh)=>bind(b,x,y+top,bw,bh));
       headerKey=k;
     }
-    const ck=[$('brief').className,Math.ceil(g.rollCd*4),Math.ceil(g.craneCd*4),Math.ceil(g.lightCd*4),r.potions.heal,r.potions.swift,r.potions.fury,Math.ceil(r.buffs.fury),Math.ceil(r.buffs.swift)].join('|');
+    const fold=$('fold-btn');
+    const ck=[fold.textContent,fold.dataset.ticks,$('brief').className,Math.ceil(g.rollCd*4),Math.ceil(g.craneCd*4),Math.ceil(g.lightCd*4),r.potions.heal,r.potions.swift,r.potions.fury,Math.ceil(r.buffs.fury),Math.ceil(r.buffs.swift)].join('|');
     if (controlsKey!==ck){
       const c=foot.getContext('2d');
       c.clearRect(0,0,w,232);
@@ -230,12 +231,14 @@ export function updatePointer(g) {
   const hide = () => {
     if (g._ptrKey !== 'off') { el.classList.remove('on'); g._ptrKey = 'off'; }
   };
+  if(g.nearNpc || g.ferry){hide();return;}
   const r = g.rogue;
   let tx = 0;
   let tz = 0;
   let label = '';
-  if (r && r.stage === 'explore' && r.stele) {
+  if (r && (r.stage==='clear' && r.portal || r.stage === 'explore' && r.stele)) {
     const goal=r.guard||r.goal;
+    if(!goal || goal===g.folds.current){hide();return;}
     tx = goal.x;
     tz = goal.z;
     label = goal.name;
@@ -247,10 +250,12 @@ export function updatePointer(g) {
     hide();
     return;
   }
-  const v = (g._pv || (g._pv = new THREE.Vector3())).set(tx, 0.9, tz).project(g.camera);
+  const v = (g._pv || (g._pv = new THREE.Vector3())).set(tx, 0.9, tz).applyMatrix4(g.camera.matrixWorldInverse);
+  // 远处的目标也可能投影到远裁剪面之外，只有相机背后的目标才需要反向。
+  const behind = v.z >= 0;
+  v.applyMatrix4(g.camera.projectionMatrix);
   const W = window.innerWidth;
   const H = window.innerHeight;
-  const behind = v.z > 1;
   let dx = v.x;
   let dy = -v.y;
   if (behind) {

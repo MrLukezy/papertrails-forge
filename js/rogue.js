@@ -1,10 +1,6 @@
 import {registerRegion,guardArea,leaveDen} from './regions.js';
 import {savePage} from './bookmark.js';
-// 肉鸽流程：
-//   无限纸页世界探索（零散野怪 / 商人 / 驿舍 / 纸鹤）→ 找到石碑触发「圈地」
-//   → 三波小怪 → 区域 Boss → 领地消散 → 回到世界自己找下一块石碑（换群系、换 Boss）。
-// 没有传送门：关卡之间靠走路探索衔接。领地只在石碑被触发后才存在。
-
+import { patrol, safeZone, inWater } from './river.js';
 import { makeStop, objective, updateStop, updateLandscape, RARE, point, recoverMail } from './expedition.js';
 import { zoneAt, isFinalZone, waveCount, waveLimit } from './zones.js';
 import { baseStats, rollUpgrades, UPGRADES, xpNeed, applyPaths, applyGrowth, pathOf, points } from './upgrades.js';
@@ -16,7 +12,7 @@ import { playerDmgMul, playerHpAdd, waveLv, wildLv } from './balance.js';
 
 const STELE_NEAR = 3.0;      // 石碑触发半径
 const MERCHANT_NEAR = 2.8;   // 商人开摊半径
-// 赶路只在新地点遇敌。首只教学怪计入本段额度，停步与来回绕圈不能累积出怪。
+// 赶路只在新地点遇敌。首折的教学遭遇也计入本段额度，停步与来回绕圈不能累积出怪。
 export const TRAIL_ENCOUNTERS = 5;
 const TRAIL_SPACING = 16;
 const TRAIL_DELAY = 8;
@@ -35,6 +31,8 @@ export class Rogue {
   }
 
   reset() {
+    this.game.folds.reset();
+    this.portal=this.game.ferry=null;
     this.unread=[];this.guard=null;this.exitPoint=null;
     this.game.sparks?.clear();
     this.game.burstTime=this.game.critTime=0;
@@ -79,6 +77,20 @@ export class Rogue {
 
   get zone() {
     return zoneAt(this.zoneIndex);
+  }
+
+  // 只供网页试读入口使用。保留身后的村庄，走与正常收页相同的换区和拆信流程。
+  startForestPreview(){
+    const s=this.stop;
+    s.gate.open=s.bridge.open=s.stele.open=s.npc.visited=true;
+    for(const a of s.tasks)a.done=true;
+    this.firstChoice=true;
+    this.taken={multi:1,haste:1};
+    this.addXp(this.xpMax,false);
+    this.addXp(this.xpMax,false);
+    this.game.player.hp=this.stats.maxHp;
+    this.exitPoint={x:s.stele.x,z:s.stele.z-38};
+    this.finishPage();
   }
 
   /** 死亡减半：等级/装备/肉鸽构筑随机减半 */
@@ -207,11 +219,12 @@ export class Rogue {
   /** 石碑：首折沿故事路线布置在远处，后续为商人与奇遇留出岔路 */
   placeStele(first = false) {
     const g = this.game;
-    const a = Math.PI + (Math.random() - 0.5) * (first ? .4 : 1.05);
+    const forest=this.zoneIndex===1;
+    const a = Math.PI + (Math.random() - 0.5) * (first ? .4 : forest ? .28 : 1.05);
     this.route = a;
-    const d = first ? 213 : 142 + Math.random() * 10;
+    const d = first ? 386 : forest ? 120 : 142 + Math.random() * 10;
     this.firstTrail = first;
-    this.guide = first ? {name:'家书',x:g.player.x+Math.sin(a)*23,z:g.player.z+Math.cos(a)*23} : null;
+    this.guide = first ? {name:'家书',x:g.player.x+Math.sin(a)*10,z:g.player.z+Math.cos(a)*10} : null;
     const start=this.exitPoint||g.player;
     this.stele = { name:first?'钟楼':'石碑', x: start.x + Math.sin(a) * d, z: start.z + Math.cos(a) * d, t: 0 };
     if (g.buildStele) g.buildStele(this.stele);
@@ -241,7 +254,7 @@ export class Rogue {
     if (!first && this.zoneIndex % 2 === 0 && Math.random() > 0.6) return;
     const g = this.game;
     this.merchant = {
-      name:'纸摊商人', ...point(this,first?57:51,first?-36:(this.zoneIndex%2?25:-25)),
+      name:'纸摊商人', ...point(this,first?35:51,first?-18:(this.zoneIndex%2?25:-25)),
       stock: rollStock(this.zoneIndex, this.stats.luck || 0),
       t: 0,
       greeted: false,
@@ -260,6 +273,8 @@ export class Rogue {
   /** 触摸石碑：切到本折群系 + 围墙拔地而起，开始第一波 */
   activateStele() {
     if (!this.stele || this.stage !== 'explore') return false;
+    if(!this.debugEnter && this.stop?.bridge && (!this.stop.bridge.open || this.stop.tasks?.some(a=>!a.done)))return false;
+    this.stele.open=true;
     this.debugEnter=false;
     const g = this.game;
     leaveDen(this);
@@ -344,7 +359,7 @@ export class Rogue {
   spawnBoss() {
     const g = this.game;
     this.stage = 'boss';
-    // 首折通过三波试炼，给第一次见到墨主的玩家一管完整生命。
+    // 首折通过试炼后回满生命。
     if(!this.zoneIndex && g.player.hp<this.stats.maxHp){
       g.player.hp=this.stats.maxHp;
       g.fx.wave(g.player.x,g.player.z,1.6,0x7bffd2);
@@ -402,17 +417,31 @@ export class Rogue {
     if (g.retractArena) g.retractArena(cx, cz); // 镜头拉远 + 围墙缓缓撤下
     this.clearT = 1.05;
     g.player.hp = Math.min(this.stats.maxHp, g.player.hp + 2);
-    if(this.zoneIndex===0){
-      g.sfx('bell');
-      g.banner('钟声回来了','村子重新展开 · 小熊递来一封信',2.1);
-    }else g.banner(this.zone.chapter + ' · 收复', '金箔入袋 · 纸灯回复 2 点生命', 1);
+    g.folds.reset();
+    if(isFinalZone(this.zoneIndex))return;
+    this.portal={x:cx,z:cz-15,name:'前往'+zoneAt(this.zoneIndex+1).name};
+    if(Math.hypot(g.player.x-this.portal.x,g.player.z-this.portal.z)<5)this.portal.z-=7;
+    g.sfx('chime');
+    g.banner(this.zoneIndex?this.zone.chapter+' · 收复':'钟声回来了','沿金色灯路走进传送门 · '+this.portal.name,3.2);
+    g.setHint('走进灯门，继续下一章');
   }
 
-  // 结算完全由游戏时钟驱动。终章不发牌，避免弹窗盖住结局。
   finishPage() {
     const g = this.game;
     if (isFinalZone(this.zoneIndex)) { g.victory(this.finishSeconds); return; }
+    this.portal=null;
     const page = this.zone;
+    if(this.exitPoint){
+      if(!g.previewForest || this.zoneIndex)g.turnChapter(this.zoneIndex+1);
+      const {x,z}=this.exitPoint;
+      Object.assign(g.player,{x,z,rot:Math.PI,prevX:x,prevZ:z});
+      g.playerGroup.position.set(x,0,z);
+      g.camLook.set(x,.6,z);
+      g.camCine=g.roll=null;
+      g.pickups.clear();
+      g.stick.release();
+    }
+    if(!this.zoneIndex)g.log.push({t:g.time,ev:'next-page'});
     this.unread.push(page);
     this.zoneIndex++;
     this.enterExplore(false);
@@ -600,6 +629,22 @@ export class Rogue {
 
   // ------------------------------------------------------------------ 探索内容
 
+  // 村口的两只墨团随玩家起步出现。
+  updateFoldPack(){
+    const g=this.game,s=this.stop,p=g.player,o=s?.start;
+    if(!o||!this.guide||o.metInk||!p.moving||this.wildSteps<.65||Math.hypot(p.x-o.x,p.z-o.z)>4)return;
+    o.metInk=true;
+    const site={x:p.x,z:p.z,spawns:[]};
+    this.wildSites.push(site);
+    for(const [dx,dz] of [[-1.55,-3.25],[1.84,-4.55]]){
+      const x=o.x+dx,z=o.z+dz;
+      site.spawns.push({x,z});
+      const e=g.spawnEnemy('slime',x,z,true);
+      e.site=site;e.wild=true;e.hp=e.maxHp=2;
+    }
+    this.wildT=8;
+  }
+
   /** 沿途只容纳一个小队，清场后还须走进新地块。 */
   updateWild(dt) {
     const g = this.game, p = g.player;
@@ -610,10 +655,14 @@ export class Rogue {
       if ((e.x-p.x)**2 + (e.z-p.z)**2 > 30*30) e.dead = true;
       else occupied = true;
     }
-    if (!this.stele || this.returning || sites.length >= TRAIL_ENCOUNTERS) return;
+    if(!this.stele || this.returning || safeZone(this.stop,p))return;
+    patrol(this);
+    if(this.firstTrail && this.guide){this.updateFoldPack();return;}
+    if(sites.length>=(this.firstTrail?10:TRAIL_ENCOUNTERS))return;
+    if(this.firstTrail && Math.hypot(p.x-this.origin.x,p.z-this.origin.z)<42)return;
+    if(inWater(this.stop,p.z,3)||this.stop?.tasks?.some(a=>!a.done && Math.hypot(p.x-a.x,p.z-a.z)<15))return;
     const start = this.origin;
     const nearStart = start && (start.x-p.x)**2 + (start.z-p.z)**2 < 10**2;
-    const opening = this.firstTrail && !sites.length && nearStart;
     // 只有玩家主动走出距离才允许触发，出生点也不例外。
     if (!p.moving || !this.wildSteps) return;
     this.wildT = Math.max(0, this.wildT - dt);
@@ -629,42 +678,41 @@ export class Rogue {
     const house=this.stop?.shrine;
     if(house && (house.x-p.x)**2+(house.z-p.z)**2<5**2) return;
     // 后续折从上一个首领战场出发，先给玩家走出战场的时间。
-    if (!opening && !sites.length && nearStart) return;
+    if (!sites.length && nearStart) return;
     // 兼容旧书签中的单个出生点和击败点。新书签记录整组，绕圈不会刷第二队。
     const blocked=(x,z,range)=>sites.some(site=>{
       const near=pt=>pt&&(pt.x-x)**2+(pt.z-z)**2<range*range;
       return near(site)||near(site.spawn)||near(site.kill)||site.spawns?.some(near)||site.kills?.some(near);
     });
     if(blocked(p.x,p.z,TRAIL_SPACING))return;
-    // 首折先给一只教学怪和一支常规小队，第三队起才有异兽；后续折第一队就是异兽。
-    const rare=!opening && this.stop && !this.stop.hunted && (!this.firstTrail || sites.length>=2);
+    // 折桥后安排异兽，后续折第一队就能遇到。
+    const rare=this.stop && !this.stop.hunted && (!this.firstTrail || this.stop.bridge.open);
     const site={x:p.x,z:p.z,spawns:[]};
-    const a=this.route+(opening?0:(Math.random()-.5)*.6);
-    const d=opening?5.8:6.25+Math.random()*1.1;
-    const group=opening?['slime']:rare?['courier','skitter','moth']:
+    const a=this.route+(Math.random()-.5)*.6;
+    const d=6.25+Math.random()*1.1;
+    const group=rare?['courier','skitter','moth']:
       sites.length%2?['slime','skitter','moth']:['skitter','slime','spitter','moth'];
-    if(!opening&&this.zoneIndex>=3)group.push(this.zoneIndex%2?'moth':'slime');
+    if(this.zoneIndex>=3)group.push(this.zoneIndex%2?'moth':'slime');
     // 横向错开，近战先接触。不给第一封信和对话区域塞怪。
     const keepOut=(x,z)=>{
       const near=(pt,r)=>pt&&(pt.x-x)**2+(pt.z-z)**2<r*r;
-      return near(letter,LETTER_REST)||near(m,4)||near(s,6)||near(npc,4)||near(house,4)||near(bridge,7)||blocked(x,z,TRAIL_SPACING);
+      return inWater(this.stop,z,2)||near(letter,LETTER_REST)||near(m,6)||near(s,6)||near(npc,9)||near(house,4)||near(bridge,7)||blocked(x,z,TRAIL_SPACING);
     };
     const slots=[0,-.43,.43,-.78,.78,-1.14,1.14,-1.62,1.62,-2.12,2.12,Math.PI];
     for(const offset of slots){
       if(site.spawns.length===group.length)break;
       const i=site.spawns.length,kind=group[i],reach=d+(kind==='spitter'?1.3:i%2*.6);
       const x=p.x+Math.sin(a+offset)*reach,z=p.z+Math.cos(a+offset)*reach;
-      if(!opening && keepOut(x,z))continue;
+      if(keepOut(x,z))continue;
       site.spawns.push({x,z});
     }
-    if(!opening&&site.spawns.length<2)return;
+    if(site.spawns.length<2)return;
     sites.push(site);
-    this.wildT=TRAIL_DELAY+(opening?0:Math.random()*3);
+    this.wildT=TRAIL_DELAY+Math.random()*3;
     const lv=wildLv(this.zone.lv,this.level);
     for(const [i,{x,z}] of site.spawns.entries()){
       const kind=group[i],e=g.spawnEnemy(kind,x,z,true);
       e.wild=true;e.site=site;e.setLevel(lv);
-      if(opening)g.setHint('靠近自动攻击 · 点纸鹤追击');
       if(kind==='courier'){
         this.stop.hunted=true;
         e.hp=e.maxHp=Math.round(e.maxHp*(this.firstTrail?1.04:2.25));
@@ -709,10 +757,10 @@ export class Rogue {
       const target=this.goal;
       if(!target) return '寻碑';
       const d=Math.ceil(Math.hypot(this.game.player.x-target.x,this.game.player.z-target.z));
-      return (target===this.stele&&!this.firstTrail?this.zone.name+'碑':target.name)+' · '+d+' 步';
+      return (target===this.stele&&!target.kind?this.zone.name+'碑':target.name)+' · '+d+' 步';
     }
     if (this.stage === 'boss') return this.zone.chapter + ' · 墨主';
-    if (this.stage === 'clear') return '领地正在消散…';
+    if(this.stage==='clear')return this.portal?this.portal.name+' · '+Math.ceil(Math.hypot(this.game.player.x-this.portal.x,this.game.player.z-this.portal.z))+' 步':'领地正在消散…';
     const total = this.zone.waves.length;
     const alive = this.pending.length + this.game.enemies.filter((e) => !e.dead && !e.wild).length;
     return `第 ${this.wave}/${total} 波 · 剩 ${alive}`;
@@ -725,7 +773,8 @@ export class Rogue {
     this.wardT = Math.max(0, this.wardT - dt);
     if (this.stage === 'clear') {
       this.clearT -= dt;
-      if (this.clearT <= 0) this.finishPage();
+      const p=g.player,a=this.portal;
+      if(this.clearT<=0 && (!a || p.moving && Math.hypot(p.x-a.x,p.z-a.z)<1.85))this.finishPage();
       return;
     }
     // buff 计时
@@ -735,7 +784,11 @@ export class Rogue {
     if (this.stage === 'explore') {
       const local=g.world.local;
       if(local && local!==g.vista.stop)g.vista.show(local,local.index);
-      guardArea(this);
+      if(safeZone(local,g.player)){
+        leaveDen(this);
+        for(const e of g.enemies)if(e.wild && !e.dead && (safeZone(local,e)||Math.hypot(e.x-g.player.x,e.z-g.player.z)<12))e.dead=true;
+        g.bullets.clearInk();g.pools.clear();
+      }else guardArea(this);
       const hero=g.player;
       if(hero.moving){
         this.wildSteps+=Math.min(.5,Math.hypot(hero.x-hero.prevX,hero.z-hero.prevZ));
@@ -761,7 +814,7 @@ export class Rogue {
         s.t += dt;
         const d = Math.hypot(g.player.x - s.x, g.player.z - s.z);
         if (d < STELE_NEAR && (this.returning || this.debugEnter)) {
-          this.debugEnter=false;this.activateStele();
+          this.activateStele();
         }
         else if (this.guide && Math.hypot(g.player.x-this.guide.x,g.player.z-this.guide.z)<3.05) {
           this.guide = null;

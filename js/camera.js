@@ -20,9 +20,13 @@ export function updateCameraAndLights(g, dt) {
   const fwdZ = g.view === 0 ? 1.2 : g.view === 1 ? 1.6 : 2.2;
   let tx = p.x;
   let tz = p.z + fwdZ;
+  // 额外两格滚轮的高度独立于手调缩放，不改玩家设置。
+  const battle=!p.dead&&(g.rogue?.arena||g.rogue?.guard);
+  g.combatZoom=damp(g.combatZoom||0,battle ? .16 : 0,5,dt);
+  dist+=viewH*g.combatZoom;
 
   // 竖屏优先把玩家和墨主一起留在可读区域，横移时限制跟随幅度。
-  if (g.boss && !g.boss.dead) {
+  if (!p.dead && g.boss && !g.boss.dead) {
     const dx = g.boss.x - p.x, dz = g.boss.z - p.z;
     tx += clamp(dx * 0.39, -3.2, 3.2);
     tz += clamp(dz * 0.32, -2.5, 2.5);

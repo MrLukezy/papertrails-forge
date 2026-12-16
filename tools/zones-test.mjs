@@ -79,6 +79,10 @@ try {
     check(`第 ${zi + 1} 折 Boss 会动会打`, acting, `hp=${s.boss && Math.round(s.boss.hp)}/${s.boss && s.boss.maxHp} state=${s.boss && s.boss.state}`);
 
     await page.evaluate(() => window.__pt.hurtBoss(999999));
+    if(zi<9){
+      await page.waitForFunction(()=>window.__pt.game().rogue.clearT<=0);
+      await page.evaluate(()=>window.__pt.approachPortal());
+    }
     await sleep(600);
     // 等延时换区 / 终章胜利（期间可能弹 Boss 奖励卡）
     for (let i = 0; i < 20; i++) {

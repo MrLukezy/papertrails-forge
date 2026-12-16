@@ -89,7 +89,7 @@ function directory(b,m,W,H,top,bind){
       star(px+8,cy,4,gold);
     }
     const size=Math.min(16,cw/18,rh*.41);
-    const state=i===m.current?(i?'续读':'启程'):ready?'重游':'预览';
+    const state=i===1&&m.previewForest?'试读':i===m.current?(i?'续读':'启程'):ready?'重游':'预览';
     line('#ba8a504f',1,px,py,px+cw,py);
     vignette(b,i,px+cw*.085,cy,size*2);
     label(c,'第'+numerals[i]+'折',px+cw*.225,cy,size*.85,active?gold:'#8c562b');
@@ -131,8 +131,12 @@ export function drawCover(c,W,h,top,bottom,m,bind){
   const i=m.index,z=ZONES[i],current=m.current===i;
   const x=W/2,Y=top+H*.844;
   if(m.near){
-    const action=!m.available[i]?(m.current?'回书签':'回首折'):current?(i?'续读':'启程'):'重游';
-    const heading='第'+numerals[i]+'折 · '+z.chapter;
+    if(!i&&m.saved){
+      tag(x,Y-49*s,120,32,.012,()=>label(c,'重温序章',0,0,15,ink));
+      bind('prologue-btn',x-63*s,Y-69*s,126*s,39*s,'重温序章');
+    }
+    const action=!i&&m.saved?'续读':i===1&&m.previewForest?'试读':!m.available[i]?(m.current?'回书签':'回首折'):current?(i?'续读':'启程'):'重游';
+    const heading=!i&&m.story?'引灯 · 初灯草甸':'第'+numerals[i]+'折 · '+z.chapter;
     tag(x,Y,222,43,-.017,()=>{
       label(c,heading,-37,0,16,'#61311d',700);
       poly('#b04524',36,-17,106,-17,106,17,36,17);
@@ -141,9 +145,9 @@ export function drawCover(c,W,h,top,bottom,m,bind){
     bind(!m.available[i]?'to-bookmark':i?'continue-btn':'start-btn',x-112*s,Y-24,224*s,48,heading+' · '+action);
   }
   const target=m.destination;
-  const hint=target!=null?'前往「'+ZONES[target].name+'」…':m.near&&!m.available[i]?
+  const hint=target!=null?'前往「'+ZONES[target].name+'」…':m.near&&m.previewForest&&i===1?'松林试读 · 不改写书签和战绩':m.near&&!m.available[i]?
     (i<m.current?'这一折还没有留下书签':'读完「'+ZONES[i-1].chapter+'」后解锁'):
-    m.near?'沿路向两侧走，探访其他章节':'拖动走位 · 轻点纸屋前往选关';
+    m.near?'沿路左右走 · 翻页选关':'拖动走位 · 轻点纸屋或相邻书页';
   const foot=top+H-22*s;
   c.save();c.shadowColor='#1e0c04';c.shadowBlur=4;c.shadowOffsetY=1;
   label(c,hint,x,foot,13.5*s,'#ffefce');c.restore();

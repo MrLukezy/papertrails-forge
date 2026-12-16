@@ -40,7 +40,7 @@ try {
     const before=economy();
     stand(180);
     const after=economy();
-    // 跑离信笺，验证站桩期间没有攒出一波怪。
+    if(g.folds.press())throw Error('村口不应有翻页阻挡');
     const heading=r.route;
     pt.move(Math.sin(heading),Math.cos(heading));
     for(let i=0;i<24*3;i++)frame();
@@ -61,22 +61,26 @@ try {
       r.updateWild(.1);
     }
     const nearLetter=count();
+    p.x=letter.x+49;p.z=letter.z;r.wildT=0;r.updateWild(.1);clear();
     const site=r.wildSites[1];
     if(!site) throw Error('正常前进没有遇到下一只野怪');
     p.x=site.x+2;p.z=site.z;
     r.updateWild(.1);
     const revisited=count();
-    p.x=letter.x+60;
+    // 河岸遭遇由距离驱动。这里转到过桥后，单独验证常规遭遇调度。
+    r.stop.bridge.open=true;r.wildT=0;
+    p.x=letter.x+80;
     r.updateWild(.1);
     const newSpot=count();
     const packs=[newSpot];
-    for(let j=0;j<3;j++){
+    for(let j=0;j<8;j++){
       clear();p.x+=50;
       for(let i=0;i<200;i++)r.updateWild(.1);
       packs.push(count());
     }
     const capped=count();
-    if(r.wildSites.length!==5||r.wildSites.slice(1).some(site=>site.spawns.length<2))throw Error('小队上限或分布异常');
+    if(r.wildSites.length!==10||r.wildSites[0].spawns.length!==2||r.wildSites[1].spawns.length<2||
+      r.wildSites.slice(2).some(site=>site.spawns.length<2))throw Error('小队上限或分布异常');
     r.zoneIndex=1;
     r.enterExplore(false);
     p.moving=false;
@@ -122,10 +126,10 @@ try {
   for(const n of data.packs.slice(0,-1))assert.ok(n>=2&&n<=4);
   assert.equal(data.nextMove,3);
   assert.equal(data.occupied,data.nextMove);
-  assert.equal(data.afterFive,2);
+  assert.equal(data.afterFive,1);
   assert.equal(data.stage,'boss');
-  assert.equal(data.log.length,19);
-  assert.deepEqual([1,2,3].map(w=>data.log.filter(s=>s[1]===w).length),[5,6,8]);
+  assert.equal(data.log.length,44);
+  assert.deepEqual([1,2,3].map(w=>data.log.filter(s=>s[1]===w).length),[11,15,18]);
   assert.ok(data.log.some((e,i)=>i>0&&data.log[i-1][2]===e[2]));
   for(let i=0;i<data.log.length;i++){
     const [stage,w,t]=data.log[i];
