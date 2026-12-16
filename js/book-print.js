@@ -204,6 +204,17 @@ export function paperAtlas(low){
     g.addColorStop(0,'#ffffffc7');g.addColorStop(.45,'#ffffff85');g.addColorStop(1,'#ffffff00');rect(0,0,200,200,g);
   });
   tile('white',()=>rect(0,0,200,200,'#fff'));
+  tile('clock',()=>{
+    dot(100,100,92,92,ink);dot(100,100,87,87,'#ffba47');
+    dot(100,100,76,76,'#fff2bc',ink,3);
+    for(let i=0;i<12;i++){
+      c.save();c.translate(100,100);c.rotate(i*TAU/12);
+      rect(-3,-69,6,i%3?9:16,ink);c.restore();
+    }
+    poly(ink,null,94,103,100,43,106,103);
+    poly('#b4361a',ink,96,99,139,115,104,109);
+    dot(100,100,9,9,wood);
+  });
   c.setTransform(1,0,0,1,0,0);
   const tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
   return {tex,uv};

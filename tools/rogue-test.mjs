@@ -121,7 +121,7 @@ try {
   }
   await page.waitForFunction("window.__pt.state().stage === 'boss'", { timeout: 15000 });
   s = await page.evaluate(() => window.__pt.state());
-  check('区域 Boss 出场', !!s.boss && s.boss.name === '墨团巨像', `${s.boss && s.boss.name} hp=${s.boss && s.boss.maxHp}`);
+  check('区域 Boss 出场', !!s.boss && s.boss.name === '发条守钟熊', `${s.boss && s.boss.name} hp=${s.boss && s.boss.maxHp}`);
   check('Boss 满血时是一阶段', s.boss.phase === 1, `phase=${s.boss.phase} dmg=${s.boss.dmg}`);
   const bossDmgP1 = s.boss.dmg;
 
@@ -135,7 +135,7 @@ try {
   await page.evaluate(() => window.__pt.hurtBoss(Math.round(window.__pt.state().boss.maxHp * 0.22)));
   await sleep(600);
   s = await page.evaluate(() => window.__pt.state());
-  check('巨像半血前变招并强化重击', s.boss && (s.boss.phase === 2 && s.boss.dmg > bossDmgP1), `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio} dmg=${s.boss && s.boss.dmg}/${bossDmgP1}`);
+  check('守钟熊半血前变招并强化重击', s.boss && (s.boss.phase === 2 && s.boss.dmg > bossDmgP1), `phase=${s.boss && s.boss.phase} ratio=${s.boss && s.boss.ratio} dmg=${s.boss && s.boss.dmg}/${bossDmgP1}`);
 
   // 击杀 → 领地消散（没有纸门，回世界自己找石碑）
   const goldBeforeBoss = await page.evaluate(() => window.__pt.state().gold);

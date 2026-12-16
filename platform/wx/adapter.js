@@ -312,8 +312,32 @@ function selftestTick(t) {
   const steps = {
     1: () => { wantSnap = 6; hud.dirty(); },
     2: () => { pt.start(); pt.god(true); },
-    5: () => pt.move(0.25, 0.3),
-    8: () => { pt.move(0, 0); wantSnap = 1; hud.dirty(); },
+    3: () => {
+      const g=pt.game();
+      if(g.intro?.t>0 && g.meadow?.active)wx.setStorageSync('__ptIntro',BUILD_ID);
+      wantSnap=8;hud.dirty();
+    },
+    5: () => {
+      const g=pt.game(),p=g.player;
+      const e=g.spawnEnemy('slime',p.x,p.z-2.4,true);
+      e.age=1;
+      pt.move(0,-1);
+      hud.el('crane-btn').dispatch('click');
+      hud.el('roll-btn').dispatch('click');
+      if(g.flight?.length===3 && g.rollCd>0 && !g.intro)wx.setStorageSync('__ptActions',BUILD_ID);
+    },
+    6: () => {
+      pt.move(0,0);
+      const b=pt.game().rogue.stop.bridge;
+      pt.teleport(b.x,b.z+4);
+    },
+    7: () => { if(pt.game().atBridge)hud.el('loot-btn').dispatch('click'); },
+    8: () => {
+      const g=pt.game(),b=g.rogue.stop.bridge;
+      if(b.open && !b.opening && g.meadow.folds.every(m=>!m.rotation.x))
+        wx.setStorageSync('__ptBridge',BUILD_ID);
+      wantSnap=1;hud.dirty();
+    },
     9: () => pt.shopNow(),
     11: () => { wantSnap = 4; hud.dirty(); },
     12: () => pt.closeShop(),
@@ -356,7 +380,27 @@ function selftestTick(t) {
       hud.dirty();
     },
     31: () => {pt.game().closeRank();if(pt.game().state==='pause')pt.game().togglePause();},
-    32: () => { try { wx.setStorageSync('__ptFinal', JSON.stringify({...pt.state(), log:[], build:BUILD_ID,audioBuffers:pt.game().audio.cache.size,fx:pt.game().fx.count})); stage('selftest-done'); } catch (e) {} },
+    32: () => {
+      // 开发者工具有时延迟写入磁盘。优先在微信运行时核对同一次构建的标记。
+      const missing=[];
+      let snaps=0;
+      try {
+        wx.setStorageSync('__ptFinal', JSON.stringify({...pt.state(),log:[],build:BUILD_ID,
+          audioBuffers:pt.game().audio.cache.size,fx:pt.game().fx.count}));
+        stage('selftest-done');
+        if(JSON.parse(wx.getStorageSync('__ptFinal')).build!==BUILD_ID)missing.push('版本');
+        for(const [key,name] of [['Intro','运镜'],['Actions','技能'],['Bridge','折桥'],['RankDraw','榜单']]){
+          if(wx.getStorageSync('__pt'+key)!==BUILD_ID)missing.push(name);
+        }
+        for(let i=1;i<=8;i++){
+          if(wx.getStorageSync('__ptSnapBuild'+i)===BUILD_ID &&
+             String(wx.getStorageSync('__ptSnapPng'+i)).startsWith('iVBOR'))snaps++;
+          else missing.push('图'+i);
+        }
+      }catch(e){missing.push(String(e).slice(0,100));}
+      wx.showModal({title:missing.length?'微信自检未通过':'微信自检通过',showCancel:false,
+        content:BUILD_ID+' · 快照 '+snaps+'/8\n'+(missing.length?'未完成 '+missing.join('、'):'运镜、纸鹤与翻滚、折桥、好友榜均通过')});
+    },
   };
   const fn = steps[t];
   if (fn) { try { fn(); } catch (e) { try { wx.setStorageSync('__ptSelfErr', String(e && e.stack || e).slice(0, 1200)); } catch (_) {} } }

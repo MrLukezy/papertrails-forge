@@ -314,8 +314,11 @@ export function draw() {
 
   const y=safeTop+9;
   const bossActive=el('bossbar').classList.contains('on');
+  const intro=el('banner').classList.contains('intro');
+  if(intro)ctx.globalAlpha=0;
   drawHeader(ctx,W,safeTop,el,hit);
   if(!picking)drawControls(ctx,W,H,safeBottom,el,hit);
+  if(intro)ctx.globalAlpha=1;
 
   // ---- 地图 ----
   if (el('map').classList.contains('on') && mapCanvas) {
@@ -329,7 +332,7 @@ export function draw() {
   // ---- 横幅 / 提示 ----
   const reading=el('brief').classList.contains('on');
   if (!reading && el('banner').classList.contains('on')) {
-    const top = Math.min(H*.64,H-safeBottom-213);
+    const top = intro?Math.max(H*.12,safeTop+10):Math.min(H*.64,H-safeBottom-244);
     const grad=ctx.createLinearGradient(W*.1,0,W*.9,0);
     grad.addColorStop(0,'rgba(25,56,46,0)');
     grad.addColorStop(.17,'rgba(25,56,46,.88)');
@@ -346,14 +349,15 @@ export function draw() {
   const prompt = el('prompt'), hint=el('hint');
   const msg = prompt.classList.contains('on') ? prompt : hint.classList.contains('on') ? hint : null;
   if (msg && !reading) {
-    const lines = wrapText(msg.textContent,W-135,12).slice(0,2);
+    const hintWidth=intro?W-24:W-183;
+    const lines = wrapText(msg.textContent,hintWidth-16,12).slice(0,2);
     const sy = H-safeBottom-115-(lines.length-1)*17;
-    ctx.fillStyle='rgba(23,53,44,.86)';rr(12,sy,W-116,14+17*lines.length,12);ctx.fill();
-    lines.forEach((l,i)=>txt(l,(W-92)/2,sy+8+i*17,12,'#fff1c9','center'));
+    ctx.fillStyle='rgba(23,53,44,.86)';rr(12,sy,hintWidth,14+17*lines.length,12);ctx.fill();
+    lines.forEach((l,i)=>txt(l,12+hintWidth/2,sy+8+i*17,12,'#fff1c9','center'));
   }
 
   // ---- 场外目标指示 ----
-  if (el('pointer').classList.contains('on')) {
+  if (!intro && el('pointer').classList.contains('on')) {
     const p = el('pointer');
     const x=px(p.style.left)||W/2,y=Math.min(H-safeBottom-167,Math.max(safeTop+(bossActive?138:118),px(p.style.top)||H/2));
     const arrow = p.firstElementChild, cap = p.lastElementChild;
@@ -517,7 +521,11 @@ export function hitTest(x, y, ev) {
   for (let i = hits.length - 1; i >= 0; i--) {
     const h = hits[i];
     if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {
-      if (!h.consume) { hits = []; immediate = true; dirty(); h.e.dispatch('click', ev); }
+      if (!h.consume) {
+        // 弹窗点击立即清空旧热区。战斗键各自有冷却，同帧可以连按纸鹤和翻滚。
+        if(h.e.id!=='roll-btn'&&h.e.id!=='crane-btn'&&h.e.id!=='light-btn')hits=[];
+        immediate=true;dirty();h.e.dispatch('click',ev);
+      }
       else if(h.e.id==='title')h.e.dispatch('pointerdown',ev);
       return true;
     }

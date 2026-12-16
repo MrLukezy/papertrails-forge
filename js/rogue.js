@@ -213,7 +213,7 @@ export class Rogue {
     this.firstTrail = first;
     this.guide = first ? {name:'家书',x:g.player.x+Math.sin(a)*23,z:g.player.z+Math.cos(a)*23} : null;
     const start=this.exitPoint||g.player;
-    this.stele = { name:'石碑', x: start.x + Math.sin(a) * d, z: start.z + Math.cos(a) * d, t: 0 };
+    this.stele = { name:first?'钟楼':'石碑', x: start.x + Math.sin(a) * d, z: start.z + Math.cos(a) * d, t: 0 };
     if (g.buildStele) g.buildStele(this.stele);
   }
 
@@ -313,6 +313,7 @@ export class Rogue {
     if(!this.zoneIndex && n===this.zone.waves.length && !this.potions.heal){
       this.addPotion('heal');
     }
+    if(n===2 && !this.zoneIndex)g.setHint('拖动选方向 · 点翻滚穿过夹击');
     if(n===1) {
       g.lightCd=0;
       g.setHint('右下点「燃灯」 · 震退敌人，消除近身墨弹');
@@ -355,7 +356,8 @@ export class Rogue {
     g.bullets.clearInk();
     const a = Math.PI + (Math.random() - 0.5) * 0.55;
     const spec = this.zone.boss;
-    const hpMul = (1 + (g.loop - 1) * 0.45) * (1.39 + this.zoneIndex*.062);
+    if(!this.zoneIndex)g.sfx('bell');
+    const hpMul = (1 + (g.loop - 1) * 0.45) * this.zone.bossHpScale;
     this.pressX=g.player.x;this.pressZ=g.player.z;this.pressT=0;
     const rr = 6.4;
     let bx = g.player.x + Math.sin(a) * rr;
@@ -376,7 +378,7 @@ export class Rogue {
     g.enemies.push(boss);
     g.boss = boss;
     this.boss = boss;
-    g.banner(this.zone.bossName, this.zone.bossSub, 1.35);
+    g.banner(this.zone.bossName, this.zone.bossSub, this.zoneIndex?1.35:2.3);
     document.getElementById('hint').classList.remove('on');
     g.fx.wave(bx,bz,2.6,0xff692c);
     g.sfx('roar');
@@ -400,7 +402,10 @@ export class Rogue {
     if (g.retractArena) g.retractArena(cx, cz); // 镜头拉远 + 围墙缓缓撤下
     this.clearT = 1.05;
     g.player.hp = Math.min(this.stats.maxHp, g.player.hp + 2);
-    g.banner(this.zone.chapter + ' · 收复', '金箔入袋 · 纸灯回复 2 点生命', 1);
+    if(this.zoneIndex===0){
+      g.sfx('bell');
+      g.banner('钟声回来了','村子重新展开 · 小熊递来一封信',2.1);
+    }else g.banner(this.zone.chapter + ' · 收复', '金箔入袋 · 纸灯回复 2 点生命', 1);
   }
 
   // 结算完全由游戏时钟驱动。终章不发牌，避免弹窗盖住结局。
@@ -619,6 +624,8 @@ export class Rogue {
     if (m && (m.x-p.x)**2 + (m.z-p.z)**2 < 5**2) return;
     const npc=this.stop?.npc;
     if(npc && (npc.x-p.x)**2+(npc.z-p.z)**2<5**2) return;
+    const bridge=this.stop?.bridge;
+    if(bridge && Math.abs(p.z-bridge.z)<9 && Math.abs(p.x-bridge.x)<12)return;
     const house=this.stop?.shrine;
     if(house && (house.x-p.x)**2+(house.z-p.z)**2<5**2) return;
     // 后续折从上一个首领战场出发，先给玩家走出战场的时间。
@@ -640,7 +647,7 @@ export class Rogue {
     // 横向错开，近战先接触。不给第一封信和对话区域塞怪。
     const keepOut=(x,z)=>{
       const near=(pt,r)=>pt&&(pt.x-x)**2+(pt.z-z)**2<r*r;
-      return near(letter,LETTER_REST)||near(m,4)||near(s,6)||near(npc,4)||near(house,4)||blocked(x,z,TRAIL_SPACING);
+      return near(letter,LETTER_REST)||near(m,4)||near(s,6)||near(npc,4)||near(house,4)||near(bridge,7)||blocked(x,z,TRAIL_SPACING);
     };
     const slots=[0,-.43,.43,-.78,.78,-1.14,1.14,-1.62,1.62,-2.12,2.12,Math.PI];
     for(const offset of slots){
@@ -657,9 +664,10 @@ export class Rogue {
     for(const [i,{x,z}] of site.spawns.entries()){
       const kind=group[i],e=g.spawnEnemy(kind,x,z,true);
       e.wild=true;e.site=site;e.setLevel(lv);
+      if(opening)g.setHint('靠近自动攻击 · 点纸鹤追击');
       if(kind==='courier'){
         this.stop.hunted=true;
-        e.hp=e.maxHp=Math.round(e.maxHp*(this.firstTrail?1.5:2.25));
+        e.hp=e.maxHp=Math.round(e.maxHp*(this.firstTrail?1.04:2.25));
         e.rare=this.stop.rarity;e.name=RARE[e.rare];e.cool=.46;
         g.banner(e.name+'出没',['横移躲开扑击','从扇形墨弹间穿过','离开脚下的墨印'][e.rare],2.1);
         g.sfx('warn');
@@ -701,7 +709,7 @@ export class Rogue {
       const target=this.goal;
       if(!target) return '寻碑';
       const d=Math.ceil(Math.hypot(this.game.player.x-target.x,this.game.player.z-target.z));
-      return (target===this.stele?this.zone.name+'碑':target.name)+' · '+d+' 步';
+      return (target===this.stele&&!this.firstTrail?this.zone.name+'碑':target.name)+' · '+d+' 步';
     }
     if (this.stage === 'boss') return this.zone.chapter + ' · 墨主';
     if (this.stage === 'clear') return '领地正在消散…';
@@ -772,7 +780,7 @@ export class Rogue {
     if((this.stage==='boss'||this.stage==='waves') && g.enemies.some(e=>!e.dead)){
       if((p.x-this.pressX)**2+(p.z-this.pressZ)**2>2.3**2) {
         this.pressX=p.x; this.pressZ=p.z; this.pressT=0;
-      } else if((this.pressT+=dt) >= (this.stage==='boss'?1.15:1.85)) {
+      } else if((this.pressT+=dt) >= (this.zoneIndex===0?4.6:this.stage==='boss'?1.15:1.85)) {
         this.pressT=0;
         g.pools.spawn(p.x,p.z,this.stage==='boss'?2.9:2.55,1.95,'seal');
         g.sfx('warn');
@@ -816,7 +824,7 @@ export class Rogue {
             const we=g.spawnEnemy(kind,sx,sz,true);
             we.setLevel(this.waveLv);
             we.rewardScale=this.waveScale;
-            we.maxHp=we.hp=Math.max(2,Math.round(we.hp*(this.zoneIndex?.82:.72)));
+            we.maxHp=we.hp=Math.max(2,Math.round(we.hp*this.zone.waveHpScale));
           }
           this.spawnT=this.pending.length?this.waveGap+(group%4===3?.7:0)
             :(this.wave===this.zone.waves.length?2.6:2.2);

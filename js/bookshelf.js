@@ -146,9 +146,12 @@ export function openBook(g){
       scene.draw();
     },
     close(){
+      // 图集的所有权转给第一折，避免进场时再次绘制和上传。
+      const atlas={tex:scene.mats.card.map,uv:scene.uv};
       stop();scene.dispose();scene=null;
       document.body.classList.remove('in-book');
       if(cv)setTimeout(()=>{cv.width=cv.height=1;},220);
+      return atlas;
     }
   };
 }

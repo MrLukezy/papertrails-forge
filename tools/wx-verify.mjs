@@ -50,6 +50,10 @@ for (const m of raw.matchAll(/"__ptSnapPng(\d)":\{"data":"([A-Za-z0-9+/=]+)"/g))
   console.log('[wx-verify] snap', m[1], '->', file, fs.statSync(file).size, 'bytes');
   n++;
 }
-if (n !== 7) throw Error('本次自检未取得七张快照');
+if (n !== 8) throw Error('本次自检未取得八张快照');
+for (const [key,label] of [['__ptIntro','初灯运镜'],['__ptActions','纸鹤和翻滚'],['__ptBridge','纸桥展开']]){
+  if(get(key)!==build)throw Error('本次自检未完成'+label);
+  console.log('[wx-verify] PASS',label);
+}
 if(get('__ptRankDraw')!==build)throw Error('本次自检未完成好友榜共享画布绘制');
 console.log('[wx-verify] PASS',build);

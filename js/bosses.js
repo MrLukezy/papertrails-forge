@@ -10,7 +10,7 @@ const INK = '#2a2740';
 const BONE='#f1e4c6', GOLD='#d9a441';
 
 export const PATTERNS = {
-  slimeking: [['leap','fan','dash','ring'], ['dash','leap','press','double','fan','leap']],
+  slimeking: [['leap','fan','dash'], ['dash','leap','ring','fan']],
   mothqueen: [['dash','spiral'], ['spiral','dash','dash']],
   sporeking: [['fan','spores'], ['spores','press','fan']],
   lanternwraith: [['blink','dash'], ['blink','ring','dash']],
@@ -51,7 +51,7 @@ class BossBase {
 
   get ratio() { return this.hp / this.maxHp; }
   get atkDmg() {
-    if (this.sub === 'slimeking') return this.phase === 1 ? 2 : 3;
+    if (this.sub === 'slimeking') return this.phase === 1 ? 1 : 2;
     return this.phase === 1 ? Math.max(1,this.def.dmg-1) : this.def.dmg;
   }
   get cue() {
@@ -108,22 +108,15 @@ class BossBase {
     this.state = 'aim';
     this.stateT = this.wind = move === 'leap' ? 1.12 : move === 'dash' ? 0.82 : 0.75;
     if (this.sub === 'slimeking') {
-      if (move==='leap' && this.phase===2) {
-        // 惯性绕圈会被预判，落点在蓄力开始时锁定，仍可急停或反跑。
-        const p=g.player;
-        const dx=p.x-this.x+(p.x-(p.prevX??p.x))*g.leadScale;
-        const dz=p.z-this.z+(p.z-(p.prevZ??p.z))*g.leadScale;
-        angle=this.rot=Math.atan2(dx,dz);
-        distance=Math.hypot(dx,dz);
-      }
-      if (move==='leap') this.stateT=this.wind=this.phase===1?1.06:.93;
+      // 初灯只预告一次落点，翻滚或直接走开都来得及。
+      this.stateT=this.wind=move==='leap'?1.48:move==='dash'?1.25:1.02;
     }
     this.x0 = this.x;
     this.z0 = this.z;
     this.tx = this.x;
     this.tz = this.z;
     this.radius = this.r + 0.6;
-    if (this.sub==='slimeking' && move==='leap') this.radius=this.phase===1 ? 3.05 : 3.4;
+    if (this.sub==='slimeking' && move==='leap') this.radius=this.phase===1 ? 2.38 : 2.7;
     if (move === 'dash' || move === 'leap' || move === 'blink') {
       const len = move === 'dash' ? Math.min(13, distance + 3.2) : Math.min(10, distance);
       const side = move === 'blink' ? 3.7 * (this.index % 2 ? 1 : -1) : 0;
@@ -167,7 +160,7 @@ class BossBase {
     if(this.sub==='originink' && move==='press')this.ring(g,12,4.5,this.rot,2);
     if(move==='leap'||move==='blink')g.sparks.burst(this.tx,this.tz,0xff9946,0,true);
     this.state = 'tired';
-    this.stateT = this.sub==='slimeking' ? (hard?.48:.7) : (hard?.76:1.05);
+    this.stateT = this.sub==='slimeking' ? (hard?1.22:1.63) : (hard?.76:1.05);
     if (move === 'dash') {
       this.state = 'charge';
       this.stateT = this.duration = Math.max(0.28, Math.hypot(this.tx-this.x,this.tz-this.z) / 18);
@@ -184,18 +177,17 @@ class BossBase {
     } else if (move === 'leap' || move === 'blink') {
       this.x = this.tx; this.z = this.tz;
       if (Math.hypot(g.player.x-this.x, g.player.z-this.z) < this.radius) g.hurtPlayer(this.atkDmg, 'smash');
-      this.ring(g, hard ? 10 : 7, 4.3, this.rot + 0.35);
-      if (hard && this.sub==='slimeking') g.pools.spawn(this.x,this.z,2.55,3.8,'ink');
+      if(this.sub!=='slimeking')this.ring(g, hard ? 10 : 7, 4.3, this.rot + 0.35);
       g.fx.wave(this.x,this.z,this.radius,0xff5843);
       g.sfx('slam');
       g.shake(0.34);
       g.confetti.burst(this.x, 0.4, this.z, 20, [INK, GOLD, BONE], 6);
       g.sfx('ring');
     } else if (move === 'fan') {
-      const count = hard ? 7 : 5;
+      const count = this.sub==='slimeking'?3:hard ? 7 : 5;
       for (let i = 0; i < count; i++) {
         const a = this.rot + (i - (count-1)/2) * 0.205;
-        g.bullets.fireInk(this.x, 0.7, this.z, Math.sin(a), Math.cos(a), hard ? 7.3 : 6);
+        g.bullets.fireInk(this.x, 0.7, this.z, Math.sin(a), Math.cos(a), this.sub==='slimeking'?4.5:hard ? 7.3 : 6);
       }
       g.sfx('spit');
     } else if (move === 'pack' || move === 'call') {
@@ -206,7 +198,8 @@ class BossBase {
       this.ring(g, n + 3, 4, this.rot - 0.24, 2);
       g.sfx('ring');
     } else if (move === 'double' || move === 'ring') {
-      this.ring(g, n, 5.8);
+      if(this.sub==='slimeking')this.ring(g,6,3.7);
+      else this.ring(g, n, 5.8);
       if (move === 'double') this.ring(g, n - 2, 3.45, this.rot + 0.37);
       g.sfx('ring');
     }
@@ -231,7 +224,7 @@ class BossBase {
       this.state = 'roar';
       this.stateT = 0.9;
       g.onBossPhase(phase);
-      if (this.sub === 'slimeking') this.summon(g, 'slime', 3, 3);
+      if (this.sub === 'slimeking') this.summon(g, 'slime', 1, 3);
       if (this.sub === 'mothqueen') this.summon(g, 'moth', 2, 3);
     }
     breakGuard(g,this);
@@ -302,7 +295,7 @@ class BossBase {
         if (this.stateT <= 0) {
           this.broken=false;
           this.state = 'chase';
-          this.stateT = this.sub==='slimeking' ? (this.phase===1?.7:.42) : (this.phase===1?1.15:.63);
+          this.stateT = this.sub==='slimeking' ? (this.phase===1?1.22:.96) : (this.phase===1?1.15:.63);
         }
         break;
     }
@@ -315,6 +308,10 @@ class BossBase {
     this.inkMat.color.setScalar(1 + this.hitT * 22);
     this.group.position.set(this.x, this.y, this.z);
     this.group.rotation.y = this.rot;
+    if(this.sub==='slimeking' && this.state==='entry'){
+      const open=clamp((this.t-.08)/.68,0,1);
+      scale=Math.max(.01,open*open*(3-2*open));
+    }
     this.group.scale.set(scale*(1-squash*0.5),scale*(1+squash),scale*(1-squash*0.5));
   }
 }
@@ -346,7 +343,7 @@ export function makeBoss(kind,x,z,loop=1,lv=10){
 }
 
 export const BOSS_NAMES = {
-  slimeking: '墨团巨像', mothqueen: '纸蛾母', sporeking: '墨菇王', lanternwraith: '灯影', inkbeast: '墨染巨兽',
+  slimeking: '发条守钟熊', mothqueen: '纸蛾母', sporeking: '墨菇王', lanternwraith: '灯影', inkbeast: '墨染巨兽',
   paperwolf: '纸狼', inkserpent: '墨蛟', lanternking: '灯王', snowwitch: '雪巫', originink: '墨源',
 };
 

@@ -571,17 +571,22 @@
       /* 与微信共用战斗面板，DOM 按钮仅承担点击与辅助功能。 */
       #panel-top,#panel-bottom {position:fixed;left:0;width:100%;height:160px;box-sizing:content-box;pointer-events:none;z-index:5}
       #panel-top {top:0;padding-top:env(safe-area-inset-top)}
-      #panel-bottom {bottom:0;padding-bottom:env(safe-area-inset-bottom)}
-      #hud-left,#bossbar,#bossbar.on,#potions,#light-btn,#pause-btn,#chain {opacity:0}
+      #panel-bottom {height:232px;bottom:0;padding-bottom:env(safe-area-inset-bottom)}
+      #hud-left,#bossbar,#bossbar.on,#potions,#light-btn,#roll-btn,#crane-btn,#pause-btn,#chain {opacity:0}
       #hud-left {height:52px;overflow:hidden}
       #bossbar {top:calc(70px + env(safe-area-inset-top));height:41px}
-      #light-btn,#pause-btn,#potions .pot {position:fixed;right:auto;bottom:auto;border:0;pointer-events:auto;z-index:7;touch-action:manipulation}
-      #light-btn {border-radius:50%}
-      .picking #light-btn,.picking #potions,.picking #stickZone,.picking #pointer {display:none}
+      #light-btn,#roll-btn,#crane-btn,#pause-btn,#potions .pot {position:fixed;right:auto;bottom:auto;border:0;pointer-events:auto;z-index:7;touch-action:manipulation}
+      #light-btn,#roll-btn,#crane-btn {border-radius:50%}
+      .reading #roll-btn,.picking #roll-btn,.picking #crane-btn,.picking #light-btn,.picking #potions,.picking #stickZone,.picking #pointer {display:none}
       #build {background:transparent;border:0;box-shadow:none;color:#fffbe3;text-shadow:0 1px 3px #183e31;left:14px;bottom:calc(12px + var(--safe-b));transform:none;opacity:.8;font-size:11px}
-      #hint,#prompt {bottom:calc(83px + var(--safe-b));left:12px;right:auto;transform:none;box-sizing:border-box;width:fit-content;max-width:calc(100vw - 114px);padding:6px 12px;background:#163c36dd;color:#fff3ce;line-height:1.45;font-size:12px;letter-spacing:.02em;text-shadow:none;border-radius:14px;transition:opacity .22s}
+      #hint,#prompt {bottom:calc(83px + var(--safe-b));left:12px;right:auto;transform:none;box-sizing:border-box;width:fit-content;max-width:calc(100vw - 184px);padding:6px 10px;background:#163c36dd;color:#fff3ce;line-height:1.45;font-size:12px;letter-spacing:.02em;text-shadow:none;border-radius:14px;transition:opacity .22s}
       #prompt.on + #hint {opacity:0}
       #banner {top: min(64vh,calc(100vh - 230px - var(--safe-b)));width:max-content;max-width:95%;margin:auto;padding:9px 27px;color:#fff2cb;background:linear-gradient(95deg,transparent,#193f3bd4 20%,#193f3be8 80%,transparent);clip-path:polygon(0 6%,80% 0,100% 9%,96% 45%,100% 96%,39% 100%,0 91%,4% 45%)}
+      .intro #panel-top,.intro #panel-bottom,.intro #pointer {opacity:0}
+      .intro #hint {left:50%;transform:translateX(-50%);max-width:95%;white-space:nowrap}
+      .intro #banner {top:max(12vh, 70px)}
+      #banner:not(.on) {transition:none}
+      .intro #route-btn,.intro #pause-btn {pointer-events:none}
       #banner p {text-shadow:0 1px 2px #163229}
       #banner-title {font-size:21px;letter-spacing:.14em}
       #banner-sub {color:#ffe3a5;font-size:12px}
@@ -690,6 +695,8 @@
     <div id="hint" class="hud"></div>
 
     <div id="chain" class="hud"></div>
+    <button id="roll-btn" type="button" aria-label="翻滚闪避" title="翻滚 J"></button>
+    <button id="crane-btn" type="button" aria-label="放出追踪纸鹤" title="纸鹤 K"></button>
     <button id="light-btn" type="button" aria-label="燃灯，清除近身墨弹">燃灯</button>
     <button id="pause-btn" type="button">暂停</button>
     <div id="title" class="card">

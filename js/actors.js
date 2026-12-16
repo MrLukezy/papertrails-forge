@@ -656,13 +656,16 @@ export class Enemy {
       }else if(this.recover>0){
         this.recover-=dt;sy=.78;
       }else{
-        const flank=this.inView&&d<5.7&&d>2;
+        // 首折收尾时，最后一只草螳不再和绕场的旅人同向兜圈。
+        const alone=game.rogue.zoneIndex===0 && game.rogue.stage==='waves' &&
+          !game.rogue.pending.length && game.enemies.length===1 && this.age>6;
+        const flank=!alone && this.inView&&d<5.7&&d>2;
         const along=flank?.64:1,across=flank?side*.77:0;
         this.x+=(ux*along-uz*across)*this.def.speed*dt;
         this.z+=(uz*along+ux*across)*this.def.speed*dt;
         face-=across*.47;
         y=.045+.06*Math.abs(Math.sin(this.t*12));
-        if(this.inView&&d<4.1&&d>1.25&&(this.cool-=dt)<=0){
+        if(!alone && this.inView&&d<4.1&&d>1.25&&(this.cool-=dt)<=0){
           this.rushT=.64;this.rushAngle=Math.atan2(ux,uz);this.cool=1.85;
           game.fx.add(15,this.x+ux*1.75,.13,this.z+uz*1.75,1.45,3.6,0xff7629,.64,this.rushAngle-1.57,true,.93);
         }

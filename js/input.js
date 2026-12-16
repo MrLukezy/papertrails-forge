@@ -1,7 +1,7 @@
 import { initRanks } from './rank.js';
 // 输入绑定 + 视角/昼夜/音乐/灯笼开关 + 房子搜刮交互。
 import { initJournal } from './journal.js';
-import { chooseStop } from './expedition.js';
+import { chooseStop,FOLD_SECONDS } from './expedition.js';
 import { drawBrief } from './panel.js';
 import { clamp } from './util.js';
 import { rollItem } from './gear.js';
@@ -46,6 +46,8 @@ export function bindInput(g) {
     }
     if (k === 'p' || (k === 'escape' && !g.mapOn)) { g.togglePause(); return; }
     if (g.state === 'pause') return;
+    if (k==='j') { g.rollPaper();return; }
+    if (k==='k') { g.sendCranes();return; }
     if (k === ' ') {
       e.preventDefault();
       if (!lootHouse(g)) g.releaseLight();
@@ -75,6 +77,8 @@ export function bindInput(g) {
     if (g.hidden) hide();
     else g.invalidated = true;
   });
+  $('roll-btn').addEventListener('click',()=>g.rollPaper());
+  $('crane-btn').addEventListener('click',()=>g.sendCranes());
   $('light-btn').addEventListener('click', () => g.releaseLight());
   $('pause-btn').addEventListener('click', () => g.togglePause());
   $('resume-btn').addEventListener('click', () => g.togglePause());
@@ -167,22 +171,25 @@ export function scanHouse(g) {
   g.nearHouse=npc?null:best;
   g.nearNpc=npc;
   const el=$('brief'),btn=$('loot-btn'),alt=$('talk-alt');
+  const bridge=s?.bridge;
+  g.atBridge=!!(g.state==='play' && r.stage==='explore' && bridge && !bridge.open &&
+    Math.abs(p.x-bridge.x)<5 && Math.abs(p.z-bridge.z)<6);
   g.atStone=!!(g.state==='play' && r.stage==='explore' && r.stele && Math.hypot(p.x-r.stele.x,p.z-r.stele.z)<3.6);
   g.letterReward=!!(g.state==='play'&&r.stage==='explore'&&r.unread.length&&!r.guard&&!npc&&!best&&r.stop?.depart);
-  const mode=g.letterReward?'sign':g.atStone?'sign':npc?'talk':best?'house':(g.state==='play' && $('letter').classList.contains('on'))?'letter':'';
-  const title=g.letterReward?r.unread[0].chapter+' · 家书落在你手心':g.atStone?r.zone.chapter+' · '+r.zone.bossName:npc?npc.name+(npc.delivery?' · 异兽来信':' · 驿路奇遇'):best?(best.name||'驿舍')+' · 选一处搜寻':
+  const mode=g.atBridge?'sign':g.letterReward?'sign':g.atStone?'sign':npc?'talk':best?'house':(g.state==='play' && $('letter').classList.contains('on'))?'letter':'';
+  const title=g.atBridge?'河岸 · 一座折起来的桥':g.letterReward?r.unread[0].chapter+' · 家书落在你手心':g.atStone?r.zone.chapter+' · '+r.zone.bossName:npc?npc.name+(npc.delivery?' · 异兽来信':' · 驿路奇遇'):best?(best.name||'驿舍')+' · 选一处搜寻':
     mode?$('letter-meta').textContent:'';
-  const body=g.letterReward?'可继续探索，稍后从行程拆信。':g.atStone?'唤醒墨主将升起结界，可稍后回来。':npc?npc.ask:best?'柜里有药香，桌上压着一封信。':mode?$('letter-body').textContent:'';
+  const body=g.atBridge?'让灯光沿折痕铺向对岸。':g.letterReward?'可继续探索，稍后从行程拆信。':g.atStone?(r.firstTrail?'赶走墨怪，帮守钟熊拧紧发条。':'唤醒墨主将升起结界，可稍后回来。'):npc?npc.ask:best?'柜里有药香，桌上压着一封信。':mode?$('letter-body').textContent:'';
   const key=mode?mode+title+body+window.innerWidth+','+window.innerHeight:'';
   if(g.briefKey===key)return;
   g.briefKey=key;
   Object.assign(el.dataset,{mode,title,body});
   el.classList.toggle('on',!!mode);
   document.body.classList.toggle('reading',!!mode);
-  btn.classList.toggle('on',!!npc||!!best||g.atStone||g.letterReward);
+  btn.classList.toggle('on',!!npc||!!best||g.atBridge||g.atStone||g.letterReward);
   alt.classList.toggle('on',!!npc||!!best);
   if(!mode)return;
-  btn.textContent=g.letterReward?'拆信选牌':g.atStone?'唤醒墨主':npc?npc.a:'开药柜';
+  btn.textContent=g.atBridge?'展开纸桥':g.letterReward?'拆信选牌':g.atStone?(r.firstTrail?'敲响钟楼':'唤醒墨主'):npc?npc.a:'开药柜';
   alt.textContent=npc?npc.b:best?'读旧信':'';
   if(window.__PT_MOBILE__)return;
   const w=window.innerWidth,dpr=Math.min(2,window.devicePixelRatio||1);
@@ -196,6 +203,18 @@ export function scanHouse(g) {
 }
 
 export function lootHouse(g,mail=false) {
+  if(g.atBridge){
+    const b=g.world.local?.bridge,p=g.player;
+    if(!b||b.open||g.state!=='play'||g.rogue.stage!=='explore'||Math.abs(p.x-b.x)>=5||Math.abs(p.z-b.z)>=6)return false;
+    b.open=true;b.opening=FOLD_SECONDS;
+    p.hp=Math.min(g.rogue.stats.maxHp,p.hp+1);
+    g.sfx('bell');
+    g.fx.wave(b.x,b.z+2.5,2.4,0xffc451);
+    g.confetti.burst(b.x,.7,b.z+2.5,18,['#ffecc9','#ff9933','#ffffcf'],4);
+    g.showLetter('河那头，守钟熊还在等我。哥，听见钟声，大家就能回家了。','阿笺 · 留在桥上的字');
+    g.scanHouse();g.updateHud();
+    return true;
+  }
   if(g.letterReward){g.rogue.readReward();return true;}
   if(g.atStone && g.rogue.stele && Math.hypot(g.player.x-g.rogue.stele.x,g.player.z-g.rogue.stele.z)<3.6)return g.rogue.activateStele();
   if(g.nearNpc) { chooseStop(g.rogue,false); return true; }

@@ -6,6 +6,7 @@ import { clamp, TAU } from './util.js';
 import { BIOMES } from './world.js';
 import { PATHS, points } from './upgrades.js';
 import { ZONES } from './zones.js';
+import { ROLL_CD,CRANE_CD } from './actions.js';
 import { drawHeader, drawControls } from './panel.js';
 import { POTIONS } from './gear.js';
 
@@ -38,7 +39,7 @@ function makeWebPanels(g){
     bottom=parseFloat(getComputedStyle(foot).paddingBottom)||0;
     const scale=Math.min(2,window.devicePixelRatio||1);
     for(const cv of [head,foot]) {
-      cv.width=Math.round(w*scale);cv.height=Math.round(160*scale);
+      cv.width=Math.round(w*scale);cv.height=Math.round((cv===foot?232:160)*scale);
       cv.getContext('2d').setTransform(scale,0,0,scale,0,0);
     }
     headerKey=controlsKey='';
@@ -54,11 +55,11 @@ function makeWebPanels(g){
       drawHeader(c,w,0,$,(b,x,y,bw,bh)=>bind(b,x,y+top,bw,bh));
       headerKey=k;
     }
-    const ck=[Math.ceil(g.lightCd*4),r.potions.heal,r.potions.swift,r.potions.fury,Math.ceil(r.buffs.fury),Math.ceil(r.buffs.swift)].join('|');
+    const ck=[$('brief').className,Math.ceil(g.rollCd*4),Math.ceil(g.craneCd*4),Math.ceil(g.lightCd*4),r.potions.heal,r.potions.swift,r.potions.fury,Math.ceil(r.buffs.fury),Math.ceil(r.buffs.swift)].join('|');
     if (controlsKey!==ck){
       const c=foot.getContext('2d');
-      c.clearRect(0,0,w,160);
-      drawControls(c,w,160,0,$,(b,x,y,bw,bh)=>bind(b,x,y+h-160-bottom,bw,bh));
+      c.clearRect(0,0,w,232);
+      drawControls(c,w,232,0,$,(b,x,y,bw,bh)=>bind(b,x,y+h-232-bottom,bw,bh));
       controlsKey=ck;
     }
   };
@@ -69,6 +70,12 @@ function makeWebPanels(g){
 export function updateHud(g) {
   if (!g.rogue) return; // 构造函数里 Rogue 还没挂上
   const st = g.rogue.stats;
+  for(const [id,seconds,total] of [['roll-btn',g.rollCd||0,ROLL_CD],['crane-btn',g.craneCd||0,CRANE_CD]]){
+    const button=$(id), ticks=Math.ceil(seconds*4);
+    button.textContent=ticks?String(Math.ceil(seconds)):'';
+    button.classList.toggle('cool',ticks>0);
+    button.style.setProperty('--ready',String(1-ticks/(4*total)));
+  }
   const cd=Math.ceil(g.lightCd);
   const skill=$('light-btn');
   const label = cd ? String(cd) : '燃灯';

@@ -67,7 +67,7 @@ export function restorePage(g, data) {
   if(path?.regions?.length===zoneIndex+1 && path.regions.every((s,i)=>s?.index===i && s.dens && s.stele && s.start)){
     g.player.x=path.x;g.player.z=path.z;g.camLook.set(path.x,.6,path.z);
     for(const s of path.regions){
-      s.landmarks=[s.start,s.letter,s.npc,s.shop,s.shrine,s.stele].filter(Boolean);
+      s.landmarks=[s.start,s.letter,s.npc,s.shop,s.shrine,s.bridge,s.stele].filter(Boolean);
       g.world.register(s,ZONES[s.index]);
     }
     const s=path.regions[zoneIndex];

@@ -257,6 +257,15 @@ try {
     },bottom);
     assert.deepEqual(light,[1,10,0,true]);
     await snap('seal',196);
+    const active=await page.evaluate(b=>{
+      const g=pt.game(),p=g.player;
+      const e=g.spawnEnemy('slime',p.x,p.z-2,true);e.age=1;
+      tap(innerWidth-55,innerHeight-b-197);
+      tap(innerWidth-130,innerHeight-b-117);
+      return [!!g.intro,g.rollCd>0,g.craneCd>0,g.flight?.length];
+    },bottom);
+    assert.deepEqual(active,[false,true,true,3]);
+    await snap('actions',150);
     await page.evaluate(()=>{send('End',150,370);events.Hide();events.Show();});
     await snap('pause');
     assert.equal(await state(),'pause');
@@ -280,6 +289,11 @@ try {
     await snap('workshop',780);
     await page.evaluate(b=>tap(58,innerHeight-b-115),bottom);
     assert.ok(await page.evaluate(()=>pt.game().rogue.stop.shrine.looted && pt.game().rogue.clues===1));
+    await page.evaluate(()=>{const b=pt.game().rogue.stop.bridge;pt.teleport(b.x,b.z+4);});
+    await snap('bridge',560);
+    await page.evaluate(b=>tap(82,innerHeight-b-115),bottom);
+    await snap('cross',820);
+    assert.equal(await page.evaluate(()=>pt.game().rogue.stop.bridge.open),true);
     await page.evaluate(()=>{const p=pt.game().rogue.guide;pt.teleport(p.x,p.z);});
     await page.waitForFunction(()=>pt.state().state==='pick');
     await snap('pick');

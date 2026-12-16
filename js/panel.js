@@ -202,6 +202,30 @@ function bottle(c,kind,x,y,empty) {
   disc(c,-4,-2,1.35,'white');c.restore();
 }
 
+function action(c,button,x,y,name,bird,bind){
+  const ready=!button.classList.contains('cool');
+  disc(c,x,y+3,29,'#633522');
+  disc(c,x,y,29,ink);
+  arc(c,x,y,27,'#866949',2.6);
+  arc(c,x,y,27,ready?gold:'#fff0b9',2.6,Number(button.style.getPropertyValue('--ready')));
+  disc(c,x,y,23,bird?'#247c80':'#965129');
+  if(!ready){
+    disc(c,x,y,23,'#112e32bd');
+    text(c,button.textContent,x,y-4,17,cream,'center');
+  }else if(bird){
+    poly(c,cream,x-18,y-14,x-5,y-8,x+13,y-17,x+8,y-2,x-1,y+5);
+    poly(c,gold,x-9,y+2,x+14,y-11,x+8,y,x+1,y+6);
+    poly(c,'#fffcde',x+1,y+6,x+12,y-7,x+19,y-4,x+12,y-3);
+  }else{
+    c.beginPath();c.arc(x,y-4,11,.7,5.7);c.strokeStyle=cream;c.lineWidth=3;c.stroke();
+    poly(c,gold,x+2,y-11,x+14,y-4,x+12,y-17);
+    poly(c,cream,x-6,y-2,x+4,y-9,x,y-3,x+7,y-5,x-3,y+2,x,y-3);
+  }
+  pill(c,x-20,y+9,40,17,ink);
+  text(c,name,x,y+18,11.5,cream,'center');
+  bind(button,x-30,y-30,60,60);
+}
+
 export function drawControls(c,w,h,bottom,el,bind) {
   c.save();
   const base=h-bottom-43;
@@ -224,6 +248,8 @@ export function drawControls(c,w,h,bottom,el,bind) {
   pill(c,x-24,y+15,48,19,ready?'#8a321c':shadow);
   text(c,'燃 灯',x,y+25,12,cream,'center');
   bind(light,x-38,y-38,76,76);
+  action(c,el('crane-btn'),x,y-74,'纸鹤',true,bind);
+  if(!el('brief').classList.contains('on'))action(c,el('roll-btn'),x-75,y+6,'翻滚',false,bind);
   let i=0;
   for(const kind of ['heal','swift','fury']) {
     const b=el('pot-'+kind),cx=w-146+56*i++,active=b.classList.contains('active');

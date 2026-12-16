@@ -4,7 +4,7 @@ import puppeteer from 'puppeteer-core';
 const URL = process.argv[2] || 'http://127.0.0.1:8806/?test=1';
 const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const EXPECT = [
-  ['meadow', '墨团巨像'],
+  ['meadow', '发条守钟熊'],
   ['forest', '纸蛾母'],
   ['desert', '墨菇王'],
   ['snow', '灯影'],

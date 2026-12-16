@@ -73,7 +73,7 @@ try{
       const region=[i],h=habitat(i);
       const title=z.name+' · '+weather;
       const mid=photo('land'+i,land(i),1.68);
-      const b=makeBoss(z.boss,0,0,1.39+i*.062,z.lv);
+      const b=makeBoss(z.boss,0,0,z.bossHpScale,z.lv);
       const bid=photo('boss'+i,b.group.userData.body.geometry,.6);
       const waves=z.waves.map((w,j)=>z.forms[j]+' '+waveCount(w)+' 只　'+KINDS.map((k,m)=>FORMS[i][m]+' '+w[k]).join(' · '));
       add('十折故事',z.name,z.sub+' · '+weather,mid,{章节:z.story,驿客:who,地貌:habitats[h],地标:landmark,区域首领:z.bossName,战场边界:barriers[i],驻地首领:dens[i],生灵:list(i),三波敌阵:waves,场地效果:z.field||'常规',主题色:z.accent,地图标识:z.key},region);
@@ -98,7 +98,7 @@ try{
       const cat=/tree|blossom|pine|bush|flower|tuft|cactus|reed|mushroom|log/.test(id)?'植物':'场景物件';
       add(cat,meshNames[id],where.length?where.map(i=>zones[i]).join(' · '):'备用素材',photo('p'+id,build()),{标识:id,生成权重:weights,碰撞半径:COLLIDE[id]||0,...(id==='reed'?{湿地优先概率:.44}:{}),...(['house','windmill'].includes(id)?{最小建筑间距:30,地标留白:28}:{})},where);
     }
-    add('系统配置','怪群与队形','野外遭遇与三波敌阵','mob0-3',{遭遇上限:TRAIL_ENCOUNTERS,行进间隔:'实际移动 8 至 11 秒，停步不计时，已清地点 16 步内不再刷新',队形:'开场一只。后续最多一队，常规 3 至 5 只，地形受限时最少两只',安全区:'家书 9 步，石碑 10 步，驿客与驿舍 5 步。领地首领单独出战',围圈:'每组一到两只，每四组另留 0.7 秒，末波清场后 2.6 秒触发墨主',各折同屏上限:ZONES.map((z,i)=>[z.name,...z.waves.map((_,j)=>waveLimit(i,j+1,false))]),低档上限:12,重燃:'保留构筑时从当前波次重新开始',草甸:'三波各 8、9、11 只，第二、三波前各回复一点。第三波前若没有回复药则补一瓶，挑战墨主时回满生命',波次生命:'第一折按基础生命 72%，后续按 82%',队伍奖励:'护卫经验与掉落系数 0.4，单次经验至少 1 点。波次按该波总预算分配经验与掉落。'});
+    add('系统配置','怪群与队形','野外遭遇与三波敌阵','mob0-3',{遭遇上限:TRAIL_ENCOUNTERS,行进间隔:'实际移动 8 至 11 秒，停步不计时，已清地点 16 步内不再刷新',队形:'开场一只。后续最多一队，常规 3 至 5 只，地形受限时最少两只',安全区:'家书 9 步，石碑 10 步，驿客与驿舍 5 步。领地首领单独出战',围圈:'每组一到两只，每四组另留 0.7 秒，末波清场后 2.6 秒触发墨主',各折同屏上限:ZONES.map((z,i)=>[z.name,...z.waves.map((_,j)=>waveLimit(i,j+1,false))]),低档上限:12,重燃:'保留构筑时从当前波次重新开始',草甸:'三波各 5、6、8 只，第二、三波前各回复一点。第三波前若没有回复药则补一瓶，挑战墨主时回满生命',波次生命:'第一折按基础生命 57%，后续按 82%',队伍奖励:'护卫经验与掉落系数 0.4，单次经验至少 1 点。波次按该波总预算分配经验与掉落。'});
     RARE.forEach((name,k)=>add('墨怪与异兽',name,['直线疾扑','扇形弹幕','落印震地'][k],photo('envoy'+k,courierGeometry(k)),{...ENEMY.courier,遗物:'在草甸、花林、镜雪岭捎来下一折的信',来信:parcels[k][0],交还原信:parcels[k][1],读出暗字:parcels[k][2]}));
     const initial=baseStats();applyPaths(initial,{});applyGrowth(initial,{},1);
     const hero=photo('hero',makePlayer(),.7);

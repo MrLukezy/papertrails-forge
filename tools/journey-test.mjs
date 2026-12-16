@@ -53,12 +53,12 @@ try {
         if (r.stage==='explore') {
           if(r.unread.length){r.readReward();continue;}
           if(g.atStone){g.lootHouse();g.step(1/24);continue;}
-          if(g.nearNpc)g.lootHouse();
+          if(g.nearNpc || g.atBridge)g.lootHouse();
           if(g.nearHouse)g.lootHouse();
           if(r.stop?.hunted && lastRare!==r.stop){rare++;lastRare=r.stop;}
           // 灯路图把驿舍列为主线上的一站：主线指向石碑时顺路搜一次，再去唤醒墨主。
           const shrine=r.stop?.shrine;
-          const goal=r.goal===r.stele && shrine && !shrine.looted ? shrine : r.goal;
+          const goal=(r.goal===r.stele || r.goal===r.stop?.bridge) && shrine && !shrine.looted ? shrine : r.goal;
           const a = Math.atan2(goal.x-p.x, goal.z-p.z) + 0.13*Math.sin(g.time*3);
           pt.move(Math.sin(a),Math.cos(a));
         } else if (r.arena) {
@@ -100,7 +100,8 @@ try {
         g.step(1/24);
       }
       const near=g.world.list.flatMap(t=>t.colliders).filter(c=>Math.hypot(c.x-g.player.x,c.z-g.player.z)<2.6);
-      const stalled=g.state==='win'?null:{time:g.time,target:[r.goal?.x,r.goal?.z],near};
+      const stalled=g.state==='win'?null:{time:g.time,target:[r.goal?.x,r.goal?.z],near,range:r.stats.range,
+        enemies:g.enemies.map(e=>[e.kind,e.hp,e.targetable,Math.hypot(e.x-g.player.x,e.z-g.player.z)])};
       return {route,stalled,rare,location:r.progress,pos:[g.player.x,g.player.z],seals,defeats,state:g.state,zone:r.zone.name,firstPick,deaths,maxEnemies,maxInk,pages,build:r.taken};
     },Number(route));
     console.log(JSON.stringify(summary));

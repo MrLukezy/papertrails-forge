@@ -1,5 +1,6 @@
 // 连续纸面与分块植被。地面覆盖整个视锥，探索半径只用于地图与立牌。
 import { makeSheet, moveSheet } from './landscape.js';
+import { FadedProps, propOpacity, propTilt } from './prop-visibility.js';
 import * as THREE from 'three';
 import { PLAYER, TILE, R_REVEAL, R_PRESENT, MAX_TILES, SEED } from './config.js';
 import { hash2, fbm, clamp, rng } from './util.js';
@@ -161,12 +162,12 @@ export const GEO = {
     ]),
 };
 const KIND_NAMES = Object.keys(GEO);
-const KIND_CAP = { pine: 480, tree: 480, blossom: 480, snowpine: 480 };
+const TREES = new Set(['pine', 'tree', 'blossom', 'snowpine']);
 const CAP = 256;
 // 树/花树/松/雪松不挡路（用户要求）；房子/风车/石头等保留碰撞
 export const COLLIDE = { house: 0.95, windmill: 0.7, rock: 0.42, cactus: 0.3, snowman: 0.36, log: 0.45, lantern: 0.14, sign: 0.14 };
 
-// 立牌高度 / 冠幅：用来判断「这棵树是否挡住相机到玩家/怪物的视线」，挡住就变半透明
+// 所有可能遮挡玩家或首领的立牌都按高度计算透明度，地表小装饰保持实色。
 const PROP_H = { tree: 2.3, blossom: 2.3, pine: 2.7, snowpine: 2.7, house: 2.1, windmill: 3.3, bush: 1.1, cactus: 1.7, snowman: 1.6, mushroom: 0.9, log: 0.8, reed: 1.3, lantern: 1.5, sign: 1.4, rock: 0.9 };
 export const TABLE = [
   [['tree', 2.8], ['pine', 1.3], ['bush', 1.6], ['flower', 3], ['flower2', 1.6], ['tuft', 2.6], ['rock', 1], ['lantern', 0.4], ['mushroom', 0.5]],
@@ -191,6 +192,23 @@ export function buildingAt(tx,tz,stop){
     for(const p of stop.crane.trail)if((p.x-x)**2+(p.z-z)**2<10**2)return null;
   }
   return hash2(gx,gz,SEED+83)<.8?'house':'windmill';
+}
+
+// 沿用原来四个摆放位的二分插入顺序。随机比较器交给 Array.sort 时，
+// 引擎优化前后调用次数可能不同，折返重建同一块地就会抽到另一种物件。
+function propSlots(r) {
+  const slots = [0, 1, 2, 3];
+  for (let i = 1; i < slots.length; i++) {
+    let lo = 0, hi = i;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (r() < .5) hi = mid;
+      else lo = mid + 1;
+    }
+    for (let j = i; j > lo; j--) slots[j] = slots[j - 1];
+    slots[lo] = i;
+  }
+  return slots;
 }
 
 function pick(table, r) {
@@ -234,12 +252,13 @@ export class World {
     this.shade = [];
     this.page.name = 'page';
 
-    // 立牌：每种一个 InstancedMesh，挡住视野时沿折痕收起
+    // 立牌按种类合批，可遮挡视线的物件另备少量半透明实例。
     this.propMesh = {};
+    this.faded = {};
     const pmat = paperMat();
     const crown=pmat.clone();crown.flatShading=false;
     for (const k of KIND_NAMES) {
-      const cap = KIND_CAP[k] || CAP;
+      const cap = TREES.has(k) ? 480 : CAP;
       const geo=GEO[k]();
       const leaves=k==='tree'||k==='blossom'||k==='bush';
       if(leaves){
@@ -258,6 +277,7 @@ export class World {
       im.frustumCulled = false;
       scene.add(im);
       this.propMesh[k] = im;
+      if (PROP_H[k]) this.faded[k] = new FadedProps(scene, im);
     }
     this.propCount = new Array(KIND_NAMES.length).fill(0);
     this.kindIndex = Object.fromEntries(KIND_NAMES.map((k, i) => [k, i]));
@@ -286,6 +306,7 @@ export class World {
   register(s,zone){
     const i=s.index;
     const rec={stop:s,zone,border:s.start.z+10,color:new THREE.Color(['#94c878','#6fa68a','#f1ca80','#d1e5fc','#ffcade'][zone.biome]).lerp(_c.set(zone.accent),.29)};
+    if(s.bridge)rec.color.set('#bfba7d');
     this.regions[i]=rec;
     if(!this.local||i===0)this.local=s;
     // 新解锁区域可能已在旧战场远景缓存中。只刷新边界以北的未进入地块。
@@ -333,6 +354,10 @@ export class World {
     this.explored.clear();
     this.exploredCount = 0;
     for (const k of KIND_NAMES) this.propMesh[k].count = 0;
+    for (const k in this.faded) {
+      this.faded[k].mesh.count = 0;
+      this.faded[k].flush();
+    }
   }
 
   /** 群系判定：气候噪声 + 河流 / 小径噪声带；进入肉鸽模式后由区域强制指定 */
@@ -383,7 +408,7 @@ export class World {
       t.colliders.push({x:t.cx,z:t.cz,r:COLLIDE[building]});
     }else if (d > 1.2 && r() < DENSITY[biome]) {
       const n = r() < 0.32 ? 2 : 1;
-      const slots = [0, 1, 2, 3].sort(() => r() - 0.5);
+      const slots = propSlots(r);
       for (let i = 0; i < n; i++) {
         const kind = stop?.index===6 && biome===1 && r()<.44?'reed':pick(TABLE[biome], r);
         const sx = slots[i] % 2 === 0 ? -1 : 1;
@@ -417,7 +442,6 @@ export class World {
   /** 每帧更新：生成 / 展开 / 折叠 / 回收 */
   update(dt, px, pz, cam, boss) {
     dt = Math.min(dt, 0.05);
-    // 高立牌靠近角色时压回纸页，保留脚下轮廓，无透明排序与噪点着色。
     this.locate(pz);
     const ptx = Math.round(px / TILE);
     const ptz = Math.round(pz / TILE);
@@ -483,6 +507,7 @@ export class World {
 
     // 写实例矩阵（每帧全量重写：实测 ~1ms，稳定槽位方案在真机/部分驱动上不渲染，回退保正确性）
     const counts = this.propCount.fill(0);
+    for (const k in this.faded) this.faded[k].mesh.count = 0;
     this.shade.length = 0;
     for (const t of this.list) {
       if (cam && cam.aspect < .78 && Math.abs(t.cx-px) > 12 && t.cz > pz-9) continue;
@@ -490,7 +515,6 @@ export class World {
       if (pp > 0.03 && t.props.length) {
         const sy = pp;
         const sxz = 0.72 + 0.28 * Math.min(pp, 1);
-        _e.set(0, 0, 0);
         for (const pr of t.props) {
           if(pr.kind==='house')pr.visible=false;
           if(this.reserved(pr))continue;
@@ -499,28 +523,28 @@ export class World {
           const cap = this.propMesh[pr.kind].instanceMatrix.count;
           if (pi >= cap) continue;
           if(pr.kind==='house')pr.visible=true;
-          counts[ki] = pi + 1;
-          _e.set(0, pr.rot, 0);
-          _q.setFromEuler(_e);
           _p.set(pr.x, t.y + TOP_Y, pr.z);
-          let fold = 1;
+          const paper = this.paperProps?.[pr.kind];
+          const faded = this.faded[pr.kind];
           const h = PROP_H[pr.kind] || 0;
-          if (h > 0.8) {
-            const dx = pr.x - px, dz = pr.z - pz - h*0.28;
-            let d2 = dx*dx + dz*dz;
-            if (boss) d2 = Math.min(d2,(pr.x-boss.x)**2 + (pr.z-boss.z-h*0.28)**2);
-            const target = 0.12 + 0.88 * clamp((d2-1.5) / 8,0,1);
-            fold = pr.fold = (pr.fold ?? target) + (target-(pr.fold ?? target))*Math.min(1,dt*14);
-          }
+          const alpha = faded ? propOpacity(pr.x, pr.z, (paper?.height || h) * pr.s, px, pz, cam, boss) : 1;
+          // 路灯、路牌、房屋等高立牌只在远景翻折。矮小地物保持原来的朝向。
+          const tilt = h > 1 ? propTilt((pr.x - px) ** 2 + (pr.z - pz) ** 2, this.revealR * TILE) : 0;
           if (h >= .8 && pp > .35 && t.dist < 15) this.shade.push(pr);
-          _s.set(sxz * pr.s, sy * pr.s * fold, sxz * pr.s);
+          _e.set(tilt, paper ? Math.sin(pr.rot)*.38 : pr.rot, 0);
+          _q.setFromEuler(_e);
+          if (tilt) _s.setScalar(pp * pr.s);
+          else _s.set(sxz * pr.s, sy * pr.s, sxz * pr.s);
           _m.compose(_p, _q, _s);
+          if (alpha < 1 && faded.add(_m, alpha)) continue;
+          counts[ki] = pi + 1;
           this.propMesh[pr.kind].setMatrixAt(pi, _m);
         }
       }
     }
     for (let k = 0; k < KIND_NAMES.length; k++) {
       const im = this.propMesh[KIND_NAMES[k]];
+      this.faded[KIND_NAMES[k]]?.flush();
       im.count = counts[k];
       if (!im.count) continue;
       im.instanceMatrix.clearUpdateRanges();
@@ -540,6 +564,21 @@ export class World {
     const s=this.regionAt(p.z)?.stop||this.stop;
     if(!s)return false;
     // 只给地图上固定的交互点留出落脚处。移动和切换追踪目标不会改变沿途树石。
+    if(s.bridge){
+      if(Math.abs(p.z-s.bridge.z)<4 && Math.abs(p.x-s.bridge.x)<10)return true;
+      if(Math.abs(p.z-s.start.z+3)<5 && Math.abs(p.x-s.start.x)<5)return true;
+      if(Math.abs(p.z-s.stele.z)<5 && Math.abs(p.x-s.stele.x)<5)return true;
+      const path=this.meadowPath;
+      if(path && p.z<path[0].z && p.z>path[path.length-1].z){
+        // 按两端固定的路标插值，回头时花草、碰撞与道路仍在原处。
+        for(let i=1;i<path.length;i++){
+          const a=path[i-1],b=path[i];
+          if(p.z<b.z)continue;
+          if(Math.abs(p.x-a.x-(b.x-a.x)*(p.z-a.z)/(b.z-a.z))<1.5)return true;
+          break;
+        }
+      }
+    }
     return (p.x-s.start.x)**2+(p.z-s.start.z)**2<3.24 ||
       (p.x-s.stele.x)**2+(p.z-s.stele.z)**2<9 ||
       (s.letter && (p.x-s.letter.x)**2+(p.z-s.letter.z)**2<5) ||

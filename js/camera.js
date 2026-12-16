@@ -15,7 +15,7 @@ export function updateCameraAndLights(g, dt) {
   g.zoom = damp(g.zoom, g.zoomTarget, 8, dt);
   let dist = viewH * g.zoom;
   let pitch = [0.86, 0.72, 0.5][g.view];
-  const yaw = Math.sin(g.time * 0.05) * 0.04;
+  let yaw = Math.sin(g.time * 0.05) * 0.04;
   g.viewYaw = 0;
   const fwdZ = g.view === 0 ? 1.2 : g.view === 1 ? 1.6 : 2.2;
   let tx = p.x;
@@ -44,10 +44,23 @@ export function updateCameraAndLights(g, dt) {
   g.camLook.x = damp(g.camLook.x, tx, 7, dt);
   g.camLook.z = damp(g.camLook.z, tz, 7, dt);
   g.camLook.y = 0.6;
+  let look=g.camLook;
+  if(g.intro){
+    const c=g.intro;
+    const t=Math.min(1,(c.t+=dt)/c.dur),u=1-t*t*(3-2*t);
+    // 独立对焦点从村口滑向旅人，跳过时正常跟随相机没有滞后。
+    look=g.camPos.copy(g.camLook);
+    look.z-=u*6.1;
+    look.x-=u*1.42;
+    pitch+=.33*u-.21*Math.sin(t*Math.PI);
+    dist*=1+.25*u-.18*Math.sin(t*Math.PI);
+    yaw+=u*.34;
+    if(t===1)g.skipIntro();
+  }
   const cy = Math.sin(pitch) * dist;
   const ch = Math.cos(pitch) * dist;
-  let cxp = g.camLook.x + Math.sin(yaw) * ch;
-  let czp = g.camLook.z + Math.cos(yaw) * ch;
+  let cxp = look.x + Math.sin(yaw) * ch;
+  let czp = look.z + Math.cos(yaw) * ch;
   if (g.shakeT > 0) {
     g.shakeT -= dt;
     const a = g.shakeAmp * (g.shakeT / 0.28);
@@ -56,7 +69,7 @@ export function updateCameraAndLights(g, dt) {
     if (g.shakeT <= 0) g.shakeAmp = 0;
   }
   g.camera.position.set(cxp, cy, czp);
-  g.camera.lookAt(g.camLook);
+  g.camera.lookAt(look);
   g.camera.updateMatrixWorld();
 
   // ---- 灯光 / 昼夜 ----

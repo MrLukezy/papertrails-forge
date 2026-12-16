@@ -124,8 +124,8 @@ try {
   assert.equal(data.occupied,data.nextMove);
   assert.equal(data.afterFive,2);
   assert.equal(data.stage,'boss');
-  assert.equal(data.log.length,28);
-  assert.deepEqual([1,2,3].map(w=>data.log.filter(s=>s[1]===w).length),[8,9,11]);
+  assert.equal(data.log.length,19);
+  assert.deepEqual([1,2,3].map(w=>data.log.filter(s=>s[1]===w).length),[5,6,8]);
   assert.ok(data.log.some((e,i)=>i>0&&data.log[i-1][2]===e[2]));
   for(let i=0;i<data.log.length;i++){
     const [stage,w,t]=data.log[i];

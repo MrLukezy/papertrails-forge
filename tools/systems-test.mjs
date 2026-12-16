@@ -154,9 +154,17 @@ try {
     const near=p=>{pt.teleport(p.x,p.z+1);g.step(1/30);};
     if(r.guide)near(r.guide);
     while(g.state==='pick')pt.pickUpgrade(0);
-    const gold=r.gold,heal=r.potions.heal;
-    near(r.stop.shrine);g.lootHouse();
-    return {looted:r.stop.shrine.looted,gold:r.gold-gold,heal:r.potions.heal-heal,clues:r.clues};
+    near(r.stop.shrine);
+    // 开柜可能同时掉落装备。单独记录自动换装的折价，仍严格校验药柜发放 12 金。
+    const gold=r.gold,heal=r.potions.heal,equip=r.equipItem;
+    let refund=0;
+    r.equipItem=function(item){
+      const result=equip.call(this,item);
+      refund+=result.back;
+      return result;
+    };
+    try { g.lootHouse(); } finally { r.equipItem=equip; }
+    return {looted:r.stop.shrine.looted,gold:r.gold-gold-refund,refund,heal:r.potions.heal-heal,clues:r.clues};
   });
   check('驿舍开柜给金币、回血药和线索',house.looted&&house.gold===12&&house.heal===1&&house.clues===1,JSON.stringify(house));
 

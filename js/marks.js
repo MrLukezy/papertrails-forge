@@ -136,7 +136,9 @@ export class Pools {
       if (p.kind === 'frost') pl.chill = 0.38;
       else if (p.tick <= 0) {
         p.tick = 1.1;
-        g.hurtPlayer(p.kind === 'seal' ? (g.boss ? 3 : 2) : p.kind === 'ember' ? 2 : 1, p.kind);
+        // 初灯首次教学的地印只扣一心，失误后还有机会练习躲避。
+        const sealDamage=g.rogue.zoneIndex===0 ? 1 : g.boss ? 3 : 2;
+        g.hurtPlayer(p.kind === 'seal' ? sealDamage : p.kind === 'ember' ? 2 : 1, p.kind);
       }
     }
   }
