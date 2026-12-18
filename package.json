@@ -10,11 +10,17 @@
     "test:rogue": "node tools/rogue-test.mjs",
     "test:zones": "node tools/zones-test.mjs",
     "test:mobile": "node tools/mobile-test.mjs",
+    "build:paperdesign": "node tools/build-paperdesign.mjs",
     "build:web": "node tools/build-web.mjs",
     "build:wx": "node tools/build-wx.mjs --minify",
     "test:wx": "npm run build:wx && node tools/wx-canvas-test.mjs",
     "test:platform": "npm run build:wx && node tools/wx-canvas-test.mjs --rank && node tools/wx-canvas-test.mjs --ads",
     "test:journey": "node tools/journey-test.mjs",
+    "test:paperdesign": "npm run build:paperdesign && node tools/paperdesign-api-test.mjs && node tools/lantern-loading-test.mjs && node tools/gm-cloud-editor-test.mjs && node tools/paperdesign-web-test.mjs && node tools/gm-world-test.mjs && node tools/world-web-test.mjs && node tools/world-regions-test.mjs",
+    "test:paperdesign:wx": "node tools/wx-request-test.mjs && npm run build:wx && node tools/wx-canvas-test.mjs --cloud",
+    "test:gm": "node tools/build-web.mjs && node tools/gm-test.mjs && node tools/gm-chart-test.mjs && node tools/gm-scenes-test.mjs && node tools/gm-combat-test.mjs && npm run test:gm:routes",
+    "test:gm:routes": "node tools/gm-editor-chart-test.mjs && node tools/gm-route-land-test.mjs --web && node tools/gm-editor-test.mjs && node tools/gm-route-run-test.mjs",
+    "test:enemies": "node tools/sync-enemy-design.mjs --check && node tools/lantern-tide-test.mjs && node tools/lantern-shadow-test.mjs && node tools/lantern-enemies-test.mjs && node tools/build-web.mjs && node tools/lantern-enemies-web-test.mjs",
     "verify": "node tools/verify.mjs"
   },
   "devDependencies": {

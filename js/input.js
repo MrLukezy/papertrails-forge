@@ -1,6 +1,8 @@
 import { initRanks } from './rank.js';
+import { bindHaptics } from './haptics.js';
 // 输入绑定 + 视角/昼夜/音乐/灯笼开关 + 房子搜刮交互。
 import { initJournal } from './journal.js';
+import { initProfile } from './lantern-profile.js';
 import { chooseStop } from './expedition.js';
 import { drawBrief } from './panel.js';
 import { clamp } from './util.js';
@@ -9,12 +11,33 @@ import { rollItem } from './gear.js';
 
 const $ = (id) => document.getElementById(id);
 
+// 第二根手指按下时立即出招。微信适配层已在按下时派发 click；
+// 浏览器保留鼠标、键盘和程序触发的 click，跳过触摸抬起时的合成点击。
+function bindSkill(id,act){
+  const button=$(id);
+  let touch=false;
+  if(!window.__PT_MOBILE__){
+    button.addEventListener(window.PointerEvent?'pointerdown':'touchstart',e=>{
+      touch=e.pointerType!=='mouse';
+      if(!touch)return;
+      e.preventDefault();
+      act();
+    },{passive:false});
+    if(!window.PointerEvent)button.addEventListener('mousedown',()=>touch=false);
+  }
+  button.addEventListener('click',e=>{if(!touch||!e.detail)act();});
+}
+
 export function bindInput(g) {
   initJournal(g);
+  const profileKey=initProfile(g);
   initRanks(g);
+  bindHaptics($('haptics-btn'));
   const kd = (e) => {
     if (e.repeat) return;
     const k = e.key.toLowerCase();
+    if(profileKey(e,k))return;
+    if(g.state==='route'){e.preventDefault();if(['m','escape','enter'].includes(k))$('trail-map').click();return;}
     if(g.state==='rank'){if(k==='escape')g.closeRank();return;}
     if(g.state==='journal'){if(k==='escape')g.closeBook();return;}
     if (g.state === 'title') {
@@ -25,7 +48,10 @@ export function bindInput(g) {
       if(['enter',' ','e'].includes(k)){e.preventDefault();g.story.nextLine();}
       return;
     }
-    if(g.story&&(g.state==='leaf'||g.state==='play'&&(g.story.cut||g.story.ending)||['tab','v','l','n'].includes(k)))return;
+    if(g.story&&(g.state==='leaf'||g.state==='play'&&(g.story.entrance||g.story.cut||g.story.ending||g.story.fallen)||['tab','v','l','n'].includes(k)))return;
+    if(g.story?.page&&g.state==='play'&&k==='r'){g.story.openReward();return;}
+    if(g.story?.page&&k==='e'&&g.story.interact()){e.preventDefault();return;}
+    if(g.story?.page&&g.state==='play'&&k==='m'){$('trail-map').click();return;}
     g.keys.add(k);
     if (k === 'tab') e.preventDefault();
     if (g.state === 'dead') {
@@ -83,23 +109,12 @@ export function bindInput(g) {
     if (g.hidden) hide();
     else g.invalidated = true;
   });
-  $('roll-btn').addEventListener('click',()=>g.rollPaper());
-  // 摇杆已占用第一根手指时，浏览器不会为第二根手指合成 click。
-  for(const id of ['fold-btn','interrupt']){
-    const button=$(id);
-    if(!button)continue;
-    const act=()=>g.folds.press(id==='interrupt');
-    button.addEventListener('click',act);
-    if(!window.__PT_MOBILE__){
-      button.addEventListener(window.PointerEvent?'pointerdown':'touchstart',e=>{
-        if(e.pointerType==='mouse')return;
-        e.preventDefault();
-        act();
-      },{passive:false});
-    }
+  for(const [id,method] of [['roll-btn','rollPaper'],['crane-btn','sendCranes'],['light-btn','releaseLight']]){
+    bindSkill(id,()=>{
+      if(g.state==='play'&&!g.story?.talk&&!g.story?.entrance&&!g.story?.cut&&!g.story?.ending&&!g.story?.fallen)g[method]();
+    });
   }
-  $('crane-btn').addEventListener('click',()=>g.sendCranes());
-  $('light-btn').addEventListener('click', () => g.releaseLight());
+  for(const id of ['fold-btn','interrupt'])if($(id))bindSkill(id,()=>g.folds.press(id==='interrupt'));
   $('pause-btn').addEventListener('click', () => g.togglePause());
   $('resume-btn').addEventListener('click', () => g.togglePause());
   $('music-btn').addEventListener('click', () => {
@@ -113,6 +128,7 @@ export function bindInput(g) {
     if (c) c.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
   });
   window.addEventListener('wheel', (e) => {
+    if(g.state==='profile')return;
     g.zoomTarget = clamp(g.zoomTarget + Math.sign(e.deltaY) * 0.08, 0.7, 1.45);
   }, { passive: true });
 

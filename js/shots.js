@@ -1,3 +1,4 @@
+import {beat} from './lantern-feel.js';
 import {impact,nailHit} from './impact.js';
 // 自动攻击的纸钉：玩家不需要瞄准，系统朝最近的墨怪发射。
 // 弹数 / 穿透 / 追踪 / 爆裂 / 暴击 / 减速都由 upgrades.js 的数值驱动。
@@ -41,7 +42,7 @@ export class Shots {
   }
 
   /** 朝 (dx,dz) 方向打出一组纸钉；角度 fan 由 count 决定。 */
-  fire(x, z, dx, dz, stats, game) {
+  fire(x, z, dx, dz, stats, game, y=.62, target=null, wait=0) {
     const base = Math.atan2(dx, dz);
     this.round = (this.round || 0) + 1;
     const bonus = stats.volley && this.round % 4 === 0;
@@ -54,13 +55,19 @@ export class Shots {
       const s = this.free.pop() || { hit: [] };
       s.hit.length = 0;
       s.x = x; s.z = z; s.a = a;
+      s.startY=s.endY=s.y=y;s.travel=0;s.wait=wait;s.length=1;
+      if(target){
+        s.endY=(target.y||0)+(target.leader?1.1:.62);
+        s.length=Math.max(.2,Math.hypot(target.x-x,target.z-z));
+      }
       s.round = this.round;s.stats=stats;
       s.feather=i>=stats.count;
       s.vx = Math.sin(a) * stats.shotSpeed;
       s.vz = Math.cos(a) * stats.shotSpeed;
       // 从角色中心算实际射程，扣掉出手点偏移。穿透和追踪也受同一段距离限制。
       s.ox=game.player.x;s.oz=game.player.z;s.range=stats.range;
-      s.life=Math.max(0,stats.range-Math.hypot(x-s.ox,z-s.oz))/stats.shotSpeed;
+      const offset=target?(x-s.ox)*Math.sin(a)+(z-s.oz)*Math.cos(a):Math.hypot(x-s.ox,z-s.oz);
+      s.life=Math.max(0,stats.range-offset)/stats.shotSpeed;
       s.dmg = game.rogue.buffs.fury > 0 ? Math.round(stats.dmg * 1.5) : stats.dmg;
       s.pierce = stats.pierce;
       s.homing = i >= stats.count ? 5 : stats.homing;
@@ -81,7 +88,8 @@ export class Shots {
     const enemies = game.enemies;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const s = this.list[i];
-      const step=Math.min(dt,s.life);
+      const step=Math.min(Math.max(0,dt-s.wait),s.life);
+      s.wait=0;
       s.life-=step;
       // 追踪：朝最近的墨怪慢慢转向
       if (s.homing > 0) {
@@ -107,6 +115,11 @@ export class Shots {
       const x0 = s.x, z0 = s.z;
       s.x += s.vx * step;
       s.z += s.vz * step;
+      if(game.story){
+        s.travel+=step*s.stats.shotSpeed;
+        const f=Math.min(1,s.travel/s.length);
+        s.y=s.startY+(s.endY-s.startY)*f+.134*Math.sin(Math.PI*f);
+      }
 
       // 命中判定
       for (const e of enemies) {
@@ -134,16 +147,18 @@ export class Shots {
         const hp=e.hp;
         e.damage(duplicate ? Math.max(1, Math.round(dmg * 0.3)) : dmg, ux, uz, game);
         if (hp>e.hp) {
-          if(!duplicate || s.crit) game.fx.hit(e,hp-Math.max(e.hp,0),s.crit,st.tint);
+          const critical=s.crit||(game.story?.page>0&&e.criticalAt===game.time);
+          if(!duplicate || critical) game.fx.hit(e,hp-Math.max(e.hp,0),critical,st.tint);
           nailHit(game,s,e,ux,uz);
-          if (!duplicate) game.sfx(s.crit?'crit':'hit');
-          if (s.crit && !duplicate && (game.critTime || 0) < game.time) {
+          if (!duplicate) game.sfx(critical?'crit':'hit');
+          if (critical && !duplicate && (game.critTime || 0) < game.time) {
             game.critTime=game.time+.54;
-            game.shake(.11);
-            game.hitStop=Math.max(game.hitStop,.031);
+            if(game.story)beat(game,'crit',e,ux,uz);
+            else game.shake(.11);
+            if(!game.reducedMotion)game.hitStop=Math.max(game.hitStop,.031);
           }
         }
-        game.confetti.burst(s.x, 0.6, s.z, s.crit ? 7 : 3, s.crit ? ['#d9a441', '#fbf6ea'] : ['#fbf6ea', '#e8d3ac'], 3.2, 0.8);
+        game.confetti.burst(s.x, 0.6, s.z, s.crit ? 7 : s.stats.novice>.5?1:3, s.crit ? ['#d9a441', '#fbf6ea'] : ['#fbf6ea', '#e8d3ac'], 3.2, 0.8);
         if (e.hp<hp && s.explode > 0) {
           if ((game.burstTime || 0)<game.time) {
             game.burstTime=game.time+.15;
@@ -178,12 +193,14 @@ export class Shots {
     }
     // 写实例矩阵（位置 + 朝向 + 轻微浮动）
     const n = this.list.length;
+    this.im.geometry=game.story?game.story.stage.skills.nail:this.geo;
     for (let i = 0; i < n; i++) {
       const s = this.list[i];
-      _p.set(s.x, 0.62 + Math.sin(s.life * 14) * 0.02, s.z);
-      _e.set(0, s.a, 0);
+      _p.set(s.x, game.story?s.y:.62 + Math.sin(s.life * 14) * .02, s.z);
+      _e.set(0, s.a, game.story?.32*Math.sin(s.travel*3):0,'YXZ');
       _q.setFromEuler(_e);
-      _s.set(s.crit ? 2.3 : 1.6, 1, s.crit ? 1.65 : 1.2);
+      if(game.story)_s.setScalar((s.crit?1.23:.94)*Math.min(1,.55+s.travel));
+      else _s.set(s.crit ? 2.3 : 1.6, 1, s.crit ? 1.65 : 1.2);
       _m.compose(_p, _q, _s);
       this.im.setMatrixAt(i, _m);
     }

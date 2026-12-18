@@ -23,6 +23,7 @@ const style=`
 #lantern-leaf button:hover{background:#a94325}
 #lantern-leaf strong{color:#ffda80;font-size:16px;margin-right:12px}
 #last-night{background:#040818;font-size:21px;letter-spacing:.2em;transition:none}
+.lantern :is(#light-btn,#crane-btn)[hidden]{display:none!important}
 .lantern.cutting :is(#panel-bottom,#lantern-head,#potions,#light-btn,#roll-btn,#crane-btn,#stickZone,#prompt,#build,#chain){display:none!important}
 #lantern-head .hp-gauge{flex:1;text-align:left;font:700 12px/1.35 system-ui;color:#fff2c8}
 .hp-gauge em{float:right;font:inherit;font-variant-numeric:tabular-nums}
@@ -35,11 +36,18 @@ const style=`
 #lantern-head .recover{color:#bcffbb}
 #lantern-head p:empty,.lantern [hidden]{display:none!important}
 .lantern #build{display:none}
-#lantern-head header{background:linear-gradient(105deg,#133835,#102d36f5 75%,#193538);border-color:#d8b269;border-radius:28px 8px 8px 28px;padding:4px 6px 4px 4px;gap:8px}
+#lantern-head .hp-gauge u{background:linear-gradient(90deg,#2bd6b3,#93f79a 69%,#fff09b);box-shadow:0 0 8px #82ffe5}
+#lantern-head #foe-life u{background:linear-gradient(90deg,#c93165,#fa5947 65%,#ffa941);box-shadow:0 0 8px #ff7260}
+#lantern-head #foe-life{background:linear-gradient(120deg,#40142cec,#23162eed);border-color:#ffc671;box-shadow:inset 0 0 0 2px #8136448c,0 4px 10px #1f132975}
+#lantern-head #foe-life i{background:repeating-linear-gradient(105deg,#321f2a 0 6px,#4f2738 7px 10px)}
+#lantern-head header{background:linear-gradient(165deg,#266762,#12333c 42%,#221d35);border-color:#ffde90;border-radius:28px 10px 10px 28px;box-shadow:inset 0 0 0 2px #182e34,inset 0 0 0 3px #b58c514f,0 3px 8px #18172c82;padding:4px 6px 4px 4px;gap:8px}
 #lantern-head .portrait{flex:none;width:39px;height:39px;overflow:hidden;background:radial-gradient(ellipse at top,#ffe2a4,#bd6041);border-radius:50%;border:1px solid #ffe0a2;position:relative}
 #lantern-head .portrait img{width:180%;position:absolute;top:0;left:-42%}
 #lantern-head .portrait.day img{width:315%;left:-41%}
 #lantern-head button{cursor:pointer}
+#lantern-head #intro-profile-btn{position:absolute;left:0;top:0;width:48px;height:53px;border:none;background:transparent;touch-action:manipulation}
+#intro-profile-btn::after{content:'属性';position:absolute;left:6px;bottom:0;min-width:35px;background:#8f2927;color:#fff1ce;border:1px solid #ffc567;font:700 10px/14px var(--serif);border-radius:3px}
+#lantern-head #intro-profile-btn:focus-visible{outline:2px solid #ffe39b}
 #lantern-head p{background:linear-gradient(90deg,transparent,#201c2acc 11%,#201c2acc 89%,transparent);color:#fff0c1;padding:5px 26px;max-width:100%;text-shadow:0 1px 2px #1b131b}
 @media(min-width:800px) and (min-aspect-ratio:6/5){
   #lantern-head{left:1.5vw;transform:none;width:min(350px,34vw)}
@@ -54,24 +62,48 @@ const style=`
   #lantern-head .portrait{width:32px;height:32px}
   #lantern-head p{font-size:13px;padding-inline:13px}
 }
+body.lantern.journey:not(.cutting):not(.picking) :is(#panel-top,#pause-btn){display:block!important}
+body.lantern.journey.picking :is(#panel-bottom,#prompt,#hint,#banner){display:none}
+body.lantern.journey :is(#prompt,#hint){background:#20564ce6;border-radius:2px;box-shadow:0 2px #61351885}
+body.lantern.journey #lantern-head header,body.lantern.journey #lantern-head p{display:none}
+body.lantern.journey #lantern-head{top:calc(93px + env(safe-area-inset-top));pointer-events:none}
+body.lantern.journey #lantern-head meter{height:11px;display:block;margin-left:6vw;width:min(59vw,255px)}
+body.lantern.journey #lantern-head meter[hidden]{display:none}
+body.lantern.journey #lantern-head #foe-life{background:linear-gradient(110deg,#843329,#5f291c);border-color:#ffe2ab;border-radius:2px;box-shadow:0 2px #542518}
+body.lantern.journey #lantern-head #foe-life i{background:#b58965;box-shadow:none;height:9px}
+body.lantern.journey #lantern-head #foe-life u{background:linear-gradient(#ffa561,#ed552c);box-shadow:none}
+@media(min-width:800px) and (min-aspect-ratio:6/5){body.lantern.journey #foe-life{top:8px;left:max(50%,calc(360px + 14vw))}}
+@media(min-width:520px) and (max-width:799px) and (max-height:540px) and (orientation:landscape){
+  body.lantern.journey #lantern-head:has(#foe-life:not([hidden])){top:63px;left:auto;right:94px;transform:none;width:216px}
+  body.lantern.journey #lantern-head #foe-life{margin:0;width:100%;padding:2px 9px 5px}
+  body.lantern.journey #lantern-head #foe-life i{height:6px}
+}
+body.lantern.journey #upgrade{z-index:42}
+body.lantern.journey #reroll-ad[hidden]{display:none}
 ${folioStyle}
 `;
 export function mountBook(){
-  const css=document.createElement('style');css.textContent=style;document.head.append(css);
+  if(!window.__PT_MOBILE__){const css=document.createElement('style');css.textContent=style;document.head.append(css);}
   document.body.classList.add('lantern');
   document.body.insertAdjacentHTML('beforeend',`
-    <div id="lantern-head"><header><div class="portrait"></div><b></b><div class="hp-gauge" id="hero-life"><em></em><span></span><i><u></u></i></div><button aria-label="暂停">Ⅱ</button></header>
+    <div id="lantern-head"><header><div class="portrait"></div><b></b><div class="hp-gauge" id="hero-life"><em></em><span></span><i><u></u></i></div><button aria-label="暂停">Ⅱ</button><button id="intro-profile-btn" aria-label="阿绫的属性与旅途信息" title="人物属性 C · 旅途信息 I"></button></header>
     <div class="hp-gauge" id="foe-life" hidden><em></em><span></span><i><u></u></i></div><p></p><meter min="0" max="1" hidden></meter></div>
     <section id="lantern-talk" hidden><header><span></span><div></div></header><article><h3></h3><p></p><footer><small></small><button></button></footer></article></section>
     <section id="farewell-page" hidden></section>
     <div id="night-caption" hidden></div>
     <section id="lantern-leaf" hidden><article><small></small><h2></h2><p></p><aside></aside><div></div></article></section>
     <div id="last-night" hidden>引灯没有回来。</div>`);
+  if(window.__PT_MOBILE__)return;
+  document.getElementById('intro-profile-btn').onclick=()=>document.getElementById('profile-btn').click();
   document.getElementById('farewell-page').append(mountFolio('farewell'));
   document.getElementById('lantern-talk').prepend(mountFolio('vigil'),mountFolio('morning'));
 }
 
 export function portrait(day){
+  const hp=document.getElementById('hp');
+  hp.face=document.getElementById(day?'home-cast':'aling');
+  hp.boy=day;
+  if(window.__PT_MOBILE__)return;
   const slot=document.querySelector('#lantern-head .portrait');
   const img=document.getElementById(day?'home-cast':'aling').cloneNode();
   img.removeAttribute('id');
@@ -107,21 +139,16 @@ export function showLeaf(g,title,body,buttons,gear=[]){
   el.hidden=false;el.querySelector('article').scrollTop=0;
 }
 
-const dialogue=[
+export const dialogue=[
   [
     ['阿笺　·　临行前','娘，灯市都散了。\n你还要去给谁送灯呀？'],
     ['阿绫','还有一盏落灯。有人走的时候，没来得及把话说完。娘替他送去。'],
     ['阿笺','那我留着门口的灯。你和引灯，谁先回来，我就给谁开门。'],
-    ['阿绫　·　灯市外街','风停了。灯穗怎么还在往后飘？\n墨潮来了，得护住这盏灯！'],
-    ['提灯迎敌','拖动走位，纸钉自动追敌、吸血。\n被围住时燃灯清场，翻滚躲开墨环。']
+    ['阿绫　·　灯市外山道','风停了。灯穗怎么还在往后飘？\n墨潮来了，得护住这盏灯！'],
+    ['山顶还有一盏灯','向上拖动，跟着流萤沿山道走位。\n纸钉自动追敌、吸血。被困时用燃灯破围。']
   ],
   [
-    ['草甸灯铺','办完娘的丧事，阿拾把送回来的旧灯挂在门边。另一只灯钩，空了七夜。'],
-    ['阿笺','哥，娘说过，拾灯人送完最后一盏落灯，引灯就会自己回家。'],
-    ['阿拾','那它为什么没回来？难道那盏落灯，还没送到？'],
-    ['阿笺','小狐在村口闻到了娘的灯油味。你去看看吧，门前这盏灯，我守着。'],
-    ['阿拾','围巾系好了。阿笺，别等我吃饭。\n小狐，走，咱们去村口找师父。'],
-    ['第一课 · 识灯','跟着金色路标找回两点灯火。\n纸钉自动留印，连击能打破墨核。']
+    ['草甸灯灵','拾灯人，初灯草甸的星光能化作祝福。击退墨怪，拾光升级后点「选祝福」，让纸钉飞得更远，或让灯火更旺！']
   ]
 ];
 export function lineAt(page,index){
@@ -131,15 +158,15 @@ export function lineAt(page,index){
   if(!index){
     el.classList.toggle('home',!!page);
     el.querySelectorAll('.folio-art').forEach((art,i)=>art.hidden=i!==page);
-    el.querySelector('header span').textContent=page?'第一册 · 初灯草甸':'序章 · 灯市外街';
-    el.querySelector('header div').textContent=page?'一盏家灯':'最后一盏灯';
+    el.querySelector('header span').textContent=page?'第一册 · 初灯草甸':'序章 · 灯市外山道';
+    el.querySelector('header div').textContent=page?'草甸初灯':'最后一盏灯';
   }
-  el.classList.toggle('playable',last);
-  const desk=navigator.maxTouchPoints===0;
+  el.classList.toggle('playable',!!page||last);
+  const desk=!window.__PT_MOBILE__&&navigator.maxTouchPoints===0;
   el.querySelector('h3').textContent=lines[index][0];
   const message=el.querySelector('p');
-  message.textContent=last&&desk?lines[index][1].replace('拖动走位','方向键或 WASD 走位'):lines[index][1];
-  if(index&&!matchMedia('(prefers-reduced-motion:reduce)').matches)
+  message.textContent=last&&desk?lines[index][1].replace('向上拖动','按 W 或 ↑'):lines[index][1];
+  if(index&&!window.__PT_MOBILE__&&!matchMedia('(prefers-reduced-motion:reduce)').matches)
     message.animate([{opacity:.45,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:215});
   const marks=el.querySelector('small');
   if(last&&!page&&desk)marks.textContent='空格 燃灯 · K 纸鹤 · J 翻滚';
@@ -151,7 +178,7 @@ export function lineAt(page,index){
       return mark;
     }));
   }
-  el.querySelector('button').textContent=last?(page?'提灯出村':'迎战墨潮'):'继续';
+  el.querySelector('button').textContent=last?(page?'出发':'迎战墨潮'):'继续';
   return last;
 }
 export function gauge(id,name,hp,max){
@@ -164,4 +191,3 @@ export function gauge(id,name,hp,max){
   el.querySelector('span').textContent=name;
   el.querySelector('u').style.transform='scaleX('+Math.max(0,hp/max)+')';
 }
-

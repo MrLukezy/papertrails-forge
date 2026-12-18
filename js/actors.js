@@ -333,7 +333,9 @@ export class Bullets {
 
   fireInk(x, y, z, dx, dz, speed, dmg = 1) {
     if (this.inks.length >= 96) return;
-    this.inks.push(Object.assign(this.freeInk.pop() || {}, { x, y, z, vx: dx * speed, vz: dz * speed, life: 3.9, dmg, t: 0 }));
+    const ink=Object.assign(this.freeInk.pop() || {}, { x, y, z, vx: dx * speed, vz: dz * speed, life: 3.9, dmg, t: 0 });
+    this.inks.push(ink);
+    return ink;
   }
 
   update(dt) {

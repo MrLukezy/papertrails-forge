@@ -1,4 +1,7 @@
+import {drawBookPage,drawTrail} from './lantern-hud.js';
+import {lanternArt} from '../../js/lantern-loading-art.js';
 import {drawSkillCard} from '../../js/card-art.js';
+import {blessingLayout,drawBlessingSheet} from '../../js/lantern-blessing-art.js';
 import { drawRank } from '../../js/rank.js';
 import { drawJournal } from '../../js/journal.js';
 import { crest, drawHeader, drawControls, drawBrief } from '../../js/panel.js';
@@ -12,7 +15,7 @@ let _dirty = true;
 let immediate = true;
 export function urgent() { return immediate; }
 export function dirty() { _dirty = true; }
-export function isDirty() { return _dirty; }
+export function isDirty() { return _dirty || (paperLoading.visible && Date.now()>=nextLanternFrame); }
 export function clearDirty() { _dirty = immediate = false; }
 
 // ---------------------------------------------------------------- 迷你 DOM
@@ -66,6 +69,8 @@ export class El {
     this._canvas = realCanvas || null;
     if (realCanvas) { this._width = realCanvas.width; this._height = realCanvas.height; }
   }
+  get hidden(){return !!this._hidden;}
+  set hidden(v){if(this.hidden!==!!v){this._hidden=!!v;immediate=true;dirty();}}
   get textContent() { return this._text; }
   set textContent(v) { if (this._text === String(v) && !this.children.length) return; this._text = String(v); this.children = []; dirty(); }
   get innerHTML() { return this._html; }
@@ -73,6 +78,18 @@ export class El {
   get className() { return [...this.classList.set].join(' '); }
   set className(v) { if (this.className === v) return; this.classList.set = new Set(String(v).split(/\s+/).filter(Boolean)); dirty(); }
   setAttribute(k, v) { this.attrs[k] = v; }
+  removeAttribute(k){delete this.attrs[k];}
+  append(...nodes){
+    for(const n of nodes){
+      if(typeof n==='string')this._text+=n;
+      else this.appendChild(n);
+    }
+    dirty();
+  }
+  replaceChildren(...nodes){this.children=[];this._text='';this.append(...nodes);}
+  insertAdjacentHTML(where,html){
+    if(where==='beforeend')this.append(...parseHTML(html,this));
+  }
   appendChild(c) { c.parent = this; this.children.push(c); dirty(); return c; }
   removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); dirty(); return c; }
   get lastChild() { return this.children[this.children.length - 1] || null; }
@@ -83,6 +100,7 @@ export class El {
   dispatch(t, e) {
     const ev = e || { preventDefault() {}, stopPropagation() {}, clientX: 0, clientY: 0 };
     (this._listeners[t] || []).slice().forEach((f) => f(ev));
+    this['on'+t]?.(ev);
   }
   _query(sel, out) {
     for (const c of this.children) {
@@ -92,7 +110,10 @@ export class El {
     }
     return out;
   }
-  querySelector(sel) { return this._query(sel, [])[0] || null; }
+  querySelector(sel) {
+    if(sel==='input:checked')return this._query('input',[]).find(n=>n.checked);
+    return sel.split(' ').reduce((e,part)=>e?._query(part,[])[0]||null,this);
+  }
   querySelectorAll(sel) { return this._query(sel, []); }
   getBoundingClientRect() {
     if (this.id === 'stick') {
@@ -128,13 +149,20 @@ function parseHTML(html, parent) {
       let a;
       while ((a = attrRe.exec(m[2] || ''))) {
         const k = a[1], v = a[2] === undefined ? '' : a[2];
-        if (k === 'class') el.className = v;
+        if(k==='id'){el.id=v;registry.set(v,el);}
+        else if(k==='hidden')el.hidden=true;
+        else if (k === 'class') el.className = v;
         else if (k.indexOf('data-') === 0) el.dataset[k.slice(5)] = v;
         else if (k === 'style') {
           const sr = /--([\w-]+)\s*:\s*([^;]+)/g;
           let s;
           while ((s = sr.exec(v))) el.style.setProperty('--' + s[1], s[2].trim());
         } else el.attrs[k] = v;
+      }
+      if(el.tagName==='CANVAS'){
+        el._canvas=wx.createCanvas();
+        el.width=Number(el.attrs.width)||300;
+        el.height=Number(el.attrs.height)||150;
       }
       top.children.push(el);
       if (!m[3]) stack.push(el);
@@ -274,10 +302,77 @@ function button(e, label, x, y, w, h, ghost = false) {
   ctx.strokeStyle=ghost?'#c99b62':'#f9b669';ctx.lineWidth=1.2;
   rr(x+3,y+3,w-6,h-6,r-3);ctx.stroke();
   txt(label,x+w*.5,y+h*.5-8,15,ghost?'#34574c':'#fff1c8','center',700);
-  hit(e, x, y, w, h);
+  if(e)hit(e, x, y, w, h); // 加载页只借用样式，重试由独占触摸层处理。
+}
+
+// 微信沿用适配层的合成和帧循环。首张画布留给 WebGL，进入关卡才分配纸景底图。
+let loadingArt,nextLanternFrame=0,litAt=0,onRetry=null;
+export const paperLoading={
+  visible:false,ratio:0,text:'',retryBox:null,
+  show(page=-1,title){
+    this.visible=true;
+    this.label=page<0?'初灯入梦':page===0?'序章':'第一册 · 第'+page+'页';
+    this.title=title||'拾灯记';
+    this.retryBox=onRetry=null;
+    hits=[];litAt=Date.now();immediate=true;
+    this.progress(0,'点亮引灯');
+  },
+  progress(ratio,text){
+    if(!this.visible||onRetry)return;
+    this.ratio=Math.max(0,Math.min(1,Number(ratio)||0));
+    if(text)this.text=text;
+    if(this.ratio===1)immediate=true;
+    dirty();
+  },
+  error(message,retry){
+    if(!this.visible)this.show();
+    this.text=message||'灯路暂时断开，请稍后重试。';
+    onRetry=retry;immediate=true;dirty();
+  },
+  hide(){
+    this.visible=false;this.retryBox=onRetry=null;
+    loadingArt?.release();
+    hits=[];immediate=true;dirty();
+  }
+};
+
+function drawLoading(W,H){
+  const now=Date.now(),ui=paperLoading;
+  nextLanternFrame=now+48;
+  loadingArt??=lanternArt(()=>wx.createCanvas());
+  ctx.save();
+  loadingArt.paint(ctx,W,H,DPR,(now-litAt)*.001,!!onRetry);
+  const mid=W/2,w=Math.min(W*.76,428),x=mid-w/2;
+  const short=H<480,top=H*.55,size=Math.min(W*.1,Math.max(24,Math.min(52,H*.055)));
+  const titleY=top+(short?14:Math.min(34,H*.04)),barY=titleY+size+(short?7:20);
+  if(!short||!onRetry)shadowTxt(ui.label,mid,top,short?11:15,'#ffd692','center',600);
+  shadowTxt(ui.title,mid,titleY,size,'#ffecc7','center',700);
+  if(onRetry){
+    const lines=wrapText(ui.text,w,14).slice(0,2);
+    const y=Math.min(barY+5,H-safeBottom-lines.length*19-61);
+    lines.forEach((line,i)=>shadowTxt(line,mid,y+i*19,14,'#ffecc7'));
+    const box=ui.retryBox={x:mid-72,y:y+lines.length*19+8,w:144,h:42};
+    button(null,'重新加载',box.x,box.y,box.w,box.h);
+  }else{
+    const h=short?9:14;
+    ctx.fillStyle='#0b242f';ctx.strokeStyle='#e3bc77';ctx.lineWidth=1.3;
+    rr(x,barY,w,h,h/2);ctx.fill();ctx.stroke();
+    const n=ui.ratio*(w-6);
+    if(n>0){
+      const light=ctx.createLinearGradient(x,0,x+n,0);
+      light.addColorStop(0,'#e85b37');light.addColorStop(.5,'#ffb544');light.addColorStop(1,'#ffef96');
+      ctx.fillStyle=light;rr(x+3,barY+3,n,h-6,Math.min(n,h-6)/2);ctx.fill();
+    }
+    ctx.save();ctx.translate(x+3+n,barY+h/2);ctx.rotate(Math.PI/4);
+    ctx.shadowColor='#ffb12b';ctx.shadowBlur=13;ctx.fillStyle='#fffaca';ctx.fillRect(-5,-5,10,10);ctx.restore();
+    wrapText(ui.text,w-54,14).slice(0,2).forEach((line,i)=>shadowTxt(line,x,barY+h+12+i*18,14,'#ffedc4','left'));
+    shadowTxt(Math.floor(ui.ratio*100)+'%',x+w,barY+h+11,17,'#ffda8b','right',600);
+  }
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------- 主绘制
+const storyUI={el,hit,txt,shadowTxt,paper,button,wrapText,rr,bar};
 export let rankSurface=null;
 export function draw() {
   if (!ctx) return;
@@ -289,6 +384,7 @@ export function draw() {
   const picking = el('body').classList.contains('picking');
 
   rankSurface=null;
+  if(paperLoading.visible){drawLoading(W,H);return;}
   if(el('rank').classList.contains('on')){
     hit(el('rank'),0,0,W,H,true);
     rankSurface=drawRank(ctx,W,H,safeTop,safeBottom,el('rank').model,hit);
@@ -312,6 +408,7 @@ export function draw() {
     return;
   }
 
+  if(drawBookPage(ctx,W,H,safeTop,safeBottom,storyUI))return;
   const y=safeTop+9;
   const bossActive=el('bossbar').classList.contains('on');
   const intro=el('banner').classList.contains('intro');
@@ -319,6 +416,7 @@ export function draw() {
   drawHeader(ctx,W,safeTop,el,hit);
   if(!picking)drawControls(ctx,W,H,safeBottom,el,hit);
   if(intro)ctx.globalAlpha=1;
+  drawTrail(ctx,W,H,safeTop,safeBottom,storyUI);
 
   // ---- 地图 ----
   if (el('map').classList.contains('on') && mapCanvas) {
@@ -352,7 +450,9 @@ export function draw() {
     const hintWidth=intro?W-24:W-183;
     const lines = wrapText(msg.textContent,hintWidth-16,12).slice(0,2);
     const sy = H-safeBottom-115-(lines.length-1)*17;
-    ctx.fillStyle='rgba(23,53,44,.86)';rr(12,sy,hintWidth,14+17*lines.length,12);ctx.fill();
+    const meadow=el('hp').boy;
+    ctx.fillStyle=meadow?'#20564ce6':'rgba(23,53,44,.86)';
+    rr(12,sy,hintWidth,14+17*lines.length,meadow?2:12);ctx.fill();
     lines.forEach((l,i)=>txt(l,12+hintWidth/2,sy+8+i*17,12,'#fff1c9','center'));
   }
 
@@ -424,8 +524,9 @@ function drawPause(W,H) {
   for (const line of el('build-info').textContent.split('\n')) { txt(line,x,y,12,'#3e6557','left',600); y+=20; }
   for (const line of wrapText(el('loadout').textContent,w-36,12)) { txt(line,x,y,12,INK); y+=17; }
   button(el('resume-btn'),'继续旅程',x,c.y+280,w-36,44);
-  button(el('music-btn'),el('music-btn').textContent,x,c.y+328,(w-46)/2,36,true);
-  button(el('rank-pause'),'好友榜',x+(w-46)/2+10,c.y+328,(w-46)/2,36,true);
+  const options=[el('music-btn'),el('haptics-btn'),el('rank-pause')].filter(b=>!b.hidden);
+  const width=(w-36-6*(options.length-1))/options.length;
+  options.forEach((b,i)=>button(b,b.id==='rank-pause'?'好友榜':b.textContent,x+i*(width+6),c.y+328,width,36,true));
 }
 
 function drawEnd(W, H, kind) {
@@ -455,6 +556,21 @@ function drawEnd(W, H, kind) {
 }
 
 function drawUpgrade(W, H) {
+  const box=el('upgrade-list');
+  if(box.blessings){
+    const btn=el('reroll-ad');
+    const sheet=blessingLayout(W,H,safeTop,safeBottom,box.children.length,btn.hidden);
+    const {x,y,k}=sheet;
+    ctx.save();ctx.translate(x,y);ctx.scale(k,k);drawBlessingSheet(ctx,sheet);
+    const bind=(b,[u,v,w,h])=>hit(b,x+k*u,y+k*v,w*k,h*k);
+    sheet.list.forEach((rect,i)=>{
+      const b=box.children[i];
+      drawSkillCard(ctx,...rect,b.card,box.reveal??1);bind(b,rect);
+    });
+    if(sheet.swap&&!btn.disabled)bind(btn,sheet.swap);
+    ctx.restore();
+    return;
+  }
   const w = Math.min(450, W * 0.94);
   const cards = el('upgrade-list').children;
   const storySize=w<330?12:13;
@@ -479,7 +595,7 @@ function drawUpgrade(W, H) {
     const label=reroll.textContent;
     button(reroll,label.includes('免费')?'免费换牌':label.includes('视频')?'看视频换牌':label,c.x+15,y+3,width,42,true);
     button(extra,extra.textContent,c.x+23+width,y+3,width,42);
-  }else button(reroll,reroll.textContent,c.x+16,y+3,w-32,42,true);
+  }else if(!reroll.hidden)button(reroll,reroll.textContent,c.x+16,y+3,w-32,42,true);
 }
 
 function drawShop(W, H) {
@@ -518,6 +634,16 @@ function drawShop(W, H) {
 
 // ---------------------------------------------------------------- 命中
 export function hitTest(x, y, ev) {
+  if(paperLoading.visible){
+    const b=paperLoading.retryBox;
+    if(b&&onRetry&&x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h){
+      const retry=onRetry;
+      paperLoading.retryBox=onRetry=null;
+      retry();
+    }
+    return true;
+  }
+  if(!hits.length)return true; // 对话或弹层刚消失，重绘前不能把下一指送给摇杆。
   for (let i = hits.length - 1; i >= 0; i--) {
     const h = hits[i];
     if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {

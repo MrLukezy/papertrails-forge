@@ -1,0 +1,90 @@
+import puppeteer from 'puppeteer-core';
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {mkdirSync} from 'node:fs';
+
+const browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',args:['--enable-unsafe-swiftshader']});
+try{
+ const page=await browser.newPage(),errors=[];
+ const shot=async name=>{
+   if(!process.env.SHOTS)return;
+   mkdirSync('logs',{recursive:true});
+   await page.screenshot({path:'logs/gm-'+name+'.png'});
+ };
+ page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
+ page.on('console',m=>{if(m.type()==='error')console.error(m.text());});
+ await page.evaluateOnNewDocument(()=>{
+   localStorage.setItem('papertrails.yindeng.1','{"page":8,"seed":21,"gold":731}');
+ });
+ const view=(width,height,mobile=false)=>page.setViewport({width,height,deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
+ await view(1366,820);
+ const url=pathToFileURL('dist/gm.html')+'?test=1&seed=14567';
+ await page.goto(url);
+ await page.waitForFunction(()=>window.__ready||window.__bootError,{timeout:12000});
+ assert.equal(await page.evaluate(()=>window.__bootError),undefined);
+ await shot('main');
+ const click=sel=>page.click(sel);
+ const get=fn=>page.evaluate(fn);
+ await click('#gm-foes');await click('[data-mob="reed"]');await shot('monsters');
+ await click('#gm-maps');await click('[data-page="0"]');await shot('intro');
+ await click('[data-page="10"]');await click('#gm-all');await shot('all');
+ const label=await get(()=>{
+   const gm=window.__pt.game().gm,r=gm.canvas.getBoundingClientRect(),b=gm.pageHits[4].box;
+   return [r.left+(b.x+b.w/2)*r.width/1200,r.top+(b.y+b.h/2)*r.height/900];
+ });
+ await page.mouse.click(...label);
+ assert.equal(await get(()=>window.__pt.game().gm.page),5);
+ await click('#gm-zoom');await shot('zoom');
+ await page.keyboard.press('Escape');
+ await click('[data-page="1"]');
+ const pos=await get(()=>{
+   const gm=window.__pt.game().gm,p=gm.hits[4],r=gm.canvas.getBoundingClientRect();
+   return [r.left+p.x*r.width/1200,r.top+p.y*r.height/900];
+ });
+ await page.mouse.click(...pos);
+ assert.equal(await get(()=>window.__pt.game().gm.index),4);
+ await click('#gm-roam');
+ await page.waitForFunction(()=>window.__pt.game().story?.inTown,{timeout:4000});
+ await shot('village');
+ await page.keyboard.press('F8');await click('#gm-foes');await click('[data-mob="reed"]');await click('#gm-objective');
+ await click('#gm-play');
+ await page.waitForFunction(()=>window.__pt.game().gm.combat?.elapsed>.35,{timeout:5000});
+ await click('#gm-pause');await shot('fight');
+ await click('#gm-speed');await click('#gm-frame');
+ assert.deepEqual(await get(()=>{const g=window.__pt.game();return [g.state,g.gm.speed,g.gm.combat.variant]}),['gm-still',.5,'objective']);
+ await click('#gm-kill');await click('#gm-reset');await click('#gm-prev');await click('#gm-next');
+ await click('#gm-open');await click('#gm-back');
+ await page.keyboard.press('Escape');await click('#gm-maps');
+ await click('[data-page="1"]');await click('#gm-story');await shot('story');
+ assert.ok(await get(()=>window.__pt.game().story.talk));
+ await click('#gm-open');
+ await page.click('#gm-seed',{clickCount:3});
+ await page.keyboard.type('1224');await page.keyboard.press('Enter');
+ assert.equal(await get(()=>window.__pt.game().gm.seed),1224);
+ await click('#gm-random');
+ assert.notEqual(await get(()=>window.__pt.game().gm.seed),1224);
+ assert.equal(await get(()=>localStorage.getItem('papertrails.yindeng.1')),'{"page":8,"seed":21,"gold":731}');
+ await view(390,844,true);
+ await page.goto(url);await page.waitForFunction(()=>window.__ready);
+ await shot('mobile');
+ await page.tap('#gm-foes');await page.tap('[data-mob="silk"]');await shot('mobile-foes');
+ await page.tap('#gm-play');
+ await page.waitForFunction(()=>window.__pt.game().gm.combat?.elapsed>.4,{timeout:6000});
+ await page.tap('#gm-pause');await shot('mobile-fight');
+ await page.tap('#gm-open');await page.tap('#gm-maps');
+ await page.select('#gm-page','0');
+ await shot('mobile-pass');
+ await page.tap('#gm-zoom');await shot('mobile-zoom');
+ await page.tap('#gm-zoom');await page.tap('#gm-roam');
+ await page.waitForFunction(()=>window.__pt.game().gm.mode==='roam',{timeout:4000});
+ await shot('mobile-roam');
+ assert.equal(await get(()=>localStorage.getItem('papertrails.yindeng.1')),'{"page":8,"seed":21,"gold":731}');
+ await get(()=>{
+   const g=window.__pt.game();
+   g.gm.open();g.gm.selectPage(10);g.gm.enter('story');
+   g.story.finish();
+ });
+ assert.equal(await get(()=>localStorage.getItem('papertrails.yindeng.1')),'{"page":8,"seed":21,"gold":731}');
+ assert.deepEqual(errors,[]);
+ console.log('GM controls, map markers, arena, touch, save isolation OK');
+}finally{await browser.close();}

@@ -1,3 +1,4 @@
+import {beat} from './lantern-feel.js';
 import * as THREE from 'three';
 import { P, part, merge, poly } from './geo.js';
 import { impact } from './impact.js';
@@ -6,7 +7,8 @@ export const ROLL_CD=1.75, CRANE_CD=5, ROLL_TIME=.29;
 export function resetActions(g){
   g.roll=null;
   g.rollCd=g.craneCd=0;
-  if(g.cranes){g.cranes.count=0;g.flight.length=0;}
+  if(g.cranes)g.cranes.count=0;
+  if(g.flight)g.flight.length=0;
   g.playerGroup?.rotation.set(0,g.player.rot,0,'YXZ');
 }
 export function roll(g){
@@ -21,6 +23,12 @@ export function roll(g){
   const len=Math.hypot(x,z);
   g.skipIntro();
   g.roll={x:x/len,z:z/len,t:0};
+  if(g.story){
+    const b=g.story;
+    b.stage.motion.enter('roll',ROLL_TIME);
+    b.steer.x=b.steer.z=0;
+    beat(g,'roll',p,g.roll.x,g.roll.z);
+  }
   g.rollCd=ROLL_CD;
   p.attackT=0;
   p.inv=Math.max(p.inv,ROLL_TIME+.14);
@@ -38,14 +46,14 @@ function paperBird(){
   return merge(pieces);
 }
 export function launchCranes(g){
-  if(g.state!=='play'||g.craneCd>0||g.rogue.stage==='clear')return false;
+  if(g.story?.sheltered||g.state!=='play'||g.craneCd>0||g.rogue.stage==='clear')return false;
   g.skipIntro();
   g.markTargets();
   const p=g.player;
   const dist=e=>(e.x-p.x)**2+(e.z-p.z)**2;
   const targets=g.enemies.filter(e=>e.targetable&&!e.dead && dist(e)<=36).sort((a,b)=>dist(a)-dist(b));
   if(!targets.length){g.toast('靠近墨怪再放纸鹤');return false;}
-  if(!g.cranes){
+  if(!g.story&&!g.cranes){
     g.cranes=new THREE.InstancedMesh(paperBird(),new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide}),5);
     g.cranes.frustumCulled=false;
     g.cranes.count=0;
@@ -53,7 +61,10 @@ export function launchCranes(g){
     g.flight=[];
   }
   const count=g.rogue.taken.multi?5:3;
-  for(let i=0;i<count;i++)g.flight.push({e:targets[i%targets.length],x:p.x,z:p.z,t:0,side:i-(count-1)*.5});
+  if(g.story){
+    g.flight??=[];
+    g.story.stage.skills.cranes(g,targets,count);
+  }else for(let i=0;i<count;i++)g.flight.push({e:targets[i%targets.length],x:p.x,z:p.z,t:0,side:i-(count-1)*.5});
   g.craneCd=CRANE_CD;
   g.sfx('chain');
   g.updateHud();
@@ -63,12 +74,21 @@ const pose=new THREE.Object3D();
 export function tickActions(g,dt){
   g.rollCd=Math.max(0,g.rollCd-dt);
   g.craneCd=Math.max(0,g.craneCd-dt);
+  const skills=g.story?.stage.skills;
+  skills?.tick(g,dt);
   if(!g.flight?.length)return;
+  const birds=skills?skills.birds:g.cranes;
+  if(skills)birds.geometry.userData.flap(g.reducedMotion?.25:.26+.61*Math.sin(g.time*26));
   const stats=g.rogue.stats;
   let count=0;
   for(let i=g.flight.length-1;i>=0;i--){
-    const f=g.flight[i],e=f.e;
-    const t=Math.min(1,(f.t+=dt)/(.48+.07*f.side));
+    const f=g.flight[i];
+    if(skills&&!skills.fly(g,f,dt,count)){
+      if(f.start)count++;
+      continue;
+    }
+    const e=f.e;
+    const t=skills?1:Math.min(1,(f.t+=dt)/(.48+.07*f.side));
     const dx=e.x-f.x,dz=e.z-f.z,d=Math.hypot(dx,dz)||1;
     if(e.dead||!e.targetable||d>8||t>=1){
       g.flight.splice(i,1);
@@ -76,6 +96,7 @@ export function tickActions(g,dt){
         const hp=e.hp;
         e.damage(Math.round(stats.dmg*2.5),dx/d,dz/d,g);
         if(e.hp<hp){
+          skills?.contact(g,e,dx/d,dz/d);
           impact(g,e,dx/d,dz/d,stats,1.18);
           if(stats.slow)e.slowT=Math.max(e.slowT||0,stats.slow);
           if(stats.explode){
@@ -102,6 +123,6 @@ export function tickActions(g,dt){
     pose.rotation.set((t-.5)*1.8,Math.atan2(dx,dz),f.side*lift*.46,'YXZ');
     pose.updateMatrix();g.cranes.setMatrixAt(count++,pose.matrix);
   }
-  g.cranes.count=count;
-  if(count)g.cranes.instanceMatrix.needsUpdate=true;
+  birds.count=count;
+  if(count)birds.instanceMatrix.needsUpdate=true;
 }

@@ -222,11 +222,122 @@ export class InkFX {
       this.col.setXYZW(idx+i,color.r,color.g,color.b,alpha);
     }
   }
+  aura(p,size,tint){
+    this.draw(LIGHT,p.x,p.y,p.z,size,size,tint,.7,0,false);
+  }
+  // 沿上一帧到这一帧的世界坐标铺一条收尖的带子，带宽始终面向镜头。
+  ribbon(path,tint,width,alpha){
+    if(path.length<2)return;
+    const c=this.cam,n=path.length-1;
+    let ax,ay,az;
+    for(let i=0;i<=n;i++){
+      const p=path[i],a=path[Math.max(0,i-1)],b=path[Math.min(n,i+1)];
+      const x=b.x-a.x,y=b.y-a.y,z=b.z-a.z;
+      const u=x*c[0]+y*c[1]+z*c[2],v=x*c[4]+y*c[5]+z*c[6];
+      const f=1-i/n,scale=width*f/Math.max(.001,Math.hypot(u,v));
+      const dx=(v*c[0]-u*c[4])*scale,dy=(v*c[1]-u*c[5])*scale,dz=(v*c[2]-u*c[6])*scale;
+      if(i){
+        if(this.count>=this.limit)return;
+        const j=this.count*4,q=path[i-1];
+        this.draw(LIGHT,0,0,0,1,1,tint,alpha*(.45+.55*f),0,false);
+        this.pos.setXYZ(j,q.x+ax,q.y+ay,q.z+az);
+        this.pos.setXYZ(j+1,q.x-ax,q.y-ay,q.z-az);
+        this.pos.setXYZ(j+2,p.x-dx,p.y-dy,p.z-dz);
+        this.pos.setXYZ(j+3,p.x+dx,p.y+dy,p.z+dz);
+        // 取光斑横截面，接缝保持相同的明暗过渡。
+        for(let k=0;k<4;k++)this.uv.setXY(j+k,(2.5+quadX[k]*.79)/8,.8125);
+        if(i%3===0)this.draw(FLASH,p.x,p.y,p.z,width*.63,width*1.1,white,.85,0,false);
+      }
+      ax=dx;ay=dy;az=dz;
+    }
+  }
+  // 与纸钉、飘字共享图集。近战时保留脚下净空，赤色圈指伤害，碧色光屑指拾光。
+  lanternLight(g){
+    const b=g.story,p=g.player,t=g.time;
+    if(!b.page&&(!b.leader||b.routed))b.tide?.draw(this);
+    b.duel?.draw(this);
+    b.stage.skills.draw(this,g);
+    const leader=b.leader;
+    if(b.page&&leader&&!leader.dead&&!leader.resting){
+      const k=Math.max(0,1-b.attack/1.1);
+      const size=4.8+Math.sin(t*4)*.19;
+      this.draw(GLYPH,leader.x,.135,leader.z,size,size,0xd589ff,.36+.46*k,-t*.47,true);
+      if(k>0){
+        for(let i=0;i<6;i++){
+          const a=i*TAU/6+2.4*t,r=3.9-2.6*k;
+          this.draw(COMET,leader.x+Math.cos(a)*r,.14+k,leader.z+Math.sin(a)*r,.42,.68,0xffc17d,k,a,false);
+        }
+      }
+      if(b.ringT){
+        const r=b.ringT*3.35;
+        for(let i=0;i<12;i++){
+          const a=i*TAU/12-t*.5;
+          this.draw(FLASH,b.origin.x+Math.cos(a)*r,.21,b.origin.z+Math.sin(a)*r,.42,.63,0xffe4a7,.95,a,false);
+        }
+      }
+    }
+    if(!b.page){
+      // 阿绫的金印随吸血回亮，靠灯簇点亮山道。
+      const k=t%1,heal=b.t<b.healT;
+      this.draw(GLYPH,p.x,.095,p.z,2.18,2.18,heal?mint:amber,.64,-t*.59,true);
+      this.draw(LIGHT,p.x,.12,p.z,4.6,4.6,heal?mint:0xffab4b,.19+.1*Math.sin(Math.PI*k),0,true);
+      for(const {post,glow} of b.stage.lights)if(glow.visible){
+        const {x,z}=post.position;
+        this.draw(LIGHT,x,.085,z,6,5.4,0xff934a,.38+.045*Math.sin(t*4+x),0,true);
+      }
+      return;
+    }
+    for(const h of b.pools){
+      const f=1-h.left/h.life;
+      const r=h.radius*(h.type==='moon'?f:1);
+      if(h.type==='lob'){
+        const x=h.fromX+(h.x-h.fromX)*f,z=h.fromZ+(h.z-h.fromZ)*f,y=.34+.47*(1-f)+1.75*Math.sin(f*Math.PI);
+        this.draw(LIGHT,x,y,z,1.28,1.28,0xab56ff,.86,0,false);
+        this.draw(STAIN,x,y,z,.72,.72,0x401341,1,t*6,false);
+        this.draw(FLASH,x-.09,y+.11,z,.26,.28,0xffd8ff,1,t,false);
+        this.draw(LIGHT,h.x,.12,h.z,r*2,r*2,0xcc3579,.42+f*.42,0,true);
+      }else if(h.type==='burst'){
+        this.draw(LIGHT,h.x,.1,h.z,r*2.4,r*2.4,0xff381a,.26+f*.54,0,true);
+        this.draw(GLYPH,h.x,.121,h.z,r*2.24*f,r*2.24*f,0xffbd4c,.95,t*1.4,true);
+      }else{
+        const n=h.type==='moon'?9:5;
+        for(let i=0;i<n;i++){
+          const a=TAU*i/n+t;
+          this.draw(FLASH,h.x+r*.89*Math.cos(a),.26,h.z+r*.89*Math.sin(a),.36,.51,0xffc3ff,.87,a,false);
+        }
+      }
+    }
+    if(b.pet.bolt&&b.pet.flame?.visible){
+      const a=b.pet.bolt,e=a.target,k=Math.min(1,(a.t-.17)/.33);
+      for(let i=1;i<=6;i++){
+        const f=k-i*.055;if(f<0)break;
+        this.draw(i%2?LIGHT:COMET,a.x+(e.x-a.x)*f,.65+.9*Math.sin(f*Math.PI),a.z+(e.z-a.z)*f,
+          i%2?1.21:.3,i%2?1.21:.3,i%2?0xff944a:0xffdd81,1-i*.122,t*3,false);
+      }
+    }
+    for(const drop of b.pickup.loot){
+      const {x,y,z}=drop.o.position;
+      this.draw(FLASH,x,y,z,.29,.54,0xc6fff7,.96,drop.t*3,false);
+      const d=Math.hypot(x-p.x,z-p.z);
+      if(drop.t>.48&&d>.4){
+        const length=Math.min(1.32,drop.t*1.6);
+        this.draw(TAIL,x+(x-p.x)*length*.5/d,y,z+(z-p.z)*length*.5/d,length,.34,0x5bffd9,.89,Math.atan2(z-p.z,p.x-x),true);
+      }
+    }
+    if(g.roll){
+      const a=Math.atan2(-g.roll.z,g.roll.x);
+      for(const d of [-1,1]){
+        const x=p.x-g.roll.x*.84+d*g.roll.z*.39,z=p.z-g.roll.z*.84-d*g.roll.x*.39;
+        this.draw(TAIL,x,.38,z,1.78,.37,d<0?0xffc057:0xfff6b6,.84,a,true);
+      }
+    }
+  }
   update(dt,g) {
     this.count=0;
     this.cam=g.camera.matrixWorld.elements;
     const t=g.time,p=g.player;
     const r=g.rogue, w=g.weather;
+    if(g.story)this.lanternLight(g);
     const goal=r.goal;
     if(goal) {
       const local=g.world.local||r.stop;
@@ -256,7 +367,7 @@ export class InkFX {
       this.draw(GLYPH,a.x,.19,a.z,a.r*2.27,a.r*2.27,0xff6536,.98,-t*1.5,true);
       this.draw(RING,a.x,.21,a.z,a.r*a.age*2.16,a.r*a.age*2.16,white,.93,t,true);
     }
-    const letter=g.rogue.guide;
+    const letter=!g.story&&g.rogue.guide;
     if(letter && Math.hypot(p.x-letter.x,p.z-letter.z)<16) {
       const y=.94+.17*Math.sin(4*t);
       this.draw(GLYPH,letter.x,.1,letter.z,2.8,2.8,white,.87,t*.67,true);
@@ -313,7 +424,7 @@ export class InkFX {
       const size=.46+.36*glow;
       this.draw(LIGHT,p.x+.42*Math.cos(p.rot),.58,p.z-.42*Math.sin(p.rot),size,size,dye,.17+.18*glow+.09*Math.sin(t*5),0,false);
     }
-    if(p.attackT>.09){
+    if(!g.story&&p.attackT>.09){
       const f=(.32-p.attackT)/.23;
       this.draw(ARC,p.x+Math.sin(p.aim)*.96,1,p.z+Math.cos(p.aim)*.96,2.35+f,1.85,glow?st.tint:0xffb765,1-f,Math.PI+p.aim,true);
     }
@@ -329,13 +440,15 @@ export class InkFX {
       this.draw(it.k,it.x+it.vx*it.age,it.y+it.vy*it.age,it.z+it.vz*it.age,s,s,it.tint,it.opacity*Math.min(1,(1-f)*2.3),it.rot+it.spin*it.age,it.flat);
     }
     for(const s of g.shots.list) {
-      if(!glow && !s.crit)continue;
-      const tail=s.crit?1.86:.49+.29*glow;
+      if(!glow&&!s.crit&&!g.story)continue;
+      const subtle=s.crit||s.feather?0:(s.stats.novice||0);
+      const tail=g.story?Math.min(s.travel,s.crit?1.72:1.14+.1*glow-.71*subtle):s.crit?1.86:.49+.29*glow;
       const a=Math.atan2(-s.vz,s.vx);
-      const tint=s.crit?amber:s.feather?mint:s.stats.tint;
-      if(s.feather)this.draw(WING,s.x,.64,s.z,.88,.71,white,.94,a,true);
-      this.draw(TAIL,s.x-Math.cos(a)*tail*.5,.62,s.z+Math.sin(a)*tail*.5,tail,.44,tint,.96,a,true);
-      this.draw(LIGHT,s.x,.62,s.z,.64,.64,tint,.85,0,false);
+      const tint=s.crit?amber:s.feather?mint:g.story&&!glow?0xffae44:s.stats.tint;
+      if(g.story&&subtle<.65)this.draw(FLASH,s.x,s.y,s.z,.27,.27,0xfff2a9,.91,a,false);
+      if(s.feather)this.draw(WING,s.x,s.y+.02,s.z,.88,.71,white,.94,a,true);
+      this.draw(TAIL,s.x-Math.cos(a)*tail*.5,s.y,s.z+Math.sin(a)*tail*.5,tail,.44-.2*subtle,tint,.96-.38*subtle,a,true);
+      if(subtle<.8)this.draw(LIGHT,s.x,s.y,s.z,.64,.64,tint,.74-.5*subtle,0,false);
     }
     // 天气最后提交，效果池接近满载时优先保留预警、角色和弹道。
     const rain=w.rain, snow=w.kind===3, dust=w.kind===2, petal=w.kind===4;

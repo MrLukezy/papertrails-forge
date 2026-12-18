@@ -18,7 +18,10 @@ export function impact(g,e,dx,dz,st,power=1,extra=0){
   const factor=e.den?.36:heavy?.55:1;
   const duration=Math.min(.42,st.stagger*power+extra)*factor;
   const push=Math.min(1.92,st.push*power)*factor*(e.kind==='spitter'?.72:1);
-  e.stun=duration;
+  // 轻击只闪光，不能改写已预告的轨迹，也不能让甲虫被第一击提前打出破绽期。
+  if(e.skin&&duration<.14&&(e.plan||e.state==='recover'||e.state==='spit'))return;
+  // 截停扑灯蜓、贴身打断莲蛙时，后续纸钉不能缩短反击窗口。
+  e.stun=e.skin?Math.max(e.stun||0,duration):duration;
   e.resistUntil=g.time+duration+(heavy?.78:.39);
   e.knock=.16;e.kx=dx*push;e.kz=dz*push;
   if(duration>=.14 && !heavy){

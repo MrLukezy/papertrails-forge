@@ -87,6 +87,40 @@ if (IS_DEVTOOLS) {
   atlasEl.getContext = (type, attrs) => mainCanvas.getContext(type, Object.assign({}, attrs, { antialias: false }));
 }
 
+// 真机贴图必须是 wx.Image。封面加载期间并行解码画册，点启程时若尚未就绪则等待。
+const images=new Map();
+const files=__PT_STORY_ASSETS__;
+if(Object.keys(files).length){
+  let onReady=null,pending=false;
+  const book=PT_FLAGS.__PT_LANTERN__={ready:false,dirty:hud.dirty,open(fn){
+    onReady=fn;
+    wx.showLoading({title:'展开引灯画册',mask:true});
+    if(!pending)loadPictures();
+  }};
+  async function loadPictures(){
+    pending=true;
+    try{
+      await Promise.all(Object.entries(files).map(([id,path])=>new Promise((resolve,reject)=>{
+        if(images.has(id))return resolve();
+        const image=wx.createImage();
+        image.onload=()=>{images.set(id,image);resolve();};
+        image.onerror=()=>reject(new Error('画册加载失败 '+id));
+        image.src=path;
+      })));
+      book.ready=true;
+    }catch(err){
+      console.warn(err);
+    }finally{pending=false;}
+    if(onReady){
+      wx.hideLoading();
+      const start=onReady;onReady=null;
+      if(book.ready)start();
+      else wx.showModal({title:'画册未能展开',content:'请点启程重新加载。',showCancel:false});
+    }
+  }
+  loadPictures();
+}
+
 // ---------------------------------------------------------------- window / document
 const winListeners = {};
 function dispatchWin(t, e) {
@@ -108,7 +142,7 @@ const windowObj = {
 const documentObj = {
   readyState: 'complete',
   body: hud.el('body'),
-  getElementById(id) { return id === 'atlas' ? atlasEl : hud.el(id); },
+  getElementById(id) { return id === 'atlas' ? atlasEl : images.get(id) || hud.el(id); },
   createElement(tag) {
     // 纹理画布必须返回真 wx canvas：CanvasTexture 要把它交给 texImage2D，
     // 包一层 El 会导致上传失败、纸材质采样为黑。
@@ -153,13 +187,11 @@ function mkEv(list) {
   return { touches: ts, changedTouches: ts, preventDefault() {}, stopPropagation() {} };
 }
 wx.onTouchStart((e) => {
-  const t = e.changedTouches[0];
-  if (!t) return;
-  const ev = mkEv(e.changedTouches);
-  if (hud.hitTest(t.clientX, t.clientY, ev)) return; // 卡片 / 按钮消费
-  const zone = hud.el('stickZone');
-  zone.dispatch('pointerdown', ev);
-
+  // 同一帧的多指按下可能合为一条通知。摇杆和技能键各自认自己的触点。
+  for (const t of e.changedTouches) {
+    const ev = mkEv([t]);
+    if (!hud.hitTest(t.clientX,t.clientY,ev)) hud.el('stickZone').dispatch('pointerdown',ev);
+  }
 });
 wx.onTouchMove((e) => {
   const ev = mkEv(e.changedTouches);

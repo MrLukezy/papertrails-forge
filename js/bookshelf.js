@@ -16,7 +16,7 @@ export function openBook(g){
   const reduced=!!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
   const params=!native&&new URLSearchParams(location.search);
   const chapter=params&&params.get('chapter');
-  const story=!native&&chapter!=='2'&&!params.has('classic');
+  const story=native?!!window.__PT_LANTERN__:chapter!=='2'&&!params.has('classic');
   const current=story?0:g.bookmark?.zoneIndex||0;
   const available=ZONES.map((_,i)=>i===0||i===current||!!loadPage(i));
   if(chapter==='2')available[1]=true;

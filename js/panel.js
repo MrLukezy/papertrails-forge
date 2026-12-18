@@ -94,13 +94,125 @@ function meter(c,x,y,w,h,f,main,hi) {
   pill(c,x+1,y,Math.max(1,len-2),h*.36,hi);
 }
 
+function enamel(c,x,y,r,center,edge){
+  const fill=c.createRadialGradient(x-r*.25,y-r*.38,0,x,y,r);
+  fill.addColorStop(0,center);fill.addColorStop(1,edge);
+  return fill;
+}
+function ribbon(c,y,h,...colors){
+  const g=c.createLinearGradient(0,y,0,y+h);
+  colors.forEach((t,i)=>g.addColorStop(i/(colors.length-1),t));
+  return g;
+}
+// 草甸的页签与操作盘都用暖色叠纸。切口、压线和下沿露出的衬纸按逻辑像素绘制。
+const umber='#5d351e',sealRed='#ab3821',pine='#20564c';
+export function paperSlip(c,x,y,w,h,color=null){
+  const cut=(v,fill)=>poly(c,fill,x,v+2,x+w-5,v,x+w,v+4,x+w-.8,v+h-1,x+4,v+h,x+.5,v+h-3);
+  cut(y+3,'#52290e47');cut(y+1.5,'#9a582f');cut(y,'#ffebbb');
+  cut(y-.8,color||ribbon(c,y,h,'#fff8e0','#ffefcd','#f8ddb2'));
+  poly(c,color?'#ffde833f':'#b8783540',x+w-8,y,x+w-.2,y+8,x+w-8,y+7);
+}
+function portraitSeal(c,x,y,hearts){
+  const img=hearts.face;
+  const width=img?.naturalWidth||img?.width,height=img?.naturalHeight||img?.height;
+  if(!width||!height)return crest(c,x,y,27,'hero','#488477');
+  c.save();c.translate(x,y);
+  disc(c,0,1,27.8,hearts.boy?'#693b23':'#592327');disc(c,0,0,27,hearts.boy?'#fff0ca':ribbon(c,-25,50,'#fff9c9','#ffa432','#ffe6ae'));
+  disc(c,0,0,25.2,hearts.boy?'#b97139':'#752b27');
+  disc(c,0,0,23.8,hearts.boy?'#ffd988':enamel(c,0,0,24,'#fff6be','#ec8b42'));
+  c.save();c.clip();
+  const [u,v,k]=hearts.boy?[.104,.013,.31]:[.15,0,.64];
+  c.drawImage(img,u*width,v*height,width*k,height*k,-24,-24,48,48);
+  c.restore();
+  if(!hearts.boy){
+    for(const d of [-1,1]){
+      const s=d*25;
+      poly(c,'#ffbb53',s-5,0,s,-6,s+5,0,s,6);star(c,s,0,4,cream);
+    }
+    star(c,-14,-21,4.8,'#fffedd');star(c,16,-18,3,'#ffecb4');
+  }
+  c.restore();
+}
+
+function meadowHeader(c,w,y,el,bind){
+  const hearts=el('hp'),max=hearts.children.length;
+  let hp=0;
+  for(const h of hearts.children)if(h.classList.contains('on'))hp++;
+  const [tail,hit,broken,shield]=hearts.style.getPropertyValue('--bar-state').split(',').map(Number);
+  const left=71,right=Math.min(w-63,346),length=right-left-49;
+  paperSlip(c,27,y,right-27,47);
+  const coins=el('gold').textContent.slice(2);
+  text(c,coins,right-10,y+12,12,umber,'right');
+  const coin=right-20-c.measureText(coins).width;
+  disc(c,coin,y+12,6.5,'#a45818');disc(c,coin,y+11,5.5,'#ffbe38');
+  arc(c,coin,y+11,4.4,'#ffef90',1);
+  c.fillStyle='#9b4b1f';c.fillRect(coin-1.8,y+9.3,3.6,3.6);
+  c.fillStyle=umber;c.font='700 13px '+font;c.textAlign='left';c.textBaseline='middle';
+  c.fillText(el('zone').textContent,left,y+12,coin-left-11);
+  c.save();if(broken)c.translate(-2,0);
+  const unit=length/Math.max(1,max);
+  pill(c,left-1,y+21,length+2,11,'#8b4b2b');
+  pill(c,left,y+22,length,9,'#bd926e');
+  if(tail>hp*10)pill(c,left,y+22,unit*Math.min(max,tail/10),9,'#ffcd63');
+  if(hp)pill(c,left,y+22,hp*unit,9,hit?'#fff9e6':ribbon(c,y+22,9,'#ff9561','#ef5830','#be3924'));
+  for(let i=1;i<max;i++){
+    c.fillStyle='#74341c';c.fillRect(left+unit*i,y+22,.9,9);
+    c.fillStyle='#ffe5ac';c.fillRect(left+unit*i+1,y+22,.9,9);
+  }
+  if(shield)poly(c,shield===2?'#41d6cd':'#748576',left-5,y+23,left,y+20,left+5,y+23,left+4,y+30,left,y+34,left-4,y+30);
+  c.restore();
+  const xp=parseFloat(el('xpfill').style.width)/100;
+  pill(c,left,y+36,length,5,'#dbc299');
+  if(xp>0)pill(c,left,y+36,length*xp,5,'#29876c');
+  text(c,hp+'/'+max,right-10,y+29,12,sealRed,'right');
+  portraitSeal(c,38,y+23,hearts);
+  poly(c,sealRed,7,y+38,69,y+38,66,y+46,69,y+54,7,y+54,10,y+46);
+  text(c,el('level').textContent+'  属性',38,y+46,10,cream,'center');
+  bind(el('profile-btn'),7,y-3,62,59);
+  const pause=w-33;
+  paperSlip(c,pause-20,y+2,40,40);
+  for(const d of [-1,1])pill(c,pause+4.7*d-2.4,y+14,4.8,17,umber);
+  bind(el('pause-btn'),pause-23,y,46,46);
+
+  // 提示签留出一行，分支流派排在同一行，避开右侧地图和下方领取入口。
+  const label=el('wave').textContent,alert=label.includes('留意来路');
+  c.font='700 12px '+font;
+  const room=w>=520&&w<800&&!el('foe-life').hidden?w-310:w;
+  const n=Math.min(c.measureText(label).width,room-53);
+  paperSlip(c,13,y+60,n+29,23,alert?sealRed:null);
+  const tone=alert?cream:umber;
+  star(c,24,y+72,5.6,alert?'#ffde84':sealRed);
+  c.fillStyle=tone;c.textAlign='left';
+  c.fillText(label,34,y+72,n);
+  const paths=el('upgrade-chips').textContent;
+  if(paths){
+    const len=c.measureText(paths).width+17;
+    if(n+len+62<room){
+      paperSlip(c,n+49,y+60,len,23,pine);
+      text(c,paths,n+57,y+72,12,cream);
+    }
+  }
+}
+
 export function drawHeader(c,w,top,el,bind) {
   const y=top+9;
   const right=Math.min(w-61,344);
   c.save();
+  if(el('hp').boy){
+    meadowHeader(c,w,y,el,bind);
+    c.restore();return;
+  }
   // 旅人头像压在翠绿卷首，血量、经验各有固定刻度。
   pill(c,14,y+3,right-14,49,'rgba(42,32,20,.38)');
-  pill(c,14,y,right-14,49,gold);pill(c,15,y+1,right-16,47,ink);
+  const story=!!el('hp').face;
+  pill(c,14,y,right-14,49,story?ribbon(c,y,49,'#fff8cc','#d08833','#ffd596'):gold);
+  pill(c,15,y+1,right-16,47,story?ribbon(c,y,49,'#277674','#143e47','#162638'):ink);
+  if(story){
+    c.save();c.clip();c.globalAlpha=.17;
+    for(let i=0;i<12;i++)arc(c,right-i*24,y+49,13,gold,1);
+    c.restore();
+    star(c,right-44,y+1,3,cream);star(c,81,y+48,3,cream);
+  }
   const left=71;
   const width=right-left-14;
   text(c,el('zone').textContent,left,y+13,12.5,cream);
@@ -114,18 +226,33 @@ export function drawHeader(c,w,top,el,bind) {
   for(const h of hearts) if(h.classList.contains('on'))hp++;
   const [tail,hit,broken,shield]=el('hp').style.getPropertyValue('--bar-state').split(',').map(Number);
   c.save();if(broken)c.translate(-2,0);
-  meter(c,left,y+23,width-42,9,hp/hearts.length,hit?'#fff5d2':'#ec654c','#ffae77');
+  meter(c,left,y+23,width-42,9,hp/hearts.length,hit?'#fff5d2':story?ribbon(c,y+23,9,'#ffb74f','#ff6641','#c3264a'):'#ec654c','#ffae77');
+  if(story&&hearts.length){
+    for(let i=1;i<hearts.length;i++){
+      const x=left+i*(width-42)/hearts.length;
+      c.fillStyle='#53132f88';c.fillRect(x,y+23,1,9);
+      c.fillStyle='#ffefbe80';c.fillRect(x+1,y+23,.75,9);
+    }
+    if(hp>0)star(c,left+hp*(width-42)/hearts.length-4,y+25,3.65,'#fffacb');
+  }
   if(tail>hp*10){
     const unit=(width-42)/hearts.length;
     c.fillStyle='#ffe6ac';c.fillRect(left+hp*unit,y+23,unit*(Math.min(hearts.length,tail/10)-hp),9);
   }
   if(shield)poly(c,shield===2?'#89fafa':'#748576',left-5,y+23,left,y+20,left+5,y+23,left+4,y+30,left,y+34,left-4,y+30);
   c.restore();
-  meter(c,left,y+37,width-42,3.5,parseFloat(el('xpfill').style.width)/100,'#66d2bb','#dcffde');
+  meter(c,left,y+37,width-42,story?5:3.5,parseFloat(el('xpfill').style.width)/100,'#66d2bb','#dcffde');
   text(c,hp+'/'+hearts.length,right-14,y+29,12,cream,'right');
-  crest(c,38,y+23,27,'hero','#488477');
-  pill(c,18,y+38,40,15,'#713923');
-  text(c,el('level').textContent,38,y+46,10,cream,'center');
+  if(story){
+    portraitSeal(c,38,y+23,el('hp'));
+    poly(c,gold,5,y+38,71,y+38,68,y+46,71,y+55,5,y+55,8,y+46);
+    poly(c,'#8f2927',7,y+39,69,y+39,66,y+46,69,y+54,7,y+54,10,y+46);
+    bind(el('profile-btn'),7,y-3,62,59);
+  }else{
+    crest(c,38,y+23,27,'hero','#488477');
+    pill(c,18,y+38,40,15,'#713923');
+  }
+  text(c,el('level').textContent+(story?'  属性':''),38,y+46,10,cream,'center');
   const pauseX=w-33;
   disc(c,pauseX,y+25,21,'#513626');disc(c,pauseX,y+23,21,gold);disc(c,pauseX,y+23,19,ink);
   for(const i of [-1,1])pill(c,pauseX+4*i-2,y+16,4,14,cream);
@@ -163,7 +290,13 @@ export function drawHeader(c,w,top,el,bind) {
       text(c,label,76,y+73,12.5,cream);
       bind(route,10,y+53,n+95,42);
     }else{
-      pill(c,14,y+61,n+35,23,'rgba(21,53,46,.87)');
+      if(story){
+        const alert=label.includes('留意来路');
+        const end=n+55;
+        poly(c,'#ffcd78',9,y+72,19,y+60,end-10,y+60,end,y+72,end-10,y+85,19,y+85);
+        poly(c,alert?'#8e2533eb':'#152f3be8',11,y+72,20,y+61,end-11,y+61,end-2,y+72,end-11,y+84,20,y+84);
+        star(c,end-9,y+72,3,cream);
+      }else pill(c,14,y+61,n+35,23,'rgba(21,53,46,.87)');
       star(c,26,y+72,5,'#ffce6f');
       text(c,label,36,y+73,12,cream,'left',600);
     }
@@ -202,15 +335,49 @@ function bottle(c,kind,x,y,empty) {
   disc(c,-4,-2,1.35,'white');c.restore();
 }
 
-function action(c,button,x,y,name,bird,bind){
-  const ready=!button.classList.contains('cool');
-  disc(c,x,y+3,29,'#633522');
-  disc(c,x,y,29,ink);
-  arc(c,x,y,27,'#866949',2.6);
-  arc(c,x,y,27,ready?gold:'#fff0b9',2.6,Number(button.style.getPropertyValue('--ready')));
-  disc(c,x,y,23,bird?'#247c80':'#965129');
+// 师父点到的招式由灯签指出。绘制在原操作区，不创建遮挡输入的弹窗。
+function lessonSeal(c,x,y,r){
+  arc(c,x,y,r+2,'#153e3a',5);
+  arc(c,x,y,r+2,'#8ffff2',2.2);
+  for(const d of [-1,1])star(c,x+d*(r+2),y,6,'#ffed96');
+  const u=x-r-16,v=y-(r>32?38:0);
+  pill(c,u-22,v-10,38,20,'#154d47');
+  text(c,'试试',u-3,v,12,'#fff4a8','center');
+  poly(c,'#a2ffdf',u+14,v-4,u+21,v+(r>32?7:0),u+14,v+4);
+}
+function paperMedal(c,x,y,r,ready,button,fill){
+  // 压在奶白纸边上的朱印，冷却时用外圈显示读秒进度。
+  disc(c,x,y+3,r,'#48221466');
+  disc(c,x,y+1.4,r,'#804128');
+  disc(c,x,y,r,cream);
+  disc(c,x,y,r-3,ready?fill:'#725c47');
+  arc(c,x,y,r-5,'#ffefc778',.9);
   if(!ready){
-    disc(c,x,y,23,'#112e32bd');
+    arc(c,x,y,r-1.8,'#ad8155',3.6);
+    arc(c,x,y,r-1.8,'#ffda69',3.6,Number(button.style.getPropertyValue('--ready')));
+  }
+  if(ready)for(const side of [-1,1])star(c,x+side*(r-4),y-3,3.8,cream);
+}
+function paperName(c,x,y,w,label,size){
+  paperSlip(c,x-w/2,y,w,16);
+  text(c,label,x,y+8.5,size,umber,'center');
+}
+function action(c,button,x,y,name,bird,bind,story,meadow){
+  const ready=!button.classList.contains('cool');
+  if(meadow)paperMedal(c,x,y,28,ready,button,bird?'#207874':'#ad5827');
+  else{
+    disc(c,x,y+3,29,'#633522');
+    disc(c,x,y,29,ink);
+    arc(c,x,y,27,'#866949',2.6);
+    arc(c,x,y,27,ready?gold:'#fff0b9',2.6,Number(button.style.getPropertyValue('--ready')));
+    const base=bird?'#247c80':'#965129';
+    disc(c,x,y,23,story?enamel(c,x,y,23,bird?'#4ee4e2':'#ffae57',bird?'#0e4b73':'#8a3328'):base);
+    if(story&&ready)for(const d of [-1,1]){
+      star(c,x+d*26,y,4.6,'#fff2a8');star(c,x+d*14,y-12,2.4,cream);
+    }
+  }
+  if(!ready){
+    if(!meadow)disc(c,x,y,23,'#112e32bd');
     text(c,button.textContent,x,y-4,17,cream,'center');
   }else if(bird){
     poly(c,cream,x-18,y-14,x-5,y-8,x+13,y-17,x+8,y-2,x-1,y+5);
@@ -221,34 +388,58 @@ function action(c,button,x,y,name,bird,bind){
     poly(c,gold,x+2,y-11,x+14,y-4,x+12,y-17);
     poly(c,cream,x-6,y-2,x+4,y-9,x,y-3,x+7,y-5,x-3,y+2,x,y-3);
   }
-  pill(c,x-20,y+9,40,17,ink);
-  text(c,name,x,y+18,11.5,cream,'center');
+  if(meadow)paperName(c,x,y+10,38,name,11.5);
+  else{
+    pill(c,x-20,y+9,40,17,ink);
+    text(c,name,x,y+18,11.5,cream,'center');
+  }
+  if(ready&&button.classList.contains('learn'))lessonSeal(c,x,y,30);
   bind(button,x-30,y-30,60,60);
 }
 
-export function drawControls(c,w,h,bottom,el,bind) {
-  c.save();
-  const base=h-bottom-43;
+function drawAttacks(c,x,y,el,bind) {
   const light=el('light-btn'),ready=!light.classList.contains('cool');
-  const x=w-55,y=base-80;
+  const story=!!el('hp').face,meadow=el('hp').boy;
   if(ready) {
     const g=c.createRadialGradient(x,y,32,x,y,51);
     g.addColorStop(0,'rgba(255,207,85,.65)');g.addColorStop(1,'rgba(255,226,135,0)');
     disc(c,x,y,51,g);
   }
-  disc(c,x,y+3,37,'#6a3628');
-  disc(c,x,y,37,ink);
-  arc(c,x,y,35,'#91734e',3);
-  arc(c,x,y,35,'#ffda74',3,Number(light.style.getPropertyValue('--ready')));
-  crest(c,x,y-4,29,'lamp',ready?'#c54a26':'#535c59');
+  if(meadow){
+    paperMedal(c,x,y,36,ready,light,'#bd3821');
+    if(ready)crest(c,x,y-5,25,'lamp','#cd4222');
+  }else{
+    disc(c,x,y+3,37,'#6a3628');
+    disc(c,x,y,37,ink);
+    arc(c,x,y,35,'#91734e',3);
+    arc(c,x,y,35,'#ffda74',3,Number(light.style.getPropertyValue('--ready')));
+    if(story&&ready){
+      for(let i=0;i<12;i++){
+        const a=i*tau/12;
+        star(c,x+35*Math.cos(a),y+35*Math.sin(a),i%3?2.5:5,'#fff5bb');
+      }
+    }
+    crest(c,x,y-4,29,'lamp',ready?(story?enamel(c,x,y-5,28,'#ffad42','#b41e32'):'#c54a26'):'#535c59');
+  }
   if(!ready) {
-    disc(c,x,y-4,27,'rgba(16,42,39,.7)');
+    if(!meadow)disc(c,x,y-4,27,'rgba(16,42,39,.7)');
     text(c,light.textContent,x,y-4,23,cream,'center');
   }
-  pill(c,x-24,y+15,48,19,ready?'#8a321c':shadow);
-  text(c,'燃 灯',x,y+25,12,cream,'center');
+  if(meadow)paperName(c,x,y+16,45,'燃 灯',12);
+  else{
+    pill(c,x-24,y+15,48,19,ready?'#8a321c':shadow);
+    text(c,'燃 灯',x,y+25,12,cream,'center');
+  }
+  if(ready&&light.classList.contains('learn'))lessonSeal(c,x,y,38);
   bind(light,x-38,y-38,76,76);
-  action(c,el('crane-btn'),x,y-74,'纸鹤',true,bind);
+  action(c,el('crane-btn'),x,y-74,'纸鹤',true,bind,story,meadow);
+}
+
+export function drawControls(c,w,h,bottom,el,bind) {
+  c.save();
+  const base=h-bottom-43;
+  const x=w-55,y=base-80;
+  if(!el('light-btn').hidden)drawAttacks(c,x,y,el,bind);
   const fold=el('fold-btn');
   if(fold.classList.contains('on')){
     const cx=x-75,cy=y-72;
@@ -262,20 +453,40 @@ export function drawControls(c,w,h,bottom,el,bind) {
     c.restore();
     bind(fold,cx-34,cy-34,68,68);
   }
-  if(!el('brief').classList.contains('on'))action(c,el('roll-btn'),x-75,y+6,'翻滚',false,bind);
+  const meadow=el('hp').boy;
+  if(!el('brief').classList.contains('on'))action(c,el('roll-btn'),x-75,y+6,'翻滚',false,bind,!!el('hp').face,meadow);
+  if(meadow){
+    const chain=el('chain').textContent;
+    if(chain){
+      c.save();c.translate(x-76,y-52);c.rotate(-.08);
+      paperSlip(c,-34,-12,68,24,sealRed);
+      text(c,chain,0,0,14,cream,'center');
+      c.restore();
+    }
+    paperSlip(c,w-173,base-22,161,43);
+  }
   let i=0;
   for(const kind of ['heal','swift','fury']) {
     const b=el('pot-'+kind),cx=w-146+56*i++,active=b.classList.contains('active');
     const empty=b.classList.contains('empty') && !active;
-    disc(c,cx,base+2,23,'rgba(33,32,24,.55)');
-    disc(c,cx,base,23,active?'#8fffe6':gold);
-    disc(c,cx,base,21.5,empty?'#ddd6b6':'#fff0c6');
+    if(meadow){
+      if(i>1){
+        c.fillStyle='#be8a54a3';c.fillRect(cx-28,base-16,1,32);
+      }
+    }else{
+      disc(c,cx,base+2,23,'rgba(33,32,24,.55)');
+      disc(c,cx,base,23,active?'#8fffe6':gold);
+      disc(c,cx,base,21.5,empty?'#ddd6b6':'#fff0c6');
+    }
     bottle(c,kind,cx,base-5,empty);
     disc(c,cx+16,base-16,8.8,empty?'#475e59':'#a6361b');
     text(c,b.querySelector('em').textContent,cx+16,base-15,10.5,cream,'center');
     const label=active?b.querySelector('i').textContent:({heal:'回血',swift:'加速',fury:'增伤'})[kind];
-    pill(c,cx-20,base+8,40,16,active?'#276457':ink);
-    text(c,label,cx,base+16,10.5,cream,'center',600);
+    if(meadow)text(c,label,cx,base+13,11,active?pine:empty?'#7f6b4f':umber,'center');
+    else{
+      pill(c,cx-20,base+8,40,16,active?'#276457':ink);
+      text(c,label,cx,base+16,10.5,cream,'center',600);
+    }
     bind(b,cx-24,base-24,48,48);
   }
   c.restore();

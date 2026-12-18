@@ -1,0 +1,28 @@
+[Unit]
+Description=Paperdesign levels and route editor API
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=paperdesign
+StateDirectoryMode=0700
+UMask=0077
+Environment=NODE_ENV=production
+Environment=BOOK_ONLY=1
+Environment=PORT=18764
+Environment=DATA_DIR=/var/lib/paperdesign
+Environment=CONFIG_DIR=/srv/paperdesign/current/levels
+EnvironmentFile=/etc/paperdesign/credentials
+ExecStart=/usr/bin/node /srv/paperdesign/current/server/paperdesign.mjs
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -602,6 +602,9 @@
       .card.on:not(#title) h1 {color:#213f38;letter-spacing:.1em}
       .card button.ghost,#title button {border-radius:16px;letter-spacing:.1em}
       .card button.ghost {background:#fff6dd;color:#375449;border:1px solid #c79c5e;box-shadow:0 2px 0 #c29d64}
+      #resume-btn {width:100%;margin:4px 0 10px;border-radius:16px}
+      #pause-options {display:flex;gap:6px}
+      #pause-options button {flex:1;min-width:0;margin:0;padding-inline:0;letter-spacing:.04em;font-size:clamp(13px,4vw,16px)}
       #shop .shop-card {border-radius:10px}
       #upgrade-list {gap:10px}
       #upgrade-level {font-weight:600;color:#89633c}
@@ -613,6 +616,14 @@
     #journal.on{display:block;position:fixed;inset:0;z-index:30;touch-action:none}
     #journal-art{display:block;width:100%;height:100%;pointer-events:none}
     #journal button{position:absolute;opacity:0;touch-action:manipulation}
+    #profile-btn,#profile{display:none}
+    body.lantern.journey:not(.picking):not(.cutting) #profile-btn{display:block;position:fixed;z-index:7}
+    body:has(#trail-map.big) #profile-btn{pointer-events:none}
+    #profile{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);box-sizing:border-box}
+    #profile.on{position:fixed;inset:0;display:block;z-index:43;touch-action:none;cursor:auto}
+    #profile-art{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+    #profile-btn,#profile button{margin:0;padding:0;position:absolute;cursor:pointer;touch-action:manipulation;opacity:0}
+    #profile-btn:focus-visible,#profile button:focus-visible{opacity:1;outline:2px solid #ffcd56;outline-offset:-3px;border:0;background:transparent}
     body.talking #brief{z-index:10}
     body.talking #loot-btn,body.talking #talk-alt{z-index:11}
     @media(max-width:799px){body.talking :is(#roll-btn,#light-btn,#crane-btn,#potions,#panel-bottom){display:none}}
@@ -633,6 +644,28 @@
     #rank.on{display:block}
     #rank-art{display:block;width:100%;height:100%;pointer-events:none}
     #rank button{position:absolute;opacity:0;touch-action:manipulation;margin:0;padding:0}
+    /* 《引灯》祝福页的纸景、签面和按钮位置与微信使用同一张画稿。 */
+    #blessing-page {display:none}
+    #upgrade.blessings.card {
+      inset:0;width:100%;height:100%;max-height:none;max-width:none;
+      padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+      transform:none;border:none;outline:none;box-shadow:none;border-radius:0;
+      overflow:hidden;background:rgba(42,26,17,.56);cursor:auto;transition:opacity .2s;
+    }
+    #upgrade.blessings :is(h1,p,small){position:absolute;clip-path:inset(50%);margin:0}
+    @media (pointer:fine) and (min-height:780px) {
+      #upgrade.blessings small.kbd{clip-path:none;left:0;right:0;top:calc(var(--blessing-end) + 9px);
+        color:#fff3d5;opacity:1;font-size:13px;text-shadow:0 1px 3px #28180b}
+    }
+    #upgrade.blessings #blessing-page{display:block;position:absolute;pointer-events:none;letter-spacing:0}
+    #upgrade.blessings #upgrade-list{display:contents}
+    #upgrade.blessings :is(.up-card,#reroll-ad){
+      position:absolute;cursor:pointer;margin:0;padding:0;border:none;background:transparent;
+      color:transparent;border-radius:0;box-shadow:none;touch-action:manipulation;
+    }
+    #upgrade.blessings #reroll-ad:hover:not(:disabled){background:#fff7cf22;transform:none}
+    #upgrade.blessings #reroll-ad:disabled{cursor:default}
+    #upgrade.blessings :is(.up-card,#reroll-ad):focus-visible{outline:3px solid #1c5d51;outline-offset:0}
     /* ---------- 动效与可读性 ---------- */
     @keyframes fadeIn { from { opacity: 0; } }
     @keyframes popIn { from { opacity: 0; translate: 0 6px; } }
@@ -667,7 +700,15 @@
       <img id="long-shadow" src="assets/lantern/long-shadow.webp" alt="">
       <img id="home-cast" src="assets/lantern/home-cast.webp" alt="">
       <img id="village-cast" src="assets/lantern/village-cast.webp" alt="">
-      <img id="inklings" src="assets/lantern/inklings.webp" alt="">
+      <img id="valley-art" src="assets/lantern/valley-art.webp" alt="">
+      <img id="home-reel" src="assets/lantern/home-reel.webp" alt="">
+      <img id="ashi-reel" src="assets/lantern/ashi-reel.webp" alt="">
+      <img id="aling-reel" src="assets/lantern/aling-reel.webp" alt="">
+      <img id="fox-reel" src="assets/lantern/fox-reel.webp" alt="">
+      <img id="ink-reel" src="assets/lantern/ink-reel.webp" alt="">
+      <img id="wild-reel" src="assets/lantern/wild-reel.webp" alt="">
+      <img id="mist-reel" src="assets/lantern/mist-reel.webp" alt="">
+      <img id="party-reel" src="assets/lantern/party-reel.webp" alt="">
     </div>
     <canvas id="atlas" tabindex="0"></canvas>
     <canvas id="panel-top" aria-hidden="true"></canvas>
@@ -741,8 +782,11 @@
       <h2 id="pause-info"></h2><h1>旅人手记</h1>
       <p id="memo"></p><p id="reach-info"></p><p id="build-info" class="keys"></p><p id="loadout"></p>
       <button id="resume-btn" type="button">继续旅程</button>
-      <button id="music-btn" type="button" class="ghost">关闭音乐</button>
-      <button id="rank-pause" class="ghost" type="button">战绩簿</button>
+      <div id="pause-options">
+        <button id="music-btn" type="button" class="ghost">关闭音乐</button>
+        <button id="haptics-btn" type="button" class="ghost" aria-label="战斗振动" hidden>关闭振动</button>
+        <button id="rank-pause" class="ghost" type="button">战绩簿</button>
+      </div>
     </div>
 
     <div id="death" class="card tag">
@@ -768,7 +812,8 @@
       <small class="kbd">Enter 进入更难的下一周目 · R 从头开始</small>
     </div>
 
-    <div id="upgrade" class="card tag">
+    <div id="upgrade" class="card tag" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" aria-describedby="upgrade-level">
+      <canvas id="blessing-page" aria-hidden="true"></canvas>
       <h2>纸灵 · 折法</h2>
       <h1 style="font-size: clamp(22px, 4vw, 32px)" id="upgrade-title">选择起手折法</h1><p id="story"></p>
       <p id="upgrade-level"></p>
@@ -794,6 +839,8 @@
     <button id="route-btn" type="button">行程与灯彩</button>
     <section id="rank"><canvas id="rank-art"></canvas></section>
     <section id="journal"><canvas id="journal-art"></canvas></section>
+    <button type="button" id="profile-btn" aria-label="人物属性与旅途信息" title="人物属性 C · 灯器祝福 B · 旅途信息 I"></button>
+    <section id="profile" role="dialog" aria-modal="true" aria-label="行灯手册"><canvas id="profile-art" role="img" aria-live="polite"></canvas></section>
     <canvas id="brief" aria-live="polite"></canvas>
     <button id="loot-btn" type="button">搜寻物资</button>
     <button id="talk-alt" type="button"></button>
@@ -811,7 +858,7 @@
     <div id="build" class="tag">模型：— · 模型用时：—</div>
     <div id="cursor"></div>
 
-    <script type="module" src="./js/game.js"></script>
+    <script type="module" src="./js/web-entry.js"></script>
   </body>
 </html>
 

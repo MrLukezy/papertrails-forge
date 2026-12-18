@@ -1,3 +1,5 @@
+import {LanternScore} from './lantern-music.js';
+
 // 每个事件预混为短单声道采样，首次使用时生成。爆裂与多重命中不会逐弹新建滤波器。
 const TAU=2*Math.PI;
 const LIMITS={star:.18,thunder:.23,break:.25,swing:.105,hit:.084,burst:.22,crit:.16,kill:.1,spit:.16,heal:.35,pop:.12,pick:.085,ring:.15};
@@ -164,6 +166,20 @@ export class AudioSys {
   startMusic(){
     if (!this.actx||this.timer||!this.g.musicOn)return;
     const tick=()=>{
+      if(this.g.story){
+        // 演出、走路和战斗共用一条时间轴。配乐不会被密集的命中音效抢掉声部。
+        try{
+          this.score??=new LanternScore(this.actx,this.master);
+          this.score.update(this.g);
+        }catch(err){
+          this.score?.stop();
+          console.warn('配乐暂不可用',err);
+          this.timer=null;
+          return;
+        }
+        this.timer=setTimeout(tick,this.g.hidden?300:55);
+        return;
+      }
       const boss=!!this.g.boss, battle=boss||this.g.rogue.stage==='waves';
       const stop=this.g.world.local;
       const listening=stop?.tasks && Math.abs(stop.ford.z-this.g.player.z)<stop.ford.half+4;
@@ -177,7 +193,8 @@ export class AudioSys {
       }
       this.timer=setTimeout(tick,boss?208:battle?260:355);
     };
-    tick();
+    // Game.start 先启动音频、后挂载故事，等故事挂载后再决定第一拍。
+    this.timer=setTimeout(tick,0);
   }
-  stopMusic(){clearTimeout(this.timer);this.timer=null;}
+  stopMusic(){clearTimeout(this.timer);this.timer=null;this.score?.stop();}
 }

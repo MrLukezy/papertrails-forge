@@ -47,7 +47,7 @@ function makeWebPanels(g){
   };
   g.paintPanels=()=>{
     const r=g.rogue;
-    const k=[$('route-btn').className,$('route-btn').textContent,g.player.hp,r.stats.maxHp,r.gold,r.xp,r.level,$('zone').textContent,$('wave').textContent,$('bossname').textContent,
+    const k=[g.story?.page,g.story?.warning?.visible,g.story?.page&&$('foe-life').hidden,$('route-btn').className,$('route-btn').textContent,g.player.hp,r.stats.maxHp,r.gold,r.xp,r.level,$('zone').textContent,$('wave').textContent,$('bossname').textContent,
       g.boss?.hp,g.boss?.posture,g.rogue.guard?.hp,$('hp').style.getPropertyValue('--bar-state'),$('chain').textContent,$('upgrade-chips').textContent].join('|');
     if (headerKey!==k){
       const c=head.getContext('2d');
@@ -56,7 +56,7 @@ function makeWebPanels(g){
       headerKey=k;
     }
     const fold=$('fold-btn');
-    const ck=[fold.textContent,fold.dataset.ticks,$('brief').className,Math.ceil(g.rollCd*4),Math.ceil(g.craneCd*4),Math.ceil(g.lightCd*4),r.potions.heal,r.potions.swift,r.potions.fury,Math.ceil(r.buffs.fury),Math.ceil(r.buffs.swift)].join('|');
+    const ck=[g.story?.page,g.story?.page&&$('chain').textContent,g.story?.sheltered,g.story?.encounter?.prompt,fold.textContent,fold.dataset.ticks,$('brief').className,Math.ceil(g.rollCd*4),Math.ceil(g.craneCd*4),Math.ceil(g.lightCd*4),r.potions.heal,r.potions.swift,r.potions.fury,Math.ceil(r.buffs.fury),Math.ceil(r.buffs.swift)].join('|');
     if (controlsKey!==ck){
       const c=foot.getContext('2d');
       c.clearRect(0,0,w,232);
@@ -71,6 +71,13 @@ function makeWebPanels(g){
 export function updateHud(g) {
   if (!g.rogue) return; // 构造函数里 Rogue 还没挂上
   const st = g.rogue.stats;
+  const sheltered=!!g.story?.sheltered;
+  const prompt=sheltered?null:g.story?.encounter?.prompt;
+  for(const action of ['roll','light','crane']){
+    const btn=$(action+'-btn');
+    if(btn.classList.contains('learn')!==(prompt===action))btn.classList.toggle('learn',prompt===action);
+  }
+  if($('light-btn').hidden!==sheltered)$('light-btn').hidden=$('crane-btn').hidden=sheltered;
   for(const [id,seconds,total] of [['roll-btn',g.rollCd||0,ROLL_CD],['crane-btn',g.craneCd||0,CRANE_CD]]){
     const button=$(id), ticks=Math.ceil(seconds*4);
     button.textContent=ticks?String(Math.ceil(seconds)):'';
@@ -151,6 +158,11 @@ export function updateHud(g) {
   const dn = $('daynight');
   if (dn) dn.textContent = g.world.night > 0.5 ? '☾' : '☀';
 
+  if(g.story?.page||window.__PT_MOBILE__&&g.story){
+    zi.textContent=g.story.head.querySelector('b').textContent;
+    prog.textContent=g.story.head.querySelector('p').textContent||'跟随流萤';
+    if(!g.story.page)zi.textContent=g.story.t<g.story.healT?'阿绫 · 吸血 +1':'序章 · 阿绫 · 吸血';
+  }
   g.paintPanels?.();
 }
 

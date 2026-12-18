@@ -1,8 +1,11 @@
 import {crest} from './panel.js';
 import {cardLabel,pathOf} from './upgrades.js';
+import {SLOT_NAME} from './gear.js';
+import {special} from './lantern-trail.js';
+import {blessingLayout,drawBlessingSheet,drawBlessingCard} from './lantern-blessing-art.js';
 
 // 样式只挂在界面按钮上。抽取、技能对象、存档和构筑均不使用卡框等级。
-const frames={
+const frames={gear0:1,gear1:2,link:3,light:3,fire:3,focus:3,
   multi:1,pierce:1,crit:1,range:1,impact:1,close:1,pulse:1,jump:1,spin:1,shock:1,
   homing:2,burst:2,blood:2,ember:2,rime:2,fault:2,bolt:2,surge:2,orbitPower:2,
   quill:3,quake:3,thunderCrit:3,moon:3,mark:3,nova:3
@@ -36,6 +39,7 @@ function text(c,str,x,y,size,col,max,align='left',weight=600){
   c.fillText(str,x,y,max);
 }
 export function drawSkillCard(c,x,y,w,height,card,progress=1){
+  if(card.quality)return drawBlessingCard(c,x,y,w,height,card,progress);
   const {grade,name,desc,school,color,label,hint}=card;
   const q=papers[grade],h=height-3,compact=w<300||height<78;
   const mid=compact?30:34,left=compact?59:68,row=compact?18:20;
@@ -104,12 +108,22 @@ export function drawSkillCard(c,x,y,w,height,card,progress=1){
   c.restore();
 }
 
-export function mountCards(box,offer,taken,hint,choose){
+export function mountCards(box,offer,taken,hint,choose,blessings=false){
+  box.blessings=blessings;
   box.innerHTML=offer.map((u,i)=>'<button class="up-card" data-i="'+i+'" style="--i:'+i+'" type="button"></button>').join('');
   box.querySelectorAll('.up-card').forEach((b,i)=>{
     const u=offer[i],path=pathOf(u.id),grade=frames[u.id]??0;
     b.card={name:u.name,desc:u.desc,grade,school:path?.name||'行旅',color:path?.color||'#796545',
       label:cardLabel(u,taken),hint:hint(u)};
+    if(blessings){
+      b.card.quality=papers[grade].name;
+      if(u.item){
+        b.card.slot=u.item.slot;b.card.label='灯器 · '+SLOT_NAME[u.item.slot];
+        b.card.color=grade===1?'#28695f':'#4c5580';
+      }else if(special.some(gift=>gift.id===u.id)){
+        b.card.label='区域祝福';b.card.color='#a13721';
+      }
+    }
     if(!window.__PT_MOBILE__){
       b.setAttribute('aria-label',[u.name,papers[grade].name,u.desc,b.card.label,b.card.hint].join('，'));
       b.appendChild(document.createElement('canvas'));
@@ -125,16 +139,36 @@ export function tickCards(box,dt){
   if(box.reveal>=1)return;
   const steps=window.__PT_LOW_END__?7:13,prev=box.reveal;
   box.reveal=Math.min(1,prev+dt/.84);
-  if(Math.floor(prev*steps)!==Math.floor(box.reveal*steps))paintHand(box);
+  if(Math.floor(prev*steps)!==Math.floor(box.reveal*steps))paintHand(box,false);
 }
 
-export function paintHand(box){
+// 网页保留真正的选项按钮。静态纸景只在初始、换签和调整窗口时重绘。
+function paintSheet(box,dpr){
+  const cv=document.getElementById('blessing-page'),swap=document.getElementById('reroll-ad');
+  const frame=cv.parentElement,style=getComputedStyle(frame);
+  const layout=blessingLayout(frame.clientWidth,frame.clientHeight,parseFloat(style.paddingTop)||0,
+    parseFloat(style.paddingBottom)||0,box.children.length,swap.hidden);
+  const {x,y,w,h,k}=layout;
+  frame.style.setProperty('--blessing-end',Math.round(y+h*k)+'px');
+  function place(el,[a,b,width,height]){
+    Object.assign(el.style,{left:Math.round(x+a*k)+'px',top:Math.round(y+b*k)+'px',
+      width:Math.round(width*k)+'px',height:Math.round(height*k)+'px'});
+  }
+  place(cv,[0,0,w,h]);cv.width=Math.round(cv.clientWidth*dpr);cv.height=Math.round(cv.clientHeight*dpr);
+  const c=cv.getContext('2d');c.setTransform(cv.width/w,0,0,cv.height/h,0,0);
+  drawBlessingSheet(c,layout);
+  layout.list.forEach((rect,i)=>place(box.children[i],rect));
+  if(layout.swap)place(swap,layout.swap);
+}
+
+export function paintHand(box,layout=true){
   const progress=box.reveal??1;
   if(window.__PT_MOBILE__){
     box.style.setProperty('--reveal',String(progress));
     return;
   }
   const scale=Math.min(2,window.devicePixelRatio||1);
+  if(layout&&box.blessings)paintSheet(box,scale);
   for(const b of box.children){
     const cv=b.firstElementChild,w=b.clientWidth,h=b.clientHeight;
     if(!w||!h)continue;

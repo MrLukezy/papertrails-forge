@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "seed": 14567,
+  "page": 1,
+  "points": [
+    {
+      "x": 24,
+      "z": 16,
+      "name": "东林起点",
+      "kind": "path",
+      "mobs": [],
+      "radius": 10,
+      "boss": ""
+    },
+    {
+      "x": 44,
+      "z": 24,
+      "name": "麦田伏兵",
+      "kind": "ambush",
+      "mobs": [
+        {
+          "type": "cap",
+          "count": 2
+        },
+        {
+          "type": "reed",
+          "count": 1
+        },
+        {
+          "type": "lotus",
+          "count": 1
+        }
+      ],
+      "radius": 10,
+      "boss": ""
+    },
+    {
+      "x": 56,
+      "z": 47,
+      "name": "风车哨岗",
+      "kind": "territory",
+      "mobs": [
+        {
+          "type": "crow",
+          "count": 1
+        },
+        {
+          "type": "beetle",
+          "count": 1
+        }
+      ],
+      "radius": 11,
+      "boss": "beast"
+    },
+    {
+      "x": 34,
+      "z": 55,
+      "name": "南坡弯道",
+      "kind": "path",
+      "mobs": [],
+      "radius": 10,
+      "boss": ""
+    },
+    {
+      "x": 18,
+      "z": 39,
+      "name": "村外决战",
+      "kind": "boss",
+      "mobs": [
+        {
+          "type": "cap",
+          "count": 2
+        }
+      ],
+      "radius": 10,
+      "boss": "beast"
+    }
+  ]
+}

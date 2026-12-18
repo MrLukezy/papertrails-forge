@@ -1,3 +1,4 @@
+import {beat,steer,kick} from './lantern-feel.js';
 import { LanternBook } from './lantern-book.js';
 import {impact,tickBuild} from './impact.js';
 import {Effects3D,signatures} from './spectacle.js';
@@ -236,6 +237,10 @@ class Game {
   // ------------------------------------------------------------------ 流程
   start(index = 0, story = false) {
     if (this.state !== 'title') return;
+    if(story && window.__PT_LANTERN__ && !window.__PT_LANTERN__.ready){
+      window.__PT_LANTERN__.open(()=>this.start(index,true));
+      return;
+    }
     const atlas=this.book.close();
     if(story){
       this.landscape.forEach(o=>o.visible=false);
@@ -255,7 +260,7 @@ class Game {
     this.checkpoints = [{ x: this.player.x, z: this.player.z }];
     this.syncHearts();
     this.reducedMotion=!!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    if(story){this.story=new LanternBook(this,atlas);this.story.start();}
+    if(story){this.story=new LanternBook(this,atlas);this.story.start();if(this.state==='loading')return;}
     else if(!index){
       this.player.rot=Math.PI;
       if(!this.reducedMotion){
@@ -300,6 +305,7 @@ class Game {
   togglePause() {
     if (this.state !== 'play' && this.state !== 'pause') return;
     const pause = this.state === 'play';
+    if(this.gm?.combat)return this.gm.pause(pause);
     this.state = pause ? 'pause' : 'play';
     this.keys.clear();
     this.stick.release();
@@ -323,7 +329,7 @@ class Game {
     } else {
       this.player.inv = Math.max(this.player.inv, 0.45);
       if(this.audio.actx?.state==='suspended') this.audio.actx.resume?.();
-      if(!this.story?.cut)this.startMusic();
+      this.startMusic();
     }
   }
 
@@ -601,11 +607,12 @@ class Game {
       e.inView = !e.dead && v.z > -1 && v.z < 1 && Math.abs(v.x) < .91 && v.y < ymax && v.y > ymin
         && !(v.x > skillLeft && v.y < skillTop)
         && !(v.x>1-174/window.innerWidth && v.y<-1+2*(bottom+229)/height);
-      e.targetable = !e.diving && e.inView && e.age >= .14 && !e.pressed && !e.inGate;
+      e.targetable = !this.story?.sheltered && !e.resting && !e.diving && e.inView && e.age >= .14 && !e.pressed && !e.inGate;
     }
   }
 
   autoAttack(dt, manual=false) {
+    if(this.story?.sheltered)return false;
     const p = this.player, st = this.rogue.stats;
     this.autofireT -= dt;
     let best = null, bd = Infinity;
@@ -621,9 +628,10 @@ class Game {
     if (!manual && this.autofireT > 0) return false;
     this.autofireT = st.cd/(this.time<this.rogue.surgeUntil?1+st.surge:1);
     const dx=Math.sin(angle), dz=Math.cos(angle);
-    this.shots.fire(p.x+dx*.48,p.z+dz*.48,dx,dz,st,this);
+    if(this.story)this.story.stage.skills.dart(dx,dz,best);
+    else this.shots.fire(p.x+dx*.48,p.z+dz*.48,dx,dz,st,this);
     p.attackT=.32;p.aim=angle;p.rot=angle;
-    this.sfx('swing');
+    if(!this.story)this.sfx('swing');
     return true;
   }
 
@@ -898,9 +906,23 @@ class Game {
     chapter.textContent='看视频领 30 金';
     const info = $('upgrade-level');
     if (info) info.textContent = this.opening?'六种流派任选 · 可来回切换':reward ? '选好折法 · 去'+r.zone.name+'找'+r.goal.name : `等级 ${r.level} · 纸钉 ${r.stats.range.toFixed(1)} 步`+(r.stats.picks<4?' · 选牌后 +0.4':' · 同系 3 / 6 层成型');
+    $('upgrade').classList.toggle('blessings',!!this.story);
     $('upgrade').classList.add('on');
     document.body.classList.add('picking');
-    mountCards($('upgrade-list'),this.offer,r.taken,u=>this.perkHint(u),i=>this.chooseUpgrade(i));
+    if(this.story){
+      const reward=this.story.prize;
+      $('upgrade-title').textContent=reward?'灯下相赠':'草甸祝福';
+      $('upgrade-level').textContent=reward?'灯器与祝福，任选其一':r.level+' 级 · 选一份祝福，本册生效';
+      $('story').textContent='';
+      $('reroll-ad').hidden=!!reward;
+      $('reroll-ad').disabled=this.rerolled&&!canWatch(this,'reroll');
+    }
+    mountCards($('upgrade-list'),this.offer,r.taken,u=>{
+      if(!this.story?.prize)return this.perkHint(u);
+      if(!u.item)return '初灯草甸的专属祝福';
+      const old=r.equipped[u.item.slot];
+      return old?'替换'+old.name+'（'+itemStatLine(old)+'）':'选取后立即装备';
+    },i=>this.chooseUpgrade(i),!!this.story);
   }
 
   perkHint(u) {
@@ -914,11 +936,12 @@ class Game {
     if(n===1 && path.name==='鸣雷')return '每三轮命中落雷，跳向邻敌';
     if(n===1 && path.name==='震山')return '前三层对首领每层增伤 13%';
     if(n===1 && path.name==='星环')return '飞星绕身，撞击敌人造成伤害';
-    return (n === 3 || n === 6 ? '激活 · ' : (n < 3 ? 3 : 6) + ' 层 · ') + nextPerk(path,n);
+    // 预览的是选取后达到的门槛，刚好第 3 层时展示本次激活的专精。
+    return (n === 3 || n === 6 ? '激活 · ' : (n < 3 ? 3 : 6) + ' 层 · ') + nextPerk(path,n-1);
   }
 
   rerollUpgradeAd() {
-    if(this.state!=='pick')return;
+    if(this.state!=='pick'||this.story?.prize)return;
     const hand=this.offer;
     const swap=()=>{
       this.rerolled=this.opening?!this.rerolled:true;
@@ -928,7 +951,10 @@ class Game {
     };
     if(this.opening||!this.rerolled)swap();
     else watch(this,'reroll',()=>this.state==='pick' && this.offer===hand,swap,
-      ()=>{ $('reroll-ad').textContent='重试看视频换牌'; });
+      ()=>{
+        $('reroll-ad').textContent=this.story?'重试看视频换一组':'重试看视频换牌';
+        if(this.story)paintHand($('upgrade-list'));
+      });
   }
 
   chapterBonus(){
@@ -973,7 +999,8 @@ class Game {
     if (this.state !== 'pick') return;
     const u = this.offer[i];
     if (!u) return;
-    this.rogue.pick(u);
+    if(this.story)this.story.claimReward(u);
+    else this.rogue.pick(u);
     if(this.opening){
       this.log.push({t:this.time,ev:'first-pick',card:u.id});
       this.rogue.updateFoldPack();
@@ -1027,9 +1054,9 @@ class Game {
     return this.autoAttack(0,true);
   }
 
-  // 主动灯印可在摇杆移动中释放，弹幕消除、短暂无敌和伤害使用同一判定时刻。
+  // 燃灯按下即护身、清弹。拾灯记的灯芯落地时再结算伤害。
   releaseLight() {
-    if (this.state!=='play' || this.lightCd>0 || this.rogue.stage==='clear') return false;
+    if (this.story?.sheltered || this.state!=='play' || this.lightCd>0 || this.rogue.stage==='clear') return false;
     this.skipIntro();
     const p=this.player, stats=this.rogue.stats;
     this.markTargets();
@@ -1046,10 +1073,20 @@ class Game {
       this.bullets.freeInk.push(b);
       ink[i]=ink[ink.length-1];ink.pop();
     }
+    if(this.story)this.story.stage.skills.light(this,type,stats);
+    else this.burstLight(p,type,stats);
+    this.updateHud();
+    return true;
+  }
+
+  burstLight(p,type,stats) {
+    const radius=stats.lightRadius;
+    if(this.story)this.markTargets();
     this.fx.seal(p.x,p.z,type,radius,stats.dominant?.tint);
-    this.shake(.35);
+    if(this.story)beat(this,'light',p,p.dx,p.dz);
+    else this.shake(.35);
     this.sfx('seal');
-    this.hitStop=.057;
+    if(!this.story)this.hitStop=.057;
     this.sealFlash=.39;
     for(const e of this.enemies) {
       if(e.dead || !e.targetable) continue;
@@ -1068,8 +1105,6 @@ class Game {
       this.fx.hit(e,hp-e.hp,false);
       if (stats.ward) e.slowT=Math.max(e.slowT||0,1.65);
     }
-    this.updateHud();
-    return true;
   }
 
   /** 等级差过大时打不动：给明确反馈 */
@@ -1082,7 +1117,7 @@ class Game {
 
   hurtPlayer(n, src = '', srcLv = 0) {
     const p = this.player;
-    if(this.story?.talk||this.story?.cut)return;
+    if(this.story?.talk||this.story?.cut||this.story?.entrance||this.story?.completing||this.story?.land.safe(p.x,p.z))return;
     if(src!=='debug' && this.rogue.stage==='explore' && safeZone(this.world.local,p))return;
     if (p.inv > 0 || this.state !== 'play' || this.god) return;
     // 玩家防御：按自身等级减伤；来敌等级高于自身过多则被碾压
@@ -1101,17 +1136,21 @@ class Game {
     }
     this.delayedHp=Math.max(p.hp,this.delayedHp||0);
     this.hpHold=.24;this.healthFlash=.14;
-    p.hp = Math.max(this.story?.page===0?1:0, p.hp - real);
+    // 山路保留命中续航保护。长影的重击能打灭阿绫的灯，也会暂时截断吸血。
+    if(this.story?.duel){this.story.drainAt=this.story.t+1.6;this.story.blood=0;}
+    p.hp = Math.max(this.gm?.combat||this.story?.page===0&&!this.story.leader?1:0, p.hp - real);
     p.inv = 1.0;
+    this.story?.stage.motion.enter(p.hp?'hurt':'fall',p.hp?.28:1);
     this.lastDamageSource = src;
     this.fx.wave(p.x,p.z,1.15,0xff4935);
     this.sfx('hurt');
     this.hurtFlash=.38;
-    this.shake(0.35);
+    if(this.story)beat(this,'hurt',p);
+    else this.shake(0.35);
     this.confetti.burst(p.x, 0.6, p.z, 10, ['#c8552a', '#fbf6ea'], 4.5);
     this.updateHud();
     if (p.hp <= 0) {
-      if(this.story)return this.story.fail('家灯暗了');
+      if(this.story)return this.story.fall();
       p.dead = true;
       this.combatZoom=0;this.camCine=null;
       this.folds.reset();updateCameraAndLights(this,0);
@@ -1250,6 +1289,7 @@ class Game {
   }
 
   shake(amp) {
+    if(this.story)return kick(this,amp);
     this.shakeAmp = Math.max(this.shakeAmp, amp);
     this.shakeT = 0.28;
   }
@@ -1336,7 +1376,7 @@ class Game {
         if (fe.textContent !== label) fe.textContent = label;
       }
     }
-    this.step(dt);
+    this.step(dt*(this.gm?.speed??1));
   }
 
   /** 自适应画质：帧率持续低于目标时逐级降低阴影与像素比（目标 60fps） */
@@ -1408,6 +1448,10 @@ class Game {
     if (len > 1) { mx /= len; mz /= len; len = 1; }
     if(this.intro && (this.stick.active || len>.06 || Math.hypot(p.x-this.intro.x,p.z-this.intro.z)>1 || this.rogue.stage!=='explore'))this.skipIntro();
     const roll = this.roll;
+    if(this.story&&!roll){
+      const v=steer(this.story,mx,mz,len,dt);
+      mx=v.x;mz=v.z;len=Math.hypot(mx,mz);
+    }
     let speed = 0;
     if (roll){
       const from=roll.t/ROLL_TIME;
@@ -1428,7 +1472,7 @@ class Game {
       if (len > 0.06) {
         const mods = this.rogue.stats;
         const swift = this.rogue.buffs.swift > 0 ? 1.35 : 1;
-        speed = PLAYER.walk * this.rogue.terrainSpeed * (p.chill > 0 ? 0.58 : 1) * mods.move * swift * Math.min(1, len) * (K.has('shift') ? 1.5 : 1);
+        speed = PLAYER.walk * this.rogue.terrainSpeed * (p.chill > 0 ? 0.58 : 1) * mods.move * swift * (this.story?1:Math.min(1, len)) * (K.has('shift') ? 1.5 : 1);
         if(this.rogue.firstTrail && this.rogue.stage==='explore'){
           speed*=this.rogue.guide?.5:.76;
         }
@@ -1493,7 +1537,12 @@ class Game {
 
     // ---- 世界 ----
 
-    if(this.story)this.story.camera(dt);
+    if(this.story){
+      if(this.story.page)this.story.checkBoundary(dt);
+      const stage=this.story.stage;
+      if(stage.cast&&(stage.cast.age+=dt)>=stage.cast.duration)stage.cast=null;
+      this.story.camera(dt);
+    }
     else updateCameraAndLights(this,dt);
     this.markTargets();
     if(!this.story){
@@ -1514,14 +1563,15 @@ class Game {
     this.bars.begin();
     tickActions(this,dt);
     this.shots.update(dt, this);
-    if(this.state==='play'&&!this.story?.forming)tickBuild(this,dt);
+    if(this.state==='play'&&!this.story?.forming&&!this.story?.sheltered&&!this.gm?.peaceful)tickBuild(this,dt);
     if (this.state === 'play') this.pools.update(dt, this);
     if (this.state === 'play') this.mode = this.rogue.stage === 'boss' ? 'boss' : this.rogue.stage === 'gate' ? 'gate' : this.rogue.stage === 'waves' ? 'wave' : 'explore';
     if (this.state === 'play') {
-      if(!roll&&!this.story?.forming)this.autoAttack(dt);
+      if(!roll&&!this.story?.forming&&!this.gm?.peaceful)this.autoAttack(dt);
       if(this.story){
         this.story.tick(dt);
-        if(this.story.cut||this.story.ending){this.story.cinematic(0);return;}
+        if(this.state!=='play')return;
+        if(this.story.talk||this.story.entrance||this.story.cut||this.story.ending){this.story.cinematic(0);return;}
       }
       else {
         this.rogue.update(dt);
@@ -1554,7 +1604,7 @@ class Game {
       // 碰撞：敌人之间
       for (let j = i - 1; j >= 0; j--) {
         const o = this.enemies[j];
-        if (o.dead) continue;
+        if (o.dead||e.plan||o.plan) continue;
         const dx = o.x - e.x;
         const dz = o.z - e.z;
         const rr = (o.r + e.r) * 0.9;
@@ -1565,17 +1615,20 @@ class Game {
           const wa = o.kind === 'boss' ? 0 : e.kind === 'boss' ? 1 : 0.5;
           o.x += (dx / d) * push * wa * 2;
           o.z += (dz / d) * push * wa * 2;
+          if(this.story?.page)this.story.land.keepOutside(o);
           e.x -= (dx / d) * push * (1 - wa) * 2;
           e.z -= (dz / d) * push * (1 - wa) * 2;
         }
       }
-      if (this.state === 'play') {
+      if(this.story?.page)this.story.land.keepOutside(e);
+      if (this.state === 'play'&&!e.resting) {
         const dx = p.x - e.x;
         const dz = p.z - e.z;
         const d = Math.hypot(dx, dz);
         if (e.kind === 'boss') {
           if (e.state === 'chase' && d < e.r + PLAYER.radius) this.hurtPlayer(1, 'boss-touch');
-        } else if (!e.stun && d < e.r + PLAYER.radius - 0.05) {
+        } else if (!e.undying && !e.stun && (!this.story||!e.skin) && d < e.r + PLAYER.radius - 0.05) {
+          // 第一册小怪在自己的攻击状态中结算，贴身、跳过头顶或收招都不追加碰撞伤害。
           this.hurtPlayer(e.def.dmg, e.kind, e.lv);
         }
       }
@@ -1619,7 +1672,7 @@ class Game {
     // ---- 玩家不被墨怪压在身下：沿半径顶出去 ----
     if (this.state === 'play') {
       for (const e of this.enemies) {
-        if (e.dead || e.pressed || (e.kind === 'boss' && e.state === 'aim' && e.move === 'leap')) continue;
+        if (this.story?.sheltered || e.resting || e.dead || e.pressed || e.plan&&e.state==='dash' || (e.kind === 'boss' && e.state === 'aim' && e.move === 'leap')) continue;
         const dx = p.x - e.x;
         const dz = p.z - e.z;
         const rr = e.r + 0.42;
@@ -1650,13 +1703,13 @@ class Game {
     }, this.rogue.stats.pickup);
     this.confetti.update(dt);
     this.bars.end();
-    if(this.story)this.story.stage.ink.sync(this.enemies,this.time);
+    if(this.story)this.story.stage.ink.sync(this.enemies,this.time,dt);
     else this.mobs.sync(this.enemies,this.time);
     // 接触阴影贴片：玩家 + 存活怪，1 个 drawcall
     this.blobs.begin();
     if(!this.story)this.wildlife.update(dt,this);
-    this.blobs.push(this.player.x, this.player.z, 0.55);
-    for (const e of this.enemies) if (!e.dead) this.blobs.push(e.x, e.z, e.r * (e.kind === 'boss' ? 1.15 : 1));
+    if(!this.story)this.blobs.push(this.player.x, this.player.z, 0.55);
+    if(!this.story)for (const e of this.enemies) if (!e.dead) this.blobs.push(e.x, e.z, e.r * (e.kind === 'boss' ? 1.15 : 1));
     if(!this.story)for (const pr of this.world.shade) this.blobs.push(pr.x+.13,pr.z-.07,(pr.kind==='bush'||pr.kind==='rock'?.53:1.02)*pr.s);
     this.blobs.end();
     this.slashes.update(dt);
@@ -1664,6 +1717,8 @@ class Game {
     this.telegraph.update(this.boss,p,this.rogue);
     if(!this.story)this.weather.update(this,dt);
     this.sparks.update(this,dt);
+    this.story?.stage.signals?.update(this);
+    this.story?.stage.afterglow.update(this,dt);
     this.fx.update(dt,this);
 
 
@@ -1762,7 +1817,7 @@ function detectLowEnd() {
   } catch (e) {}
 }
 
-function boot() {
+function boot(setup) {
   try {
     if (!window.__PT_MOBILE__) {
       detectLowEnd();
@@ -1773,7 +1828,8 @@ function boot() {
       }
     }
     const game = new Game();
-    if (params.has('test') || window.__PT_SELFTEST__) installDebug(game);
+    setup?.(game);
+    if ((!window.__PAPERDESIGN__||location.hostname==='127.0.0.1')&&(params.has('test') || window.__PT_SELFTEST__)) installDebug(game);
     // shader 预热：标题页预编译战斗材质（敌人几何+闪白），消除首战编译尖峰（three r152+ compileAsync）
     try {
       const warm = new THREE.Group();
@@ -1799,5 +1855,7 @@ function boot() {
   }
 }
 
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-else boot();
+export function startGame(setup) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => boot(setup));
+  else boot(setup);
+}

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Paperdesign DNS before obtaining the first TLS certificate
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=10min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

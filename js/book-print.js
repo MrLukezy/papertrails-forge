@@ -215,6 +215,23 @@ export function paperAtlas(low){
     poly('#b4361a',ink,96,99,139,115,104,109);
     dot(100,100,9,9,wood);
   });
+  // 最后两个图格供草甸使用，和花篱、树冠一起绘制。
+  tile('daisies',()=>{
+    for(const [x,y,k] of [[48,103,2.1],[102,42,2.95],[159,114,2.03]]){
+      c.beginPath();c.moveTo(x,y);c.lineTo(x+(104-x)*.41,185);paint(null,'#4b6932',7);
+      leaf(x,181,-1.82,3.4,'#548043');
+      leaf(x+10,185,-.42,3.08,'#829334');
+      bloom(x,y,k,x===48?'#f6a81a':edge);
+    }
+  });
+  tile('fallen',()=>{
+    for(const [x,y,a,k,f] of [[31,42,.65,4.7,'#bc461c'],[64,158,-.22,3.47,'#e88b23'],[165,59,2.55,2.62,'#ffd56a']]){
+      c.save();c.translate(x,y);c.rotate(a);c.scale(k,k);
+      poly(f,null,0,0,7,-5,19,0,10,5);
+      poly('#ffc95e',null,0,0,11,-1,19,0,7,1);
+      c.restore();
+    }
+  });
   c.setTransform(1,0,0,1,0,0);
   const tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
   return {tex,uv};

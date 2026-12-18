@@ -1,0 +1,11 @@
+[Unit]
+Description=Activate HTTPS for paperdesign.lukezystudio.cn after DNS points here
+Wants=network-online.target
+After=network-online.target nginx.service
+
+[Service]
+Type=oneshot
+StateDirectory=paperdesign-tls
+StateDirectoryMode=0700
+ExecStart=/etc/paperdesign/activate-https.sh
+TimeoutStartSec=300

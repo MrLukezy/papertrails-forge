@@ -38,6 +38,10 @@ export const folioStyle=`
 #lantern-talk.playable p{font-size:.92em}
 #night-caption,#farewell-page{pointer-events:none}
 #night-caption{z-index:39;display:flex;align-items:flex-end;justify-content:center;padding:0 18px 10vh;text-align:center;text-shadow:0 2px 6px #100827,0 1px 12px black;letter-spacing:.08em;font-size:clamp(19px,3vh,28px);background:linear-gradient(transparent 72%,#080618a8)}
+#night-caption.shadow-name{align-items:flex-start;padding-top:max(10vh,env(safe-area-inset-top));color:#ffdc93;background:linear-gradient(#10091b9e,transparent 23%,transparent 84%,#10091b77);letter-spacing:.24em;font-size:clamp(22px,3.5vh,36px)}
+#night-caption.shadow-name::before,#night-caption.shadow-name::after{content:"";width:11vw;height:1px;margin: .84em 12px;background:linear-gradient(90deg,transparent,#e9b870)}
+#night-caption.shadow-name::after{transform:scaleX(-1)}
+@media (orientation:landscape){#night-caption.shadow-name{align-items:center;justify-content:flex-start;padding:0 5vw;background:linear-gradient(90deg,#10091b88,transparent 32%,transparent 80%,#10091b44)}#night-caption.shadow-name::before,#night-caption.shadow-name::after{display:none}}
 #farewell-page{--base:#16121f}
 #farewell-page .folio-art img{object-position:55% 38%}
 #farewell-page .folio-art::after{background:linear-gradient(transparent 72%,var(--base) 95%)}
@@ -71,6 +75,28 @@ export const folioStyle=`
   #lantern-talk.playable article{width:44%;left:auto;right:3%;transform:none}
   #lantern-talk.playable::after{background:linear-gradient(90deg,transparent 40%,#120e20cc 67%,#120e20ef)}
   #lantern-talk.playable p{min-height:0}
+}
+/* 灯灵的小笺只在初见时翻开，战斗中的短提示仍交给常驻纸签。 */
+#lantern-talk.home.playable:not(.scene)::after{background:linear-gradient(#4d260ca1,transparent 24%,transparent 64%,#512b1a65)}
+#lantern-talk.home.playable:not(.scene) article{
+  box-sizing:border-box;width:min(92vw,490px);left:50%;right:auto;transform:translateX(-50%);
+  padding:14px clamp(17px,5vw,26px) 13px;color:#572e1a;text-shadow:none;
+  border:1px solid #94512a;background:linear-gradient(115deg,#ffebbb,#fff6dc 56%,#f9db9f);
+  box-shadow:inset 0 0 0 5px #fff0cd,inset 0 0 0 6px #ca9753,0 3px #c48a46,0 7px #6c3b1c,0 9px 12px #49230d66
+}
+#lantern-talk.home.playable:not(.scene) h3{color:#22564b}
+#lantern-talk.home.playable:not(.scene) h3::before{content:"✦";color:#b53d1c}
+#lantern-talk.home.playable:not(.scene) h3::after{background:linear-gradient(90deg,#c5793b,#c5793b19)}
+#lantern-talk.home.playable:not(.scene) p{line-height:1.55}
+#lantern-talk.home.playable:not(.scene) small{flex:1;margin-right:14px;background:#be7c383d;height:1px}
+#lantern-talk.home.playable:not(.scene) small i{border-color:#c47a34;background:#ffe19e;box-shadow:none}
+#lantern-talk.home.playable:not(.scene) small .now{background:#b94421}
+@media(max-height:670px){
+  #lantern-talk.home.playable:not(.scene) article{padding:10px 16px;font-size:15px;bottom:max(18px,env(safe-area-inset-bottom))}
+  #lantern-talk.home.playable:not(.scene) button{min-height:36px;padding-block:5px}
+}
+@media(max-height:520px) and (min-aspect-ratio:5/4){
+  #lantern-talk.home.playable:not(.scene) article{width:44%;left:auto;right:3%;bottom:50%;transform:translateY(50%)}
 }
 @media(prefers-reduced-motion:reduce){.folio-art{transition:none}.folio-dust{display:none}}
 `;
