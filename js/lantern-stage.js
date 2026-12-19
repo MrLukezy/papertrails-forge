@@ -68,7 +68,9 @@ export class LanternStage {
       this.horizon.add(sky);
     }
     // 和书封的立树一样，两片花纸沿树干十字插接，背纸颜色略深。
+    this.boughs=[];
     const tree=(key,x,z,w,h,angle)=>{
+      if(page)this.boughs.push({key,x,z,w,h,angle,first:gardens.v.length/3});
       gardens.stand(key,x,z,w,h,angle);
       gardens.stand(key,x,z,w*.8,h*.98,angle-Math.PI/2+.12,'#e8bc91');
       contact(x+.12,z,w*1.29,w*.53);
@@ -135,6 +137,7 @@ export class LanternStage {
     }
     add(homes.mesh(paper));const grove=add(gardens.mesh(paper)),shadows=add(shade.mesh(this.shadow));
     if(page){
+      this.canopy=grove.material=paper.clone();
       // 目录里的落影按光向压平同一批纸片。低画质关闭动态阴影时也能看清树冠轮廓。
       const cast=material({map:tex,color:'#693315',transparent:true,depthWrite:false,alphaTest:.023,forceSinglePass:true});
       this.gardenCast=add(new T.Mesh(grove.geometry,cast));
@@ -153,9 +156,11 @@ export class LanternStage {
       this.atmosphere=new Atmosphere(this,land);
     }
     // 近景纸景的折边不与可走动角色争夺深度。
-    this.paper.polygonOffset=true;
-    this.paper.polygonOffsetFactor=1;
-    this.paper.polygonOffsetUnits=1;
+    for(const sheet of page?[this.paper,this.canopy]:[this.paper]){
+      sheet.polygonOffset=true;
+      sheet.polygonOffsetFactor=1;
+      sheet.polygonOffsetUnits=1;
+    }
     const lamp=(x,z,h=2.1)=>{
       if(land.gmRoad)({x,z}=land.gmRoad.verge(x,z));
       const post=this.stand('lamp',x,z,h*.74,h);
@@ -190,7 +195,7 @@ export class LanternStage {
     }
     this.shadows=new PaperShadows();
     this.dim(g,0);
-    this.goal=this.ring('#fff2a8',.92);this.wave=this.ring('#fa6947',.971);
+    this.goal=this.ring('#ffe09b',.973);this.wave=this.ring('#fa6947',.971);
     const rimLight=this.ring('#ffd982',.991);
     rimLight.rotation.x=0;rimLight.position.set(0,0,.012);
     this.wave.add(rimLight);
@@ -330,7 +335,19 @@ export class LanternStage {
       v.obj.visible=!(q&&inFront(v.x,v.z));
       if(q)v.light.visible=false;
     }
-    if(q)this.goal.visible=this.pointer.visible=false;
+    // 灯圈与靠近点灯、堤岸修灯和挡住街灯兽的距离一致。
+    if(b.items?.[2]){
+      const final=b.leg===2;
+      const guard=!(b.reunion||b.ending||b.routed||b.sheltered||b.fallen||q);
+      b.items[2].visible=guard&&final;
+      const target=b.sites[b.leg];
+      this.goal.visible=guard&&(b.page===2||final);
+      if(this.goal.visible){
+        this.goal.position.set(target.x,.045,target.z);
+        this.goal.scale.setScalar(!final?1.65:b.page===2?2.35:2);
+      }
+    }else this.goal.visible=false;
+    if(q)this.pointer.visible=false;
     if(this.back&&this.spirit.visible){
       // 第一页开场才出现灯灵。后续页的引灯和支路拾取物保留原有的冷色轮廓。
       const greeting=near&&b.page===1;
@@ -428,7 +445,7 @@ export class LanternStage {
     this.floor.material.map.dispose();this.square?.material.map.dispose();
     const materials=new Set(),geometries=new Set();
     this.root.traverse(o=>{
-      if(o.isMesh&&!Object.values(P).includes(o.geometry))geometries.add(o.geometry);
+      if((o.isMesh||o.isLine)&&!Object.values(P).includes(o.geometry))geometries.add(o.geometry);
       if(o.isInstancedMesh)o.dispose();
       if(o.material)materials.add(o.material);
     });

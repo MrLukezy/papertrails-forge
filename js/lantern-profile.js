@@ -33,10 +33,10 @@ function travel(g){
   else if(b.sheltered)hint='灯下能恢复生命。准备好后，再出村探险。';
   else if(threat){
     const s=species[threat.skin];
-    hint=s.name+' · '+(threat.skin==='reed'&&!threat.plan.objective?'横向离开红色冲刺路线':s.answer);
+    hint=s.name+' · '+(threat.plan.answer||(threat.skin==='reed'&&!threat.plan.objective?'横向离开红色冲刺路线':s.answer));
   }else if(b.leader)hint='连击击破墨壳，趁核心显露时集中攻击。';
-  else if(n===1)hint=b.leg?'赤伞起跳就离开红圈，等它落地再靠近。':'靠近自动发射纸钉，拾光升级后点「选祝福」。';
-  else if(n===2)hint='站进青线截住扑灯蜓。莲蛙鼓腮时贴近它。';
+  else if(n===1)hint=b.leg?'赤伞起跳就离开红圈，等它落地再靠近。':'跟着萤火虫走，拾光升级后点「选祝福」。';
+  else if(n===2)hint='护住「守」字灯，站进青线拦住扑灯蜓。莲蛙鼓腮时贴近它。';
   else hint='红色预警要躲开，青色印记可进入反制。';
   if(now.startsWith(goal)||now===hint)now='';
   const story=!n?['灯市散了，阿绫提起最后一盏灯。','山道尽头，还有人在等她。']:

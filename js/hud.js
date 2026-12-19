@@ -56,7 +56,7 @@ function makeWebPanels(g){
       headerKey=k;
     }
     const fold=$('fold-btn');
-    const ck=[g.story?.page,g.story?.page&&$('chain').textContent,g.story?.sheltered,g.story?.encounter?.prompt,fold.textContent,fold.dataset.ticks,$('brief').className,Math.ceil(g.rollCd*4),Math.ceil(g.craneCd*4),Math.ceil(g.lightCd*4),r.potions.heal,r.potions.swift,r.potions.fury,Math.ceil(r.buffs.fury),Math.ceil(r.buffs.swift)].join('|');
+    const ck=[g.story?.page,g.story?.page&&$('chain').textContent,g.story?.sheltered,g.story?.skillGuide,g.story?.skillPhase,fold.textContent,fold.dataset.ticks,$('brief').className,Math.ceil(g.rollCd*4),Math.ceil(g.craneCd*4),Math.ceil(g.lightCd*4),r.potions.heal,r.potions.swift,r.potions.fury,Math.ceil(r.buffs.fury),Math.ceil(r.buffs.swift)].join('|');
     if (controlsKey!==ck){
       const c=foot.getContext('2d');
       c.clearRect(0,0,w,232);
@@ -72,10 +72,14 @@ export function updateHud(g) {
   if (!g.rogue) return; // 构造函数里 Rogue 还没挂上
   const st = g.rogue.stats;
   const sheltered=!!g.story?.sheltered;
-  const prompt=sheltered?null:g.story?.encounter?.prompt;
+  const prompt=sheltered?null:g.story?.skillGuide;
   for(const action of ['roll','light','crane']){
     const btn=$(action+'-btn');
     if(btn.classList.contains('learn')!==(prompt===action))btn.classList.toggle('learn',prompt===action);
+    if(prompt===action&&btn.guidePhase!==g.story.skillPhase){
+      btn.guidePhase=g.story.skillPhase;
+      if(window.__PT_MOBILE__)window.__PT_LANTERN__?.dirty();
+    }
   }
   if($('light-btn').hidden!==sheltered)$('light-btn').hidden=$('crane-btn').hidden=sheltered;
   for(const [id,seconds,total] of [['roll-btn',g.rollCd||0,ROLL_CD],['crane-btn',g.craneCd||0,CRANE_CD]]){

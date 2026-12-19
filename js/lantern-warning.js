@@ -42,6 +42,7 @@ function bearing(c,x,y,angle,t,motion){
 }
 
 export function drawWarnings(c,w,h,top,bottom,b){
+  b.warningAnchors=null;
   const alert=b.warning?.visible?b.warning:null;
   const spots=alert?alert.spots:b.incoming;
   if(!spots?.length||b.sheltered||b.talk||b.g.state!=='play')return;
@@ -57,7 +58,8 @@ export function drawWarnings(c,w,h,top,bottom,b){
     let x=cx+dx*k,y=cy+dy*k;
     const compact=h-top-bottom<565;
     if(x>w-124)y=Math.max(y,Math.min(cy,top+(compact?177:272)+(b.leader?49:0)));
-    if(x<164&&b.rewards.length)y=Math.max(y,Math.min(cy,top+182+(b.leader?49:0)));
+    const sideTip=b.tip&&b.tip!=='blessing'&&w>=520&&h<=540&&w>h;
+    if(x<(b.rewards.length?164:0)+(b.tip&&!sideTip?120:0))y=Math.max(y,Math.min(cy+18,top+182+(b.leader?49:0)));
     // 右下的纸鹤、连破和翻滚共用两列。窄横屏没有足够的纵向余量，向左收进战场。
     const controlsTop=h-bottom-(x>w-118?258:215);
     if(x>w-196&&y>controlsTop){
@@ -72,6 +74,7 @@ export function drawWarnings(c,w,h,top,bottom,b){
     if(alert)seal(c,a.x,a.y,a.angle,alert.left/alert.duration,b.t,!b.g.reducedMotion,a.count);
     else bearing(c,a.x,a.y,a.angle,b.t,!b.g.reducedMotion);
   }
+  b.warningAnchors=anchors;
 }
 
 export function updateWarnings(b){
@@ -82,7 +85,7 @@ export function updateWarnings(b){
     b.warnShown=visible;return;
   }
   let canvas=b.warningLayer;
-  if(!visible){if(canvas&&!canvas.hidden)canvas.hidden=true;return;}
+  if(!visible){b.warningAnchors=null;if(canvas&&!canvas.hidden)canvas.hidden=true;return;}
   if(!canvas){
     canvas=b.warningLayer=document.createElement('canvas');canvas.id='ink-alert';
     canvas.style.cssText='position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5';

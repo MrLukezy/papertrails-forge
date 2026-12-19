@@ -4,7 +4,7 @@ import {beat} from './lantern-feel.js';
 const moves=[
   {id:'claw',name:'裂灯爪',tip:'侧移到爪缝',wind:.89,travel:.58,rest:.70,dmg:4,sound:'swing'},
   {id:'fall',name:'坠星灯',tip:'走出落点',wind:1.08,travel:.34,rest:.82,dmg:4,sound:'thunder'},
-  {id:'ring',name:'食月环',tip:'迎着墨环翻滚',wind:.76,travel:1.21,rest:.42,dmg:3,sound:'ring'},
+  {id:'ring',name:'食月环',tip:'避开扩散的墨环',wind:.76,travel:1.21,rest:.42,dmg:3,sound:'ring'},
   {id:'seal',name:'蚀灯阵',tip:'靠近长影，躲进青圈',wind:1.23,travel:.37,rest:.65,dmg:4,sound:'slam'},
   {id:'wall',name:'百灯潮',tip:'穿过青色缺口',wind:.75,travel:1.28,rest:.39,dmg:4,sound:'burst'}
 ];
@@ -83,7 +83,7 @@ export class ShadowDuel{
         const step=Math.min(d-4.15,dt*(d>7?5.2:2.5))/d;
         e.x+=dx*step;e.z+=dz*step;b.clamp(e);
       }
-      return a?'趁长影收势，近身燃灯':'留意长影脚下的灯印';
+      return a?'趁长影收势，靠近反击':'留意长影脚下的灯印';
     }
     if(elapsed>=0){
       const strike=!a.released;

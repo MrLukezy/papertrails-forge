@@ -602,7 +602,9 @@
       .card.on:not(#title) h1 {color:#213f38;letter-spacing:.1em}
       .card button.ghost,#title button {border-radius:16px;letter-spacing:.1em}
       .card button.ghost {background:#fff6dd;color:#375449;border:1px solid #c79c5e;box-shadow:0 2px 0 #c29d64}
-      #resume-btn {width:100%;margin:4px 0 10px;border-radius:16px}
+      #pause-actions {display:flex;gap:8px}
+      #pause-actions button {flex:1;min-width:0;margin:4px 0 10px;padding-inline:0;border-radius:16px}
+      #return-book[hidden] {display:none}
       #pause-options {display:flex;gap:6px}
       #pause-options button {flex:1;min-width:0;margin:0;padding-inline:0;letter-spacing:.04em;font-size:clamp(13px,4vw,16px)}
       #shop .shop-card {border-radius:10px}
@@ -659,13 +661,14 @@
     }
     #upgrade.blessings #blessing-page{display:block;position:absolute;pointer-events:none;letter-spacing:0}
     #upgrade.blessings #upgrade-list{display:contents}
-    #upgrade.blessings :is(.up-card,#reroll-ad){
+    #upgrade.blessings :is(.up-card,#reroll-ad,#blessing-bonus){
       position:absolute;cursor:pointer;margin:0;padding:0;border:none;background:transparent;
       color:transparent;border-radius:0;box-shadow:none;touch-action:manipulation;
     }
-    #upgrade.blessings #reroll-ad:hover:not(:disabled){background:#fff7cf22;transform:none}
-    #upgrade.blessings #reroll-ad:disabled{cursor:default}
-    #upgrade.blessings :is(.up-card,#reroll-ad):focus-visible{outline:3px solid #1c5d51;outline-offset:0}
+    #upgrade.blessings :is(#reroll-ad,#blessing-bonus)[hidden]{display:none}
+    #upgrade.blessings :is(#reroll-ad,#blessing-bonus):hover:not(:disabled){background:#fff7cf22;transform:none}
+    #upgrade.blessings button:disabled{cursor:default;transform:none}
+    #upgrade.blessings :is(.up-card,#reroll-ad,#blessing-bonus):focus-visible{outline:3px solid #1c5d51;outline-offset:0}
     /* ---------- 动效与可读性 ---------- */
     @keyframes fadeIn { from { opacity: 0; } }
     @keyframes popIn { from { opacity: 0; translate: 0 6px; } }
@@ -777,11 +780,20 @@
       <button id="shelf" type="button">目录</button>
       <button id="rank-title" type="button">战绩簿</button>
       <button id="shelf-close" type="button">关闭目录</button>
+      <button id="volume-0" type="button">人物传记</button>
+      <button id="volume-1" type="button">野怪图鉴</button>
+      <button id="volume-2" type="button">技能图鉴</button>
+      <button id="reader-prev" type="button">上页</button>
+      <button id="reader-next" type="button">下页</button>
+      <button id="reader-close" type="button">回到选关</button>
     </div>
     <div id="pause" class="card tag">
       <h2 id="pause-info"></h2><h1>旅人手记</h1>
       <p id="memo"></p><p id="reach-info"></p><p id="build-info" class="keys"></p><p id="loadout"></p>
-      <button id="resume-btn" type="button">继续旅程</button>
+      <div id="pause-actions">
+        <button id="resume-btn" type="button">继续旅程</button>
+        <button id="return-book" type="button" class="ghost" hidden>回到选关</button>
+      </div>
       <div id="pause-options">
         <button id="music-btn" type="button" class="ghost">关闭音乐</button>
         <button id="haptics-btn" type="button" class="ghost" aria-label="战斗振动" hidden>关闭振动</button>
@@ -816,8 +828,9 @@
       <canvas id="blessing-page" aria-hidden="true"></canvas>
       <h2>纸灵 · 折法</h2>
       <h1 style="font-size: clamp(22px, 4vw, 32px)" id="upgrade-title">选择起手折法</h1><p id="story"></p>
-      <p id="upgrade-level"></p>
+      <p id="upgrade-level" role="status" aria-live="polite"></p>
       <div id="upgrade-list"></div>
+      <button id="blessing-bonus" type="button" class="ghost" hidden>看视频额外领取</button>
       <button id="reroll-ad" type="button" class="ghost">换一组 · 本次免费</button>
       <button id="chapter-ad" class="ghost" type="button">看视频领 30 金</button>
       <small class="kbd">按 1 / 2 / 3 也可以选</small>

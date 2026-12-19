@@ -1,4 +1,5 @@
 import {drawWarnings} from '../../js/lantern-warning.js';
+import {drawGuidance} from '../../js/lantern-guidance.js';
 import {drawProfile} from '../../js/lantern-profile-art.js';
 import {paperSlip} from '../../js/panel.js';
 // 共享引灯的台词和触摸事件。微信只绘制 Canvas，不依赖网页布局或 CSS 动画。
@@ -155,12 +156,15 @@ export function drawTrail(c,W,H,top,bottom,{el,hit,rr,txt,bar}){
     hit(map,x-4,y,w+8,h+50);
   }
   const gift=el('trail-gift');
+  let tipX=13;
   if(!gift.hidden){
     const w=gift.textContent.length>3?112:88;
     paperSlip(c,13,y+4,w,36,'#ad3820');
     txt('✦ '+gift.textContent,13+w/2,y+14,14,cream,'center',700);
-    hit(gift,12,y,w+3,44);
+    tipX+=w+6;
+    hit(gift,12,y,head.model.tip==='blessing'?Math.min(w+111,W-111):w+3,44);
   }
+  drawGuidance(c,head.model,W,H,top,bottom,tipX,y);
   if(!visit.hidden){
     const y=H-bottom-239,w=Math.min(172,W*.53),x=(W-w)/2;
     paperSlip(c,x,y,w,37,'#20564c');

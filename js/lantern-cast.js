@@ -38,6 +38,36 @@ const reels={
 };
 const intro={slime:'cap',moth:'silk',skitter:'beetle',spitter:'pot'};
 export function monsterSprite(kind){return reels[intro[kind]||kind];}
+
+// 八枚等级签共用一张印版和一批几何。组内只写位置和图格，战斗时不重绘文字。
+function rankBatch(stage){
+  const page=document.createElement('canvas');
+  page.width=512;page.height=128;
+  const c=page.getContext('2d');
+  c.textAlign='center';c.textBaseline='middle';c.font='bold 40px Georgia, serif';
+  for(let i=0;i<8;i++){
+    c.save();c.translate((i%4)*128,Math.floor(i/4)*64);
+    c.beginPath();c.moveTo(7,7);c.lineTo(109,5);c.lineTo(122,18);
+    c.lineTo(121,57);c.lineTo(18,59);c.lineTo(6,46);c.closePath();
+    c.fillStyle=i<2?'#543629':i<4?'#943415':'#79203d';c.fill();
+    c.strokeStyle=i<4?'#ffe3a0':'#ffbf3d';c.lineWidth=3;c.stroke();
+    c.fillStyle='#fff3c6';c.fillText('Lv.'+(i+1),64,33);c.restore();
+  }
+  const tex=new T.CanvasTexture(page);
+  tex.colorSpace=T.SRGBColorSpace;stage.maps.set('wild-ranks',tex);
+  const geo=new T.PlaneGeometry(1,.5);
+  const cell=new T.InstancedBufferAttribute(new Float32Array(32*2),2);
+  geo.setAttribute('stamp',cell.setUsage(T.DynamicDrawUsage));
+  const mat=new T.MeshBasicMaterial({map:tex,transparent:true,alphaTest:.42,depthWrite:false,depthTest:false});
+  mat.onBeforeCompile=shader=>{
+    shader.vertexShader='attribute vec2 stamp;\n'+shader.vertexShader.replace('#include <uv_vertex>',
+      '#include <uv_vertex>\nvMapUv=stamp+vMapUv*vec2(.25,.5);');
+  };
+  const mesh=new T.InstancedMesh(geo,mat,32);
+  mesh.frustumCulled=false;mesh.count=0;mesh.renderOrder=3;
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);stage.root.add(mesh);
+  return mesh;
+}
 export class InkCast{
   constructor(stage){
     this.stage=stage;this.batches={};this.shadows={};this.remnants=[];this.bursts=[];
@@ -85,6 +115,7 @@ export class InkCast{
     if(!dt)this.remnants.length=this.bursts.length=0;
     const {batches,pose,tint}=this;
     for(const m of Object.values(batches))m.count=0;
+    if(this.ranks)this.ranks.count=0;
     const draw=e=>{
       if(e.leader||e.hidden)return;
       const key=e.skin||intro[e.kind],motion=e.motion;
@@ -113,14 +144,32 @@ export class InkCast{
         const r=.44*size;
         pose.position.x+=r*Math.sin(bank);pose.position.y+=r*(1-Math.cos(bank));
       }
-      if(wind)tint.setRGB(1.7,.86,.65);
+      if(wind&&e.plan?.move==='bloom'){
+        const t=Math.min(1,motion.age/e.plan.wind);
+        pose.position.y+=.36*t;
+        pose.rotation.z+=.19*Math.sin(t*2*Math.PI);
+        tint.setRGB(1.9,e.meadowElite?1.3:.65,e.meadowElite?.56:1.2);
+      }else if(wind)tint.setRGB(1.7,.86,.65);
       else if(e.hitT>0)tint.setRGB(2.25,1.56,1.28);
       else if(e.slowT>0||e.stun>0)tint.setRGB(.72,1.46,2);
+      else if(e.meadowElite)tint.setRGB(1.42,1.09,.73);
       else tint.setRGB(1,1,1);
       const loop=[0,1,2,3,2,1][Math.floor(phase*1.36)%6];
       const f=e.kind==='moth'?loop:e.kind==='spitter'?shot?3:wind?Math.min(2,Math.floor(motion.age*4)):0:
         key==='wheat'?lunge?3:wind?2:loop%2:key==='cap'?wind?0:lunge?2:loop:key==='snail'&&wind?3:loop;
       if(fall<.26)this.put(key,f);
+      if(e.wildRank&&!e.meadowElite&&!e.resting&&!e.dead&&e.inView&&e.age>.32){
+        const mesh=this.ranks??=rankBatch(this.stage);
+        if(mesh.count<mesh.instanceMatrix.count){
+          const i=mesh.count++,code=e.wildRank-1;
+          pose.scale.setScalar(1.12);
+          const top=wind?Math.max(e.y,pose.position.y):e.y;
+          pose.position.set(e.x+((e.seal>time||e.elite)?.73:0),top+(e.kind==='moth'?1.91:1.75),e.z);
+          pose.rotation.set(-.72,0,0);pose.updateMatrix();
+          mesh.setMatrixAt(i,pose.matrix);
+          mesh.geometry.attributes.stamp.setXY(i,(code%4)*.25,code<4?.5:0);
+        }
+      }
       if(fall>.13){
         pose.rotation.set(-.5,0,0);pose.scale.setScalar(size*1.52);
         pose.position.y-=.23;tint.setScalar(1.25);
@@ -128,6 +177,7 @@ export class InkCast{
       }
     };
     for(const e of enemies)if(!e.dead)draw(e);
+    if(this.ranks?.count)this.ranks.geometry.attributes.stamp.needsUpdate=this.ranks.instanceMatrix.needsUpdate=true;
     for(let i=this.remnants.length-1;i>=0;i--){
       const e=this.remnants[i];e.motion.tick(dt);
       if(e.motion.age>=.58)this.remnants.splice(i,1);else draw(e);

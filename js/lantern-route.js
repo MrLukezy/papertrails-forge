@@ -12,12 +12,20 @@ const style=`
 #trail-map b{display:block;line-height:20px;font-size:11px;color:#a63823}
 #trail-map.safe b{color:#20564c}
 #trail-map.big b{line-height:30px;font-size:14px}
-#trail-gift{position:fixed;z-index:6;font:600 14px/1.55 var(--serif);top:calc(108px + env(safe-area-inset-top));left:13px;min-height:38px;border-radius:2px;border:1px solid #ffedb6;background:linear-gradient(142deg,#c54525,#962d1f);color:#fff5d6;padding:5px 12px;box-shadow:0 2px #743419,1px 4px 3px #54290e45;cursor:pointer;touch-action:manipulation}
+#trail-tools{position:fixed;z-index:6;top:calc(105px + env(safe-area-inset-top));left:13px;display:flex;align-items:center;gap:6px;min-height:44px;max-width:calc(100vw - 113px);pointer-events:none}
+#trail-gift{position:relative;pointer-events:auto;flex:none;font:600 14px/1.55 var(--serif);min-height:38px;border-radius:2px;border:1px solid #ffedb6;color:#fff5d6;padding:5px 12px;box-shadow:0 2px #743419,1px 4px 3px #54290e45;cursor:pointer;touch-action:manipulation;
+  background:linear-gradient(112deg,transparent calc(var(--glint,-50%) - 18%),#ffefb76b var(--glint,-50%),transparent calc(var(--glint,-50%) + 18%)),linear-gradient(142deg,#c54525,#962d1f)}
+#trail-hint{min-width:0;height:44px}
+#trail-lamp{position:fixed;top:0;left:0;z-index:4;width:76px;height:36px;pointer-events:none}
+#trail-tools.teach #trail-gift{outline:2px solid #ffcf55;outline-offset:2px}
+#trail-tools.teach #trail-hint{cursor:pointer;pointer-events:auto;touch-action:manipulation}
+@keyframes trail-point{to{transform:translateX(4px)}}
+#trail-tools.point #trail-hint{animation:trail-point .65s ease-in-out infinite alternate}
 #trail-gift:before{content:'✦';color:#ffe09b;margin-right:7px}
 #trail-gift:after,#trail-map:after{content:'';position:absolute;top:0;right:0;border:4px solid transparent;border-top-color:#ebc48c;border-right-color:#ebc48c}
 #trail-gift:active,#visit:active{translate:0 2px}
-body:has(#foe-life:not([hidden])) #trail-gift{top:calc(155px + env(safe-area-inset-top))}
-.cutting #trail-gift,.picking #trail-gift,#trail-map.big~#trail-gift{display:none}
+body:has(#foe-life:not([hidden])) #trail-tools{top:calc(152px + env(safe-area-inset-top))}
+body:is(.cutting,.picking,:has(#pause.on,#profile.on,#trail-map.big)) :is(#trail-tools,#trail-lamp){display:none}
 @media(max-height:670px) and (orientation:portrait){
   #visit{font-size:13px}
   #trail-map:not(.big) canvas{display:none}
@@ -40,15 +48,21 @@ body:has(#trail-map.big) :is(#pause-btn,#light-btn,#roll-btn,#crane-btn,#potions
 @media(max-height:540px){#trail-map:not(.big) canvas{display:none}#trail-map:not(.big){top:calc(72px + env(safe-area-inset-top));min-height:32px;min-width:78px}}
 @media(max-height:540px) and (min-width:520px) and (orientation:landscape){
   body.lantern.journey #trail-map:not(.big){--boss-map-top:9px;top:calc(9px + env(safe-area-inset-top));right:72px}
+  #trail-tools:not(.teach) #trail-hint{position:fixed;top:calc(62px + env(safe-area-inset-top));right:87px}
+  body:has(#foe-life:not([hidden])) #trail-tools:not(.teach) #trail-hint{top:calc(104px + env(safe-area-inset-top))}
 }
 `;
 export function routeUI(book){
-  if(!window.__PT_MOBILE__){const css=document.createElement('style');css.textContent=style;document.head.append(css);}
-  document.body.insertAdjacentHTML('beforeend','<button id="trail-map" aria-label="查看灯路图" hidden><b></b><canvas width="350" height="380"></canvas><span></span></button>');
-  document.body.insertAdjacentHTML('beforeend','<button id="visit" type="button" hidden></button>');
-  document.body.insertAdjacentHTML('beforeend','<button id="trail-gift" type="button" hidden></button>');
+  if(!book.g.routeMounted){
+    book.g.routeMounted=true;
+    if(!window.__PT_MOBILE__){const css=document.createElement('style');css.textContent=style;document.head.append(css);}
+    document.body.insertAdjacentHTML('beforeend','<button id="trail-map" aria-label="查看灯路图" hidden><b></b><canvas width="350" height="380"></canvas><span></span></button>');
+    document.body.insertAdjacentHTML('beforeend','<button id="visit" type="button" hidden></button>');
+    document.body.insertAdjacentHTML('beforeend','<div id="trail-tools"><button id="trail-gift" type="button" hidden></button><canvas id="trail-hint" role="status" hidden></canvas></div><canvas id="trail-lamp" hidden></canvas>');
+  }
   $('visit').onclick=()=>book.interact();
   $('trail-gift').onclick=()=>book.openReward();
+  if(!window.__PT_MOBILE__)$('trail-hint').onclick=()=>{if(book.tip==='blessing')book.openReward();};
   const map=$('trail-map');
   map.onclick=()=>{
     if(book.g.state!=='play'&&book.g.state!=='route'||book.talk)return;
@@ -160,7 +174,7 @@ export function paintMap(b){
   for(const e of b.g.enemies)if(!e.dead&&!e.hidden)dot(e,e.leader?3.65:1.86,'#b41915');
   if(big){
     c.fillStyle='#5d301e';c.strokeStyle='#ffeabd';c.lineWidth=3/k;c.font='bold '+(12/k)+'px serif';c.textAlign='center';
-    for(const [name,x,z] of [['东林',24,10],['灯村',-6,65],['林灯道',-41,51],['旧院',-58,9],['渡口',-30,-8],['金麦田',-82,-103],['芦湾',14,-94],['学堂',55,-51],['堤岸',98,6],['风车',64,90]]){
+    for(const [name,x,z] of [['东林',24,10],['灯村',-6,65],['林灯道',-41,51],['旧院',-58,9],['渡口',-30,-8],['金麦田',-82,-103],['芦湾',14,-94],['学堂',55,-51],['堤岸',98,6],['风车',76,84]]){
       c.strokeText(name,x,z);c.fillText(name,x,z);
     }
   }

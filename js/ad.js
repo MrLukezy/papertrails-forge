@@ -4,6 +4,13 @@ const videos=new Map();
 let busy=false;
 export function canWatch(g,slot){
   if(!units[slot] || typeof wx==='undefined' || typeof wx.createRewardedVideoAd!=='function')return false;
+  // 《引灯》的升级奖励独立计次，旧十折的 zoneIndex 在这里始终是 0。
+  if(g.story){
+    const b=g.story;
+    if(!b.page||g.gm||b.prize||!b.blessing||b.rewards[0]!==0||g.state!=='pick')return false;
+    if(slot==='reroll')return b.blessing.swaps===1;
+    return slot==='blessing'&&!b.build.twinFeather&&b.blessing.roll<.001;
+  }
   const r=g.rogue;
   if(!r.zoneIndex && (g.time<30 || slot!=='supply'))return false;
   return !r.adUses[slot] && !Object.values(r.adUses).includes(r.zoneIndex+1);
@@ -11,12 +18,12 @@ export function canWatch(g,slot){
 
 export function watch(g,slot,valid,grant,notice){
   if(busy || !canWatch(g,slot) || !valid())return false;
-  const usage=g.rogue.adUses,chapter=g.rogue.zoneIndex+1;
+  const book=g.story,usage=g.rogue.adUses,chapter=book?book.page:g.rogue.zoneIndex+1;
   const id=units[slot];
   let done=false,shown=false,video=videos.get(id),timer;
   busy=true;
   const log=result=>g.log.push({ev:'rewarded',t:g.time,slot,chapter,result});
-  const current=()=>usage===g.rogue.adUses && chapter===g.rogue.zoneIndex+1 && valid();
+  const current=()=>usage===g.rogue.adUses && book===g.story && chapter===(book?book.page:g.rogue.zoneIndex+1) && valid();
   function finish(result){
     if(done)return;
     done=true;
@@ -28,7 +35,7 @@ export function watch(g,slot,valid,grant,notice){
     if(!current()){log('stale');return;}
     log(result);
     if(result==='complete'){
-      usage[slot]=chapter;
+      if(!book)usage[slot]=chapter;
       grant();
     }else notice(result==='skip'?'视频未看完 · 奖励未领取':'视频暂不可用 · 可继续游戏');
   }

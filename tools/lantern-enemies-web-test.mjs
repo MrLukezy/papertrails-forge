@@ -13,7 +13,7 @@ try{
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(-650));});
   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
-  await page.goto(pathToFileURL('dist/papertrails.html')+'?test=1&chapter=1');
+  await page.goto((process.env.ENEMIES_URL||pathToFileURL('dist/papertrails.html'))+'?test=1&chapter=1');
   await page.waitForFunction('window.__ready');
   await page.evaluate(()=>{
     const g=window.g=__pt.game();
@@ -55,6 +55,7 @@ try{
   for(const skin of Object.keys(species)){
     const view=await page.evaluate(skin=>place(skin),skin);
     assert.deepEqual(view,[skin==='lotus'?2:1,true,'wind',6],skin+' warning');
+    assert.deepEqual(await page.evaluate(()=>[foe.wildRank,b.stage.ink.ranks.count]),[1,1],skin+' level');
     const hint=await page.evaluate(()=>b.head.querySelector('p').textContent);
     assert.ok(hint.includes(species[skin].name)&&hint.includes(skin==='reed'?'侧闪':species[skin].answer),hint);
     await shot(skin);
@@ -117,6 +118,31 @@ try{
     return [b.sheltered,e.resting,!!e.plan,b.stage.signals.count,b.pools.length,p.hp];
   });
   assert.deepEqual(cleared,[true,true,false,0,0,6]);
+  // 以固定空地复现一次赤伞王落印。先观察全部五处预警，再验证空隙和实际命中。
+  for(const dodge of [false,true]){
+    const info=await page.evaluate(()=>{
+      b.enter(2);while(b.talk)b.nextLine();
+      b.leg=2;b.active=true;b.destination=b.center;
+      b.count=0;
+      g.autofireT=99;b.pet.cd=99;
+      Object.assign(p,{x:b.center.x,z:b.center.z+2.5,hp:6,inv:0});
+      advance(15);
+      b.clearAttacks();g.enemies.length=0;b.nextBloom=b.nextWind=0;
+      b.deploy({members:['cap'],spots:[{x:p.x+2.2,z:p.z-2.8}],origin:b.center,chiefIndex:0});
+      const e=window.foe=g.enemies[0];
+      Object.assign(e,{age:.35,cool:0,arriving:false,inView:true});
+      until(()=>e.plan);advance(44);draw();
+      return [e.wildRank,e.plan.move,b.stage.signals.count,b.stage.ink.ranks?.count||0,e.hp];
+    });
+    assert.deepEqual(info,[6,'bloom',5,0,57]);
+    if(!dodge)await shot('bloom');
+    const dealt=await page.evaluate(dodge=>{
+      if(dodge)p.x-=1.45;
+      until(()=>foe.state==='spit');
+      return [p.hp,b.stage.signals.count];
+    },dodge);
+    assert.deepEqual(dealt,[dodge?6:3,0]);
+  }
   // 回到第 2 页第二盏灯，和无守护目标的红色扑人路线对照。
   for(const block of [true,false]){
     const cue=await page.evaluate(block=>{
@@ -142,7 +168,7 @@ try{
     assert.deepEqual(result,block?['stun',6,100,0]:['recover',6,100-species.reed.structure,0]);
   }
   assert.deepEqual(errors,[]);
-  console.log('PASS Chrome: '+Object.keys(species).length+' attacks, signals, dodges, counter windows, village retreat and lamp interception');
+  console.log('PASS Chrome: '+Object.keys(species).length+' attacks, level badges, elite crown, signals, dodges, counters, village retreat and lamp interception');
 }finally{
   await browser.close();
 }

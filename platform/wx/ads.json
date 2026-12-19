@@ -3,6 +3,7 @@
   "default": "",
   "slots": {
     "reroll": "",
+    "blessing": "",
     "shop": "",
     "dye": "",
     "supply": "",

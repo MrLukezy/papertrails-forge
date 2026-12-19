@@ -18,9 +18,9 @@ export function chapterPrint(i,atlas,uv,low,tag){
   const cv=document.createElement('canvas'),scale=low?.6:1;
   cv.width=420*scale;cv.height=900*scale;
   const c=cv.getContext('2d'),{grad,line,poly,dot,star,crane,lamp}=brushes(c);
-  const [mist,hill,ink]=palettes[i],paper='#ffeec2',gold='#edbf70',red='#b03821';
-  const r=rng(921+i),tree=['maple','pine','cactus','snow','peach','ochre','jade','maple','snow','peach'][i];
-  const night=i>=6,winter=i===3||i===8,desert=i===2;
+  const [mist,hill,ink]=i<0?['#a7dae4','#398195','#123859']:palettes[i],paper='#ffeec2',gold='#edbf70',red='#b03821';
+  const r=rng(921+i),tree=i<0?'snow':['maple','pine','cactus','snow','peach','ochre','jade','maple','snow','peach'][i];
+  const night=i<0||i>=6,winter=i<0||i===3||i===8,desert=i===2;
   c.scale(scale,scale);
   c.fillStyle=night?grad(0,0,0,442,ink,hill,mist):grad(0,0,0,483,mist,paper,'#ffe7b2',mist);
   c.fillRect(0,0,420,900);
@@ -84,7 +84,7 @@ export function chapterPrint(i,atlas,uv,low,tag){
   ridge(754,102,hill);ridge(814,97,ink);
   for(let j=0;j<3;j++){
     const x=80+122*j,y=687-j*37;
-    if(i===7)lamp(x,y-31,1.6+j*.26);
+    if(i<0||i===7)lamp(x,y-31,1.6+j*.26);
     else crane(x,y,1.22+j*.48);
     star(x+37,y-45,6,gold);
   }
@@ -109,9 +109,10 @@ export function chapterPrint(i,atlas,uv,low,tag){
   c.strokeStyle=ink;c.lineWidth=3;c.strokeRect(255,50,93,197);
   c.strokeStyle=hill;c.lineWidth=1.5;c.strokeRect(262,56,79,185);
   c.textAlign='center';c.fillStyle=ink;c.font='bold 62px STSong,SimSun,serif';
-  for(let j=0;j<2;j++)c.fillText(ZONES[i].chapter[j],302,141+76*j);
+  const name=i<0?'雪山':ZONES[i].chapter;
+  for(let j=0;j<2;j++)c.fillText(name[j],302,141+76*j);
   c.fillStyle=red;c.fillRect(274,35,55,43);
-  c.font='bold 32px Georgia,serif';c.fillStyle=paper;c.fillText(String(i+1).padStart(2,'0'),301,67);
+  c.font='bold 32px Georgia,serif';c.fillStyle=paper;c.fillText(i<0?'序':String(i+1).padStart(2,'0'),301,67);
   c.restore();
   const edge=grad(0,0,420,0,'#48280c6b','#48280c00','#fff2bf14','#48280c00','#48280c6b');
   c.fillStyle=edge;c.fillRect(0,0,420,900);

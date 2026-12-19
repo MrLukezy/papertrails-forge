@@ -82,9 +82,14 @@ body.lantern.journey #upgrade{z-index:42}
 body.lantern.journey #reroll-ad[hidden]{display:none}
 ${folioStyle}
 `;
-export function mountBook(){
-  if(!window.__PT_MOBILE__){const css=document.createElement('style');css.textContent=style;document.head.append(css);}
+export function mountBook(g){
   document.body.classList.add('lantern');
+  if(g.lanternMounted){
+    document.getElementById('lantern-head').hidden=false;
+    return;
+  }
+  g.lanternMounted=true;
+  if(!window.__PT_MOBILE__){const css=document.createElement('style');css.textContent=style;document.head.append(css);}
   document.body.insertAdjacentHTML('beforeend',`
     <div id="lantern-head"><header><div class="portrait"></div><b></b><div class="hp-gauge" id="hero-life"><em></em><span></span><i><u></u></i></div><button aria-label="暂停">Ⅱ</button><button id="intro-profile-btn" aria-label="阿绫的属性与旅途信息" title="人物属性 C · 旅途信息 I"></button></header>
     <div class="hp-gauge" id="foe-life" hidden><em></em><span></span><i><u></u></i></div><p></p><meter min="0" max="1" hidden></meter></div>
@@ -141,14 +146,24 @@ export function showLeaf(g,title,body,buttons,gear=[]){
 
 export const dialogue=[
   [
-    ['阿笺　·　临行前','娘，灯市都散了。\n你还要去给谁送灯呀？'],
-    ['阿绫','还有一盏落灯。有人走的时候，没来得及把话说完。娘替他送去。'],
-    ['阿笺','那我留着门口的灯。你和引灯，谁先回来，我就给谁开门。'],
-    ['阿绫　·　灯市外山道','风停了。灯穗怎么还在往后飘？\n墨潮来了，得护住这盏灯！'],
-    ['山顶还有一盏灯','向上拖动，跟着流萤沿山道走位。\n纸钉自动追敌、吸血。被困时用燃灯破围。']
+    ['阿笺　·　临行前','娘，收摊啦。你怎么还留着一盏？\n灯纸都破了个洞。'],
+    ['阿绫','这是灯匠爷爷的落灯。他走的时候，还有一句话没能捎给他儿子。'],
+    ['阿笺','就那句“早点回来”？爷爷从前天天在渡口念叨，我都听会了。'],
+    ['阿绫','嗯。可他儿子一天也没听见。来，帮娘把这根蓝线系紧。'],
+    ['阿笺','多绕一圈，风就吹不走了。那我给你留着门口的灯，你可要早点回来。'],
+    ['阿绫','好。听见门环响两下，就是娘。'],
+    ['阿绫　·　灯市外山道','奇怪，山门的灯怎么一盏接一盏地灭了……\n墨潮！得把这盏灯送出去。'],
+    ['阿绫','跟着萤火虫往山上走。向上拖动走位，纸钉会自动追敌。看见脚下的红圈就躲开。']
   ],
   [
-    ['草甸灯灵','拾灯人，初灯草甸的星光能化作祝福。击退墨怪，拾光升级后点「选祝福」，让纸钉飞得更远，或让灯火更旺！']
+    ['草甸灯灵','小拾灯人，你在初灯草甸找了半宿了。找的是这根蓝线吗？'],
+    ['阿拾','这个结多绕了一圈……是阿笺系的！娘走了七天了，她的引灯一直没回家。你见过它吗？'],
+    ['草甸灯灵','见过。它拖着一盏破了洞的落灯，飞到西林，撞散了三盏路灯的火。'],
+    ['阿拾','灯匠爷爷那盏！要是我把路灯都点亮，能看见娘往哪儿去了吗？'],
+    ['草甸灯灵','先护住那三盏灯。看，萤火虫来接你了。拖动走位，靠近墨怪，你手里的纸钉就会自己飞出去。'],
+    ['阿拾','这点星光也跟着我。咦，它钻进灯里了！'],
+    ['草甸灯灵','这是初灯草甸给拾灯人的祝福。击退墨怪、拾光升级，再点「选祝福」，就能让纸钉飞得更远。'],
+    ['阿拾','知道了。阿笺还在等门，得赶在天黑前把路照亮。']
   ]
 ];
 export function lineAt(page,index){
@@ -165,12 +180,11 @@ export function lineAt(page,index){
   const desk=!window.__PT_MOBILE__&&navigator.maxTouchPoints===0;
   el.querySelector('h3').textContent=lines[index][0];
   const message=el.querySelector('p');
-  message.textContent=last&&desk?lines[index][1].replace('向上拖动','按 W 或 ↑'):lines[index][1];
+  message.textContent=desk?lines[index][1].replace('向上拖动','按 W 或 ↑').replace('拖动走位','用 WASD 走位'):lines[index][1];
   if(index&&!window.__PT_MOBILE__&&!matchMedia('(prefers-reduced-motion:reduce)').matches)
     message.animate([{opacity:.45,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:215});
   const marks=el.querySelector('small');
-  if(last&&!page&&desk)marks.textContent='空格 燃灯 · K 纸鹤 · J 翻滚';
-  else{
+  {
     marks.setAttribute('aria-label','第 '+(index+1)+' 句，共 '+lines.length+' 句');
     marks.replaceChildren(...lines.map((_,i)=>{
       const mark=document.createElement('i');

@@ -1,7 +1,7 @@
 import {crest} from './panel.js';
 import {cardLabel,pathOf} from './upgrades.js';
 import {SLOT_NAME} from './gear.js';
-import {special} from './lantern-trail.js';
+import {special,twinFeather} from './lantern-trail.js';
 import {blessingLayout,drawBlessingSheet,drawBlessingCard} from './lantern-blessing-art.js';
 
 // 样式只挂在界面按钮上。抽取、技能对象、存档和构筑均不使用卡框等级。
@@ -145,9 +145,10 @@ export function tickCards(box,dt){
 // 网页保留真正的选项按钮。静态纸景只在初始、换签和调整窗口时重绘。
 function paintSheet(box,dpr){
   const cv=document.getElementById('blessing-page'),swap=document.getElementById('reroll-ad');
+  const bonus=document.getElementById('blessing-bonus');
   const frame=cv.parentElement,style=getComputedStyle(frame);
   const layout=blessingLayout(frame.clientWidth,frame.clientHeight,parseFloat(style.paddingTop)||0,
-    parseFloat(style.paddingBottom)||0,box.children.length,swap.hidden);
+    parseFloat(style.paddingBottom)||0,box.children.length,swap.hidden,!bonus.hidden);
   const {x,y,w,h,k}=layout;
   frame.style.setProperty('--blessing-end',Math.round(y+h*k)+'px');
   function place(el,[a,b,width,height]){
@@ -159,6 +160,10 @@ function paintSheet(box,dpr){
   drawBlessingSheet(c,layout);
   layout.list.forEach((rect,i)=>place(box.children[i],rect));
   if(layout.swap)place(swap,layout.swap);
+  if(layout.bonus){
+    place(bonus,layout.bonus);
+    bonus.setAttribute('aria-label',[bonus.textContent,twinFeather.name,twinFeather.desc].join('，'));
+  }
 }
 
 export function paintHand(box,layout=true){

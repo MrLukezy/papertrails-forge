@@ -6,7 +6,8 @@ const browser=await puppeteer.launch({
   executablePath:process.env.CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,
   args:['--enable-unsafe-swiftshader']
 });
-const url=process.argv[2]||'http://127.0.0.1:8806/?test=1';
+const url=new URL(process.argv[2]||'http://127.0.0.1:8806/?test=1');
+url.searchParams.set('test','1');url.searchParams.delete('classic');url.searchParams.delete('chapter');
 try{
   const page=await browser.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -20,19 +21,19 @@ try{
   const start=()=>page.waitForFunction(()=>window.__pt.state().state==='play',{timeout:3000});
   const get=()=>page.evaluate(()=>localStorage.getItem('papertrails.page.v2'));
   await size(390,844);
-  await page.goto(url);await ready();
+  await page.goto(url.href);await ready();
   // 固定步长检查左右两面确实沿同一条书缝翻动，并在反向或松手后落回正确一侧。
   await page.evaluate(()=>{
     const g=window.__pt.game(),renderer=g.renderer,draw=renderer.render.bind(renderer);
     cancelAnimationFrame(g.raf);
-    window.stepBook=frames=>{
+    window.stepBook=(frames,first)=>{
       let scene;
       renderer.render=()=>{};
       for(let j=1;j<frames;j++)g.book.tick(1/60,true);
       renderer.render=(s,c)=>{if(c.isPerspectiveCamera)scene=s;draw(s,c);};
       g.book.tick(1/60,true);
       renderer.render=draw;
-      const left=scene.getObjectByName('book-leaf-0'),right=scene.getObjectByName('book-leaf-1');
+      const left=scene.getObjectByName('book-leaf-'+first),right=scene.getObjectByName('book-leaf-'+(first+1));
       const a=left.geometry.attributes.position,b=right.geometry.attributes.position;
       const {widthSegments:n,heightSegments:m,width}=right.geometry.parameters;
       let rise=0,gap=0,stretch=0;
@@ -42,13 +43,20 @@ try{
         gap=Math.max(gap,Math.abs(a.getX(v)-b.getX(u)-width),Math.abs(a.getY(v)-b.getY(u)));
         if(k)stretch=Math.max(stretch,Math.abs(Math.hypot(b.getX(u)-b.getX(u-1),b.getY(u)-b.getY(u-1))-width/n));
       }
-      return {index:g.book.index,faces:[left.visible,right.visible],rise,gap,stretch};
+      const cast=['boy','fox','arch'].map(key=>{
+        const o=scene.getObjectByName('book-'+key);
+        return o?.visible?o.material.map.image.id:null;
+      });
+      return {index:g.book.index,faces:[left.visible,right.visible],rise,gap,stretch,cast};
     };
   });
-  const step=n=>page.evaluate(n=>window.stepBook(n),n);
-  await step(77);
+  const step=(n,first=0)=>page.evaluate((n,f)=>window.stepBook(n,f),n,first);
+  const opened=await step(77);
+  assert.equal(opened.index,0);
+  assert.deepEqual(opened.cast,['home-cast','home-cast',null]);
   await page.keyboard.down('d');
   const lifted=await step(36);
+  assert.equal(lifted.cast[0],'ashi-reel');
   assert.deepEqual(lifted.faces,[true,true]);
   assert.ok(lifted.rise>4&&lifted.stretch<1e-5&&lifted.gap<1e-5,JSON.stringify(lifted));
   await page.keyboard.up('d');await page.keyboard.down('a');
@@ -59,7 +67,22 @@ try{
   await page.keyboard.down('d');await step(19);await page.keyboard.up('d');
   const settled=await step(24);
   assert.equal(settled.index,1);assert.deepEqual(settled.faces,[true,false]);
-  await page.reload();await ready();
+  // 从第二折实走回首折、向左掀起序章，沿同一道缝落回雪山。
+  await page.keyboard.down('a');
+  const snowTurn=await step(83,-1);
+  assert.deepEqual(snowTurn.faces,[true,true]);
+  assert.ok(snowTurn.rise>4&&snowTurn.stretch<1e-5&&snowTurn.gap<1e-5,JSON.stringify(snowTurn));
+  await step(55,-1);await page.keyboard.up('a');
+  const snow=await step(27,-1);
+  assert.equal(snow.index,-1);
+  assert.deepEqual(snow.cast,['home-cast','home-cast','valley-art']);
+  await tap('shelf');await tap('page-0');await step(180,-1);await waitPage(0);
+  await tap('shelf');await tap('page--1');await step(180,-1);await waitPage(-1);
+  await tap('prologue-btn');
+  await page.waitForFunction(()=>window.__pt.game().story?.page===0);
+  // 原十折使用经典玩法的独立书签。
+  url.searchParams.set('classic','1');
+  await page.goto(url.href);await ready();
   const index=()=>page.evaluate(()=>window.__pt.game().book.index);
   const visible=id=>page.evaluate(id=>document.getElementById(id).offsetWidth>0,id);
   assert.equal(await visible('start-btn'),false);
@@ -105,5 +128,5 @@ try{
   await tap('continue-btn');await start();
   assert.equal(await page.evaluate(()=>window.__pt.state().zone.index),2);
   assert.deepEqual(errors,[]);
-  console.log('STORYBOOK PASS · curl / reverse / settle / walk / tap / keys / 10 folds / locked preview / reduced motion / replay / legacy bookmark');
+  console.log('STORYBOOK PASS · story cast / snow pass / prologue / curl / reverse / settle / walk / tap / keys / 10 folds / locked preview / reduced motion / replay / legacy bookmark');
 }finally{await browser.close();}

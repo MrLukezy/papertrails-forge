@@ -1,5 +1,6 @@
 import {beat,steer,kick} from './lantern-feel.js';
 import { LanternBook } from './lantern-book.js';
+import { blessingControls } from './lantern-blessings.js';
 import {impact,tickBuild} from './impact.js';
 import {Effects3D,signatures} from './spectacle.js';
 import {buildBoundary} from './boundary.js';
@@ -312,6 +313,7 @@ class Game {
     $('pause').classList.toggle('on', pause);
     document.body.classList.toggle('picking', pause);
     if (pause) {
+      $('return-book').hidden=!this.story||!!this.gm;
       const r = this.rogue;
       $('pause-info').textContent = r.zone.sub + ' · ' + (r.stage === 'boss' ? '墨主' : r.progress);
       $('reach-info').textContent='纸钉 '+r.stats.range.toFixed(1)+' 步  ·  燃灯 '+r.stats.lightRadius.toFixed(1)+' 步';
@@ -331,6 +333,28 @@ class Game {
       if(this.audio.actx?.state==='suspended') this.audio.actx.resume?.();
       this.startMusic();
     }
+  }
+
+  returnToBook(keep=true) {
+    const b=this.story;
+    if(!b||this.gm)return;
+    if(keep)b.bookmark();
+    this.stopMusic();this.clearLater();this.keys.clear();this.stick.release();
+    resetActions(this);
+    b.clearAttacks();
+    b.stage.dispose();b.atlas.tex.dispose();
+    b.warningLayer?.remove();
+    this.enemies.length=0;this.story=null;this.revisit=false;
+    this.kills=this.time=this.hitStop=this.healthFlash=this.wardFlash=this.delayedHp=0;
+    this.rogue.reset();
+    document.body.classList.remove('lantern','journey','cutting','picking');
+    for(const id of ['pause','prompt','banner','hint','chain'])$(id).classList.remove('on');
+    for(const id of ['lantern-head','lantern-talk','lantern-leaf','trail-map','trail-gift','trail-hint',
+      'trail-lamp','visit','last-night','night-caption','farewell-page','foe-life'])$(id).hidden=true;
+    $('lantern-head').model=null;
+    $('lantern-talk').classList.remove('scene');
+    $('trail-map').classList.remove('big');
+    this.state='title';this.showTitle();this.book.reopen();this.invalidated=true;
   }
 
   /** 本局的延时回调；换局后不会再触发，避免「上一局赢了」盖到新一局上 */
@@ -608,6 +632,7 @@ class Game {
         && !(v.x > skillLeft && v.y < skillTop)
         && !(v.x>1-174/window.innerWidth && v.y<-1+2*(bottom+229)/height);
       e.targetable = !this.story?.sheltered && !e.resting && !e.diving && e.inView && e.age >= .14 && !e.pressed && !e.inGate;
+      if(e.targetable&&this.story?.records)this.story.records.creature(e,this.story.page);
     }
   }
 
@@ -627,6 +652,7 @@ class Game {
     p.rot = manual ? angle : angleDamp(p.rot, angle, 11, dt);
     if (!manual && this.autofireT > 0) return false;
     this.autofireT = st.cd/(this.time<this.rogue.surgeUntil?1+st.surge:1);
+    this.story?.records?.move('dart');
     const dx=Math.sin(angle), dz=Math.cos(angle);
     if(this.story)this.story.stage.skills.dart(dx,dz,best);
     else this.shots.fire(p.x+dx*.48,p.z+dz*.48,dx,dz,st,this);
@@ -896,7 +922,7 @@ class Game {
   }
 
   /** 渲染当前三选一（供首次与免费换牌共用） */
-  renderUpgrade() {
+  renderUpgrade(message='') {
     const r = this.rogue, reward = this.pageReward;
     $('upgrade-title').textContent = reward ? reward.chapter + ' · 第 ' + r.zoneIndex + ' 页' : Object.keys(r.taken).length ? '添一笔' : '选一张牌 · 点亮纸灯';
     $('story').textContent = reward ? reward.story : !Object.keys(r.taken).length ? '「哥，如果我没回家，去问村里的木匠婆婆。」' : '';
@@ -909,20 +935,17 @@ class Game {
     $('upgrade').classList.toggle('blessings',!!this.story);
     $('upgrade').classList.add('on');
     document.body.classList.add('picking');
-    if(this.story){
-      const reward=this.story.prize;
-      $('upgrade-title').textContent=reward?'灯下相赠':'草甸祝福';
-      $('upgrade-level').textContent=reward?'灯器与祝福，任选其一':r.level+' 级 · 选一份祝福，本册生效';
-      $('story').textContent='';
-      $('reroll-ad').hidden=!!reward;
-      $('reroll-ad').disabled=this.rerolled&&!canWatch(this,'reroll');
-    }
-    mountCards($('upgrade-list'),this.offer,r.taken,u=>{
+    if(this.story)blessingControls(this.story,message);
+    const hand=this.offer;
+    mountCards($('upgrade-list'),hand,r.taken,u=>{
       if(!this.story?.prize)return this.perkHint(u);
       if(!u.item)return '初灯草甸的专属祝福';
       const old=r.equipped[u.item.slot];
       return old?'替换'+old.name+'（'+itemStatLine(old)+'）':'选取后立即装备';
-    },i=>this.chooseUpgrade(i),!!this.story);
+    },i=>{if(this.offer===hand)this.chooseUpgrade(i);},!!this.story);
+    if(this.story?.videoHand===hand){
+      for(const b of $('upgrade-list').children)b.disabled=true;
+    }
   }
 
   perkHint(u) {
@@ -941,7 +964,8 @@ class Game {
   }
 
   rerollUpgradeAd() {
-    if(this.state!=='pick'||this.story?.prize)return;
+    if(this.state!=='pick')return;
+    if(this.story)return this.story.watchBlessing('reroll');
     const hand=this.offer;
     const swap=()=>{
       this.rerolled=this.opening?!this.rerolled:true;
@@ -952,8 +976,7 @@ class Game {
     if(this.opening||!this.rerolled)swap();
     else watch(this,'reroll',()=>this.state==='pick' && this.offer===hand,swap,
       ()=>{
-        $('reroll-ad').textContent=this.story?'重试看视频换一组':'重试看视频换牌';
-        if(this.story)paintHand($('upgrade-list'));
+        $('reroll-ad').textContent='重试看视频换牌';
       });
   }
 
@@ -996,7 +1019,7 @@ class Game {
   }
 
   chooseUpgrade(i) {
-    if (this.state !== 'pick') return;
+    if (this.state !== 'pick'||this.story?.videoHand===this.offer) return;
     const u = this.offer[i];
     if (!u) return;
     if(this.story)this.story.claimReward(u);
@@ -1013,6 +1036,10 @@ class Game {
       savePage(this);
     }
     this.player.inv = Math.max(this.player.inv, 0.45);
+    if(this.story&&this.story.nextReward()){
+      this.syncHearts();
+      return;
+    }
     $('upgrade').classList.remove('on');
     document.body.classList.remove('picking');
     this.state = 'play';
@@ -1062,6 +1089,7 @@ class Game {
     this.markTargets();
     const type=stats.ward?'ice':stats.flare?'fire':stats.volley?'feather':'base';
     this.lightCd=stats.sealCd;
+    this.story?.records?.move('ignite');
     if(stats.eclipse)this.rogue.eclipseUntil=this.time+4;
     $('hint').classList.remove('on');
     p.inv=Math.max(p.inv,stats.ward?1.12:.55);
@@ -1627,7 +1655,7 @@ class Game {
         const d = Math.hypot(dx, dz);
         if (e.kind === 'boss') {
           if (e.state === 'chase' && d < e.r + PLAYER.radius) this.hurtPlayer(1, 'boss-touch');
-        } else if (!e.undying && !e.stun && (!this.story||!e.skin) && d < e.r + PLAYER.radius - 0.05) {
+        } else if (!e.undying && !e.stun && !e.beast && (!this.story||!e.skin) && d < e.r + PLAYER.radius - 0.05) {
           // 第一册小怪在自己的攻击状态中结算，贴身、跳过头顶或收招都不追加碰撞伤害。
           this.hurtPlayer(e.def.dmg, e.kind, e.lv);
         }

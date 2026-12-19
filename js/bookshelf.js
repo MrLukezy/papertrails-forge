@@ -1,6 +1,8 @@
-import {lanternPage} from './lantern-book.js';
+import {lanternPage,lanternSave} from './lantern-book.js';
+import {records} from './lantern-records.js';
 import { BookScene } from './book-scene.js';
 import { drawCover } from './cover.js';
+import { perSheet } from './lantern-reader.js';
 import { ZONES } from './zones.js';
 import { loadPage } from './bookmark.js';
 
@@ -19,6 +21,9 @@ export function openBook(g){
   const story=native?!!window.__PT_LANTERN__:chapter!=='2'&&!params.has('classic');
   const current=story?0:g.bookmark?.zoneIndex||0;
   const available=ZONES.map((_,i)=>i===0||i===current||!!loadPage(i));
+  // 序章缝在第一折左侧，旧十折的索引、书签及解锁位置不平移。
+  if(story)available[-1]=true;
+  if(story)g.records=records(lanternSave());
   if(chapter==='2')available[1]=true;
   const m=root.model={
     current,available,index:current,rank:$('rank-title').textContent,
@@ -64,7 +69,7 @@ export function openBook(g){
     gesture=null;m.pad=null;keys.clear();scene?.stop();
   }
   function go(i){
-    if(!ZONES[i]||!scene)return;
+    if((!ZONES[i]&&!(story&&i===-1))||!scene)return;
     stop();m.shelf=false;
     g.ensureAudio();if(i===m.index||reduced)g.sfx('paper');
     scene.go(i);m.near=false;paint();
@@ -74,9 +79,11 @@ export function openBook(g){
     if(!native)buttons[on?'shelf-close':'shelf'].focus({preventScroll:true});
   }
   function enter(){
-    if(m.shelf||g.state!=='title'||!m.near)return;
+    if(m.shelf||m.library||g.state!=='title'||!m.near)return;
     if(!available[m.index]){go(current);return;}
     const i=m.index;
+    if(i===-1){g.revisit=true;g.start(0,true);return;}
+    g.revisit=false;
     if(!i){g.start(0,m.story);return;}
     if(i===1 && m.previewForest){
       g.previewForest=true;
@@ -90,17 +97,51 @@ export function openBook(g){
     g.resumeBook(data);
   }
   if(story)on('prologue-btn',()=>{
-    if(!m.shelf&&m.near&&!m.index&&m.saved){g.revisit=true;g.start(0,true);}
+    if(!m.shelf&&m.near&&(m.index===-1||(!m.index&&m.saved))){g.revisit=true;g.start(0,true);}
   });
   on('start-btn',enter);on('continue-btn',enter);on('to-bookmark',()=>go(current));
   on('rank-title');buttons['rank-title'].addEventListener('click',stop);
   on('shelf',()=>shelf(true));on('shelf-close',()=>shelf(false));
-  for(let i=0;i<ZONES.length;i++){
-    const id='page-'+i;
+  function volume(kind){
+    stop();m.shelf=false;
+    m.library=kind==null?null:{kind,pages:g.records.pages(kind),index:0,list:null};
+    g.ensureAudio();g.sfx('paper');paint();
+  }
+  function turn(dir){
+    const r=m.library;
+    if(!r)return;
+    if(r.list!=null){
+      if(!r.pages[(r.list+dir)*perSheet])return;
+      r.list+=dir;
+    }else{
+      if(!r.pages[r.index+dir])return;
+      r.index+=dir;
+    }
+    r.turn=reduced?null:{dir,t:0};
+    g.sfx('paper');paint();
+  }
+  function catalog(row){
+    const r=m.library;
+    if(!r)return;
+    if(row!=null)r.index=r.list*perSheet+row;
+    r.list=r.list==null?Math.floor(r.index/perSheet):null;
+    r.turn=null;g.sfx('paper');paint();
+  }
+  function pageButton(id,click){
     if(!native){
       const b=document.createElement('button');b.id=id;b.type='button';root.appendChild(b);
     }
-    on(id,()=>go(i));
+    on(id,click);
+  }
+  if(story){
+    for(let i=0;i<3;i++)on('volume-'+i,()=>volume(i));
+    pageButton('reader-list',()=>catalog());
+    for(let i=0;i<perSheet;i++)pageButton('entry-'+i,()=>catalog(i));
+    on('reader-close',()=>volume(null));
+    on('reader-prev',()=>turn(-1));on('reader-next',()=>turn(1));
+  }
+  for(let i=story?-1:0;i<ZONES.length;i++){
+    pageButton('page-'+i,()=>go(i));
   }
   if(current)$('continue-btn').classList.add('on');
   root.addEventListener('pointerdown',e=>{
@@ -111,7 +152,7 @@ export function openBook(g){
     if(!native)cv.setPointerCapture?.(p.pointerId);
   });
   window.addEventListener('pointermove',e=>{
-    if(!gesture||g.state!=='title')return;
+    if(!gesture||m.library||g.state!=='title')return;
     const p=point(e,gesture.id);if(!p)return;
     const dx=p.clientX-gesture.x,dy=p.clientY-gesture.y;
     const len=Math.hypot(dx,dy);
@@ -122,12 +163,16 @@ export function openBook(g){
   function release(e,cancel){
     if(!gesture||!scene)return;
     const p=point(e,gesture.id);if(!p)return;
-    if(!cancel&&!m.pad&&g.state==='title')scene.tap(p.clientX,p.clientY);
+    if(!cancel&&m.library){
+      const dx=p.clientX-gesture.x,dy=p.clientY-gesture.y;
+      if(Math.abs(dx)>32&&Math.abs(dx)>Math.abs(dy))turn(dx<0?1:-1);
+    }else if(!cancel&&!m.pad&&g.state==='title')scene.tap(p.clientX,p.clientY);
     gesture=null;m.pad=null;paint();
   }
   window.addEventListener('pointerup',e=>release(e,false));
   window.addEventListener('pointercancel',e=>release(e,true));
   window.addEventListener('resize',()=>{scene?.resize();paint();});
+  if(!native)window.addEventListener('load',paint,{once:true});
   window.addEventListener('pageshow',paint);
   window.addEventListener('pagehide',stop);
   window.addEventListener('blur',()=>{if(scene){stop();paint();}});
@@ -138,6 +183,11 @@ export function openBook(g){
     get near(){return m.near;},
     refresh:paint,
     key(e,k){
+      if(m.library){
+        if(k==='escape'){if(m.library.list!=null)catalog();else volume(null);}
+        if(k==='arrowright'||k==='arrowleft')turn(k==='arrowright'?1:-1);
+        return;
+      }
       if(k==='escape'&&m.shelf){shelf(false);return;}
       if(m.shelf)return;
       if(k==='e'||((k==='enter'||k===' ')&&e.target?.tagName!=='BUTTON')){
@@ -149,6 +199,17 @@ export function openBook(g){
     },
     tick(dt,force){
       if(!scene)return;
+      if(m.library){
+        const r=m.library;
+        if(!r.turn&&!force)return;
+        if(r.turn){
+          r.turn.t+=dt/.26;
+          if(r.turn.t>=1)r.turn=null;
+        }
+        paint();
+        if(native)scene.draw();
+        return;
+      }
       const active=m.pad||keys.size||scene.goal;
       if(active)quiet=0;else quiet+=dt;
       spent+=dt;
@@ -161,12 +222,22 @@ export function openBook(g){
       if(!m.shelf&&scene.update(secs,x,z))paint();
       scene.draw();
     },
+    reopen(){
+      if(scene)return;
+      stop();quiet=spent=0;
+      Object.assign(m,{index:current,near:false,shelf:false,destination:null,library:null,
+        saved:story&&lanternPage(),restored:Math.max(current,g.clearedFolds||0)});
+      document.body.classList.add('in-book');
+      root.classList.add('on');
+      scene=new BookScene(g,m);
+      scene.draw();paint();
+    },
     close(){
       // 图集的所有权转给第一折，避免进场时再次绘制和上传。
       const atlas={tex:scene.mats.card.map,uv:scene.uv};
       stop();scene.dispose();scene=null;
       document.body.classList.remove('in-book');
-      if(cv)setTimeout(()=>{cv.width=cv.height=1;},220);
+      if(cv)setTimeout(()=>{if(!scene)cv.width=cv.height=1;},220);
       return atlas;
     }
   };

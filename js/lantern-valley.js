@@ -121,6 +121,7 @@ export function valley(stage,page,land,{add,material,cottage,foliage,tree,flower
     }
     return false;
   };
+  stage.overRoad=overRoad;
   const pools=stage.lampPools=[];
   const wicks=stage.windowLights=[];
   // 图集内灯芯的位置相对纸片的底边中心。随纸片倾角一起退到对应的深度。

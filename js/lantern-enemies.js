@@ -47,6 +47,26 @@ export const species={
   }
 };
 
+// 等级由战场决定。原 lv 只沿用共享系统的经验、等级差防御，避免把低等级玩家锁死。
+export const wildRanks=[
+  {health:100,skill:1,burst:0},
+  {health:113,skill:1,burst:0},
+  {health:125,skill:1,burst:0},
+  {health:133,skill:2,burst:0},
+  {health:141,skill:2,burst:2},
+  {health:150,skill:2,burst:3},
+  {health:160,skill:2,burst:3},
+  {health:170,skill:3,burst:3}
+];
+const pageRanks=[0,1,1,2,3,4,5,5,6,7,8];
+export function rankWild(b,e,level){
+  if(!b.page||b.g.gm||b.land.gmLegs||b.regions?.current)return;
+  const rank=level??(b.page===2?b.leg+1:pageRanks[b.page]);
+  const stats=wildRanks[rank-1];
+  e.wildRank=rank;
+  e.hp=e.maxHp=Math.ceil(e.maxHp*stats.health/100);
+}
+
 export function objective(b,e){
   if(e.camp||b.land.peaceful)return;
   if(e.skin==='reed'&&b.type==='guard')return b.guardTarget;

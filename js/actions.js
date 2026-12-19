@@ -30,6 +30,7 @@ export function roll(g){
     beat(g,'roll',p,g.roll.x,g.roll.z);
   }
   g.rollCd=ROLL_CD;
+  g.story?.records?.move('roll');
   p.attackT=0;
   p.inv=Math.max(p.inv,ROLL_TIME+.14);
   g.fx.wave(p.x,p.z,1.07,0xffdc7a);
@@ -66,6 +67,7 @@ export function launchCranes(g){
     g.story.stage.skills.cranes(g,targets,count);
   }else for(let i=0;i<count;i++)g.flight.push({e:targets[i%targets.length],x:p.x,z:p.z,t:0,side:i-(count-1)*.5});
   g.craneCd=CRANE_CD;
+  g.story?.records?.move('crane');
   g.sfx('chain');
   g.updateHud();
   return true;

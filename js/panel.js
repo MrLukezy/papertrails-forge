@@ -335,15 +335,24 @@ function bottle(c,kind,x,y,empty) {
   disc(c,-4,-2,1.35,'white');c.restore();
 }
 
-// 师父点到的招式由灯签指出。绘制在原操作区，不创建遮挡输入的弹窗。
-function lessonSeal(c,x,y,r){
-  arc(c,x,y,r+2,'#153e3a',5);
-  arc(c,x,y,r+2,'#8ffff2',2.2);
-  for(const d of [-1,1])star(c,x+d*(r+2),y,6,'#ffed96');
-  const u=x-r-16,v=y-(r>32?38:0);
-  pill(c,u-22,v-10,38,20,'#154d47');
-  text(c,'试试',u-3,v,12,'#fff4a8','center');
-  poly(c,'#a2ffdf',u+14,v-4,u+21,v+(r>32?7:0),u+14,v+4);
+// 只在对应按键上描一圈亮边。纸签和箭头不另占触摸热区。
+function lessonSeal(c,x,y,r,button){
+  const glow=(1-Math.cos((button.guidePhase||0)*tau/14))*.5;
+  const d=r+1+glow*2;
+  const touch=window.__PT_MOBILE__||navigator.maxTouchPoints>0;
+  const label=button.id==='light-btn'?(touch?'燃灯清弹':'空格 燃灯'):
+    button.id==='crane-btn'?(touch?'纸鹤追敌':'K 纸鹤'):(touch?'翻滚避险':'J 翻滚');
+  c.save();
+  arc(c,x,y,d,'#174b41',5);
+  arc(c,x,y,d,'#ffe178',2.8);
+  c.save();c.translate(x,y);if(r===38)c.rotate(Math.PI/4);
+  const u=-d-6;
+  poly(c,pine,u-13,-10,u+2,0,u-13,10);
+  poly(c,'#ffdf75',u-11,-6,u-2,0,u-11,6);
+  c.restore();
+  for(const side of [-1,1])star(c,x+side*d*.82,y-d*.57,4+glow*3,'#fffbc9');
+  paperSlip(c,x-30,y+r-19,60,19,pine);
+  text(c,label,x,y+r-9,12.5,cream,'center');c.restore();
 }
 function paperMedal(c,x,y,r,ready,button,fill){
   // 压在奶白纸边上的朱印，冷却时用外圈显示读秒进度。
@@ -393,7 +402,7 @@ function action(c,button,x,y,name,bird,bind,story,meadow){
     pill(c,x-20,y+9,40,17,ink);
     text(c,name,x,y+18,11.5,cream,'center');
   }
-  if(ready&&button.classList.contains('learn'))lessonSeal(c,x,y,30);
+  if(ready&&button.classList.contains('learn'))lessonSeal(c,x,y,30,button);
   bind(button,x-30,y-30,60,60);
 }
 
@@ -430,7 +439,7 @@ function drawAttacks(c,x,y,el,bind) {
     pill(c,x-24,y+15,48,19,ready?'#8a321c':shadow);
     text(c,'燃 灯',x,y+25,12,cream,'center');
   }
-  if(ready&&light.classList.contains('learn'))lessonSeal(c,x,y,38);
+  if(ready&&light.classList.contains('learn'))lessonSeal(c,x,y,38,light);
   bind(light,x-38,y-38,76,76);
   action(c,el('crane-btn'),x,y-74,'纸鹤',true,bind,story,meadow);
 }

@@ -24,7 +24,7 @@ try {
   await page.waitForSelector('#start-btn',{visible:true,timeout:5000});
   await page.tap('#start-btn');
   await page.waitForSelector('#lantern-talk button',{visible:true,timeout:5000});
-  for(let i=0;i<5;i++)await page.tap('#lantern-talk button');
+  for(let i=0;i<14&&await page.$eval('#lantern-talk',o=>!o.hidden);i++)await page.tap('#lantern-talk button');
   await page.waitForFunction(()=>document.querySelector('#light-btn').getBoundingClientRect().width>40,{timeout:5000});
   await page.tap('#light-btn');
   await page.waitForFunction(()=>document.querySelector('#light-btn').classList.contains('cool'),{timeout:3000});

@@ -2,7 +2,8 @@ import * as T from 'three';
 import {species} from './lantern-enemies.js';
 
 // 一个矩形对应一次锁定，地面图案按世界单位描边。金边随实际蓄力时间推进。
-const style={cap:1,wheat:2,pot:3,silk:4,interrupt:5,reed:6,lotus:7,crow:8,back:9,beetle:10,snail:11,intercept:12};
+const style={cap:1,wheat:2,pot:3,silk:4,interrupt:5,reed:6,lotus:7,crow:8,back:9,beetle:10,snail:11,intercept:12,
+  jab:13,bloom:14,crown:15,elite:16};
 const vertexShader=`
   attribute vec4 plan;
   varying vec4 attack;
@@ -37,7 +38,27 @@ const fragmentShader=`
     float phase=fract(atan(point.x,-point.y+.00001)/6.2831853+1.);
     float edge=d-r,fill=.17+.19*t,mark=0.;
     vec3 dye=red;
-    if(kind==${style.cap}){
+    if(kind==${style.jab}){
+      // 普攻用短刻度的小红圈，不出现赤伞的长伞骨。
+      mark=line(d-r*.47,.027)*step(.47,fract(phase*4.+.25));
+    }else if(kind>=${style.bloom}){
+      // 落印的花纹只在危险半径内。外沿的金线仍按真实蓄力进度走完一周。
+      float petals=kind==${style.elite}?8.:kind==${style.crown}?6.:5.;
+      float bend=abs(fract(phase*petals+.5)-.5);
+      float opening=.28+.48*t;
+      float tip=opening-bend*bend*.89;
+      dye=kind==${style.elite}?vec3(.98,.075,.007):vec3(.68,.017,.127);
+      mark=line(u-tip,.031)*.94;
+      mark=max(mark,line(u-.16,.032));
+      if(kind>=${style.crown}){
+        mark=max(mark,line(u-(.79-.16*t),.03)*step(.23,bend));
+        if(kind==${style.elite}){
+          mark=max(mark,line(bend*d,.027)*smoothstep(.19,.32,u)*step(u,opening));
+          mark=max(mark,line(edge+.126,.02)*step(bend,.39));
+        }
+      }
+      fill=.25+.23*t;
+    }else if(kind==${style.cap}){
       // 赤伞的八根伞骨和聚拢落点。
       float fold=abs(fract(phase*8.)-.5);
       mark=max(line(fold*d,.013)*.56,line(d-r*(.18+.65*t),.023)*.82);
@@ -131,11 +152,11 @@ const fragmentShader=`
   void main(){
     aa=max(.012,.52*max(fwidth(point.x),fwidth(point.y)));
     int kind=int(attack.x+.5);
-    gl_FragColor=kind<=${style.interrupt} ? circle(kind,attack.y,attack.w) : lane(kind,attack.y,attack.z,attack.w);
+    gl_FragColor=kind<=${style.interrupt} || kind>=${style.jab} ? circle(kind,attack.y,attack.w) : lane(kind,attack.y,attack.z,attack.w);
     #include <colorspace_fragment>
   }`;
 
-// 最多五只一组，莲蛙另绘一个打断圈。所有图案共用一个透明批次。
+// 莲蛙另绘一个打断圈，高阶花印同一时间至多一组五枚，所有图案共用一个透明批次。
 export class AttackSignals{
   constructor(stage){
     const slots=24,geo=new T.BufferGeometry(),indices=[];
@@ -181,6 +202,15 @@ export class AttackSignals{
       const p=e.plan,state=e.motion?.name;
       if(!p||e.dead||e.resting||e.hidden||(state!=='wind'&&state!=='dash'))continue;
       const t=state==='dash'?1:Math.min(1,e.motion.age/p.wind);
+      if(p.move){
+        if(p.move==='pellet')this.shape(style.lotus,p.x,p.z,p.tx,p.tz,p.radius,t);
+        else if(p.move==='jab')this.shape(style.jab,p.tx,p.tz,p.tx,p.tz,p.radius,t);
+        else if(p.move==='bloom'){
+          const kind=e.meadowElite?style.elite:e.wildRank>=7?style.crown:style.bloom;
+          for(const o of p.points)this.shape(kind,o.x,o.z,o.x,o.z,p.radius,t);
+        }
+        continue;
+      }
       const k=e.skin==='crow'&&p.back?style.back:
         e.skin==='reed'&&p.objective?style.intercept:style[e.skin];
       if(e.skin==='lotus')this.shape(style.interrupt,p.x,p.z,p.x,p.z,species.lotus.interrupt,t);

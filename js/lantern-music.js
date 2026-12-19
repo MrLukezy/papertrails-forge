@@ -1,3 +1,5 @@
+import {RiverSound} from './lantern-river.js';
+
 // 《引灯》原创配乐。动机 D-A-B-F# 在告别段落变为 D-A-Bb-F。
 // 每个音符占一个八分音符的位置，点号留空。低弦、拨弦和鼓随各段的和弦与拍型进入。
 const pitches={C:0,D:2,E:4,F:5,G:7,A:9,B:11};
@@ -30,10 +32,12 @@ const music={
     ['Dm','D4 . A4 Bb4 . F4'],['Bb','D4 . . . . .'],['F','C5 . . A4 . .'],['C','G4 . . . . E4'],
     ['Gm','Bb4 . A4 G4 . D4'],['Dm','F4 . . . . .'],['Am','E4 . . A4 . E4'],['Dm','D4 . . . . .']
   ]),
-  // 林间，笛声与空弦交替留白。
-  woods:song(86,'flute','0.1.2..1','....x...',[
-    ['D','. . F#4 . A4 . E4 .'],['G','D4 . . . B3 . . .'],['Bm','B4 . A4 F#4 . . D4 .'],['Asus','E4 . . . . . . .'],
-    ['Em','G4 . B4 . E5 . . D5'],['G','B4 . . . A4 . . .'],['Asus','. . D5 . E5 . A4 .'],['D','D5 . . . . . . .']
+  // 林间，前半取临行的动机，后半移到上方。笛声停顿处由高弦接句。
+  woods:song(92,'flute','0.12.1..','....x...',[
+    ['D','D4 . A4 B4 . F#4 . .'],['G','G4 . . . E4 . . .'],['Bm','F#4 . A4 . D5 . B4 A4'],['Asus','E4 . . . . . . .'],
+    ['Em','G4 . B4 . E5 . . D5'],['G','B4 . . . A4 . . .'],['Asus','. . D5 . E5 . A4 .'],['D','D5 . . . . . . .'],
+    ['Bm','D5 . . A4 B4 . F#4 .'],['G','G4 . B4 . E5 . . .'],['D','F#5 . E5 D5 . . B4 A4'],['Asus','E5 . . . . . . .'],
+    ['G','B4 . A4 . G4 . . B4'],['Em','E5 . D5 . B4 . . .'],['Asus','A4 . . E4 . F#4 E4 .'],['D','D4 . . . . . . .']
   ]),
   // 灯灵、村子和孩子放学，拨弦与木击错拍问答。
   joy:song(107,'zither','0..2.1','x..xx.',[
@@ -45,13 +49,15 @@ const music={
     ['Dm','A4 . . . . . D5 .'],['Bb','. . . D4 . . . .'],['Gm','Bb4 . . . . . A4 .'],['Asus','E4 . . . . . . .'],
     ['Dm','A4 . . F4 . . D5 .'],['Gm','D4 . . . . . . .'],['Bb','Bb4 . . A4 . . D4 .'],['A','C#4 . . . . . . .']
   ]),
-  // 正式交锋，高音区应答、持续拨弦与行进鼓。
-  battle:song(141,'flute','012.1212','D.x.ddx.',[
-    ['Dm','D5 . A4 . F4 G4 A4 .'],['C','G4 . E4 G4 C5 . . .'],['Bb','F5 . . D5 . C5 Bb4 .'],['A','A4 . . E5 . . . .'],
-    ['Dm','D5 . F5 . A5 . G5 F5'],['F','E5 . C5 . A4 . . C5'],['Gm','D5 . Bb4 . G4 A4 Bb4 .'],['Asus','A4 . . E5 D5 . . .']
+  // 正式交锋，低弦急弓与堂鼓互相咬合，笛声从山脚的动机向上推。
+  battle:song(156,'flute','012.1321','D.xD.dx.',[
+    ['Dm','D5 . A4 Bb4 . F4 G4 A4'],['C','C5 . E5 . G5 . . E5'],['Bb','F5 . . D5 . C5 Bb4 .'],['A','A4 . . E5 . . . .'],
+    ['Dm','D5 . F5 . A5 . G5 F5'],['F','E5 . C5 . A4 . . C5'],['Gm','D5 . Bb4 . G4 A4 Bb4 .'],['Asus','A4 . . E5 D5 . . .'],
+    ['Bb','F5 . D5 . Bb4 . C5 D5'],['C','G5 . E5 . C5 . . .'],['Dm','F5 . . E5 . D5 . A4'],['Dm','D5 . A5 . . . G5 F5'],
+    ['Gm','G5 . D5 . Bb4 . A4 G4'],['Bb','D5 . . F5 . D5 . .'],['Asus','E5 . D5 . A4 . E5 .'],['A','C#5 . . . . . A4 C#5']
   ]),
   // 长影与街灯兽，双鼓在第二、四小节加重。
-  shadow:song(126,'zither','01.01.21','Dd.D.xDd',[
+  shadow:song(142,'zither','01.01.21','Dd.D.xDd',[
     ['Dm','D4 . A4 F4 . . D5 .'],['Eb','Eb5 . Bb4 . G4 . Eb4 .'],['Bb','D5 . A4 . F4 . . D4'],['A','C#4 . E4 . A4 . . .'],
     ['Dm','A4 . D5 F5 . D5 A4 .'],['C','G4 . C5 . E5 . G5 .'],['Eb','G5 . Eb5 . Bb4 G4 . .'],['A','E5 . C#5 . A4 . E4 .']
   ]),
@@ -99,7 +105,8 @@ export function cueFor(g){
 const instruments={
   // MIDI 参考音、采样秒数、起音秒数、音量
   flute:[69,1.6,.065,.17],zither:[64,1.18,.004,.14],bell:[74,2.15,.008,.123],
-  string:[48,2.95,.17,.105],pluck:[52,.87,.006,.093],drum:[48,.51,.003,.26],rim:[65,.16,.001,.086]
+  string:[48,2.95,.17,.105],pluck:[52,.87,.006,.093],drum:[48,.51,.003,.26],rim:[65,.16,.001,.086],
+  bow:[43,.28,.014,.16],cymbal:[64,.73,.002,.102]
 };
 function sample(ac,key,midiNote=instruments[key][0]){
   const [,duration,attack,level]=instruments[key];
@@ -125,6 +132,11 @@ function sample(ac,key,midiNote=instruments[key][0]){
       wave=(sin(p)+.36*sin(1.59*p)+.2*sin(2*p))*exp(-9*t)+noise*1.7*exp(-50*t);
     }else if(key==='rim'){
       wave=(sin(a*2.35)+.44*sin(a*3.92)+noise*2.3)*exp(-51*t);
+    }else if(key==='bow'){
+      wave=(sin(a)+.56*sin(2.006*a)+.3*sin(3*a)+.16*sin(5.02*a)+noise*.11)*exp(-9*t)*(1-u);
+    }else if(key==='cymbal'){
+      const shimmer=sin(a*7.13)+sin(a*8.72)+sin(a*11.23);
+      wave=(noise*(2.2+.62*shimmer)+.16*shimmer)*exp(-6.4*t);
     }else{
       const p=a+.23*(1-exp(-58*t));
       wave=(sin(p)+.33*sin(2.002*p)+.24*sin(3.01*p)*exp(-4*t)+.3*sin(4.04*p)*exp(-18*t)
@@ -151,8 +163,13 @@ function fade(bus,from,to,at,duration){
 export class LanternScore{
   constructor(ac,master){
     this.ac=ac;this.master=master;this.samples={};this.cue=null;
+    this.river=new RiverSound(ac,master);
   }
   stop(release=.08){
+    this.river.stop(release);
+    this.stopCue(release);
+  }
+  stopCue(release){
     if(!this.cue)return;
     const now=this.ac.currentTime;
     fade(this.bus,this.bus.gain.value,0,now,release);
@@ -195,10 +212,25 @@ export class LanternScore{
       while(i+beats<width&&notes[i+beats]==null)beats++;
       this.note(reply?'zither':lead,notes[i],at+.017,lead==='flute'&&!reply?beats*step:0);
     }
-    if(pattern[i]!=='.')this.note('pluck',harmony[pattern[i]],at+.008);
-    if(drums[i]==='D'||drums[i]==='d')this.note('drum',drums[i]==='D'?50:44,at);
-    if(drums[i]==='x')this.note('rim',i%2?67:64,at+.014);
-    if(this.cue==='shadow'&&measure%2&&i===4)this.note('drum',53,at);
+    // 交锋后半句把重拍推迟，第四小节末留给两记收鼓。
+    const answer=this.cue==='battle'&&measure%2;
+    const string=(answer?'012.31.2':pattern)[i];
+    const hit=(answer?'D.d.xDx.':drums)[i];
+    if(string!=='.')this.note('pluck',harmony[string],at+.008);
+    if(hit==='D'||hit==='d')this.note('drum',hit==='D'?50:44,at);
+    if(hit==='x')this.note('rim',i%2?67:64,at+.014);
+    if(this.cue==='woods'&&measure%2&&i>=6&&notes[i]==null){
+      this.note('zither',harmony[i===6?3:2]+12,at+.024);
+    }
+    if(this.cue==='battle'||this.cue==='shadow'){
+      if(i===0||i===3||i===6)this.note('bow',i===6?harmony[1]:harmony[0],at);
+      if(!i&&measure%4===0)this.note('cymbal',this.cue==='battle'?65:59,at);
+      if(i===4&&(this.cue==='shadow'||this.fierce))this.note('drum',53,at);
+      if(i===7&&(this.fierce||measure%4===3)){
+        this.note('drum',55,at);
+        this.note('rim',71,at+.5*step);
+      }
+    }
     if(this.nearGate&&i===6)this.note('drum',51,at+.077);
     if(i===0&&measure%4===0&&['home','woods','dawn'].includes(this.cue))this.note('bell',harmony[2]+12,at+.05);
     this.index++;
@@ -210,15 +242,20 @@ export class LanternScore{
     // 山道窄处来回闪避时留出余量，不在同一条路线上来回切曲。
     if(next==='tension'&&this.cue==='battle'&&!g.story.page&&g.story.tide?.progress>.28)next='battle';
     this.nearGate=next==='battle'&&!g.story.page&&g.story.tide?.progress>.82;
-    const mix=g.story.talk||g.story.cut?.cue>=2 ? .71 : 1;
     // 批次间的预警沿用战斗节奏，避免每组敌人都重新起鼓。
     if(next==='tension'&&this.cue==='battle'&&g.story.encounter&&!g.story.talk)next='battle';
+    const mix=g.story.talk||g.story.cut?.cue>=2 ? .71 : next==='battle'?1.13:next==='shadow'?1.22:1;
+    const elite=g.story.meadowElite;
+    this.fierce=next==='battle'&&!!elite&&!elite.dead&&!elite.resting||
+      next==='shadow'&&g.story.leader?.beast?.phase>0;
+    this.river.update(g,next);
     if(this.cue!==next){
-      const fast=next==='eclipse'||next==='shadow'||this.cue==='eclipse';
-      this.stop(fast?.21:.68);
+      const combat=next==='battle'||next==='shadow';
+      const fast=combat||next==='eclipse'||this.cue==='eclipse';
+      this.stopCue(fast?.21:.68);
       this.cue=next;this.index=0;this.next=now+.035;this.voices=[];
       this.bus=this.ac.createGain();this.bus.connect(this.master);
-      fade(this.bus,.18,mix,now,fast?.13:.48);
+      fade(this.bus,combat?.74:.18,mix,now,fast?.13:.48);
     }else if(this.mix!==mix){
       fade(this.bus,this.bus.gain.value,mix,now,.4);
     }

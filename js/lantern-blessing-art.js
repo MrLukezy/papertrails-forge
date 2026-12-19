@@ -1,3 +1,5 @@
+import {twinFeather} from './lantern-trail.js';
+
 // 初灯草甸的书签。两端共用纸页和热区，横屏把题签折到左边。
 const titleFont='"STKaiti","KaiTi","Songti SC","SimSun",serif';
 const bodyFont='"PingFang SC","Microsoft YaHei",sans-serif';
@@ -87,16 +89,51 @@ function grove(c,w,h,wide){
   c.restore();
 }
 
-export function blessingLayout(W,H,top,bottom,count,prize){
+export function blessingLayout(W,H,top,bottom,count,prize,bonusVisible=false){
   const room=H-top-bottom,wide=room<490&&W>room*1.1;
-  const w=wide?556:364,h=wide?322:113+count*110+(prize?47:90);
+  const end=113+count*110;
+  // 金签不占普通三选一。只有「看视频」按钮响应点按，查看金签文字不会唤起视频。
+  const ribbon=bonusVisible&&!prize?(wide?[15,132,176,99]:[16,end,332,64]):null;
+  const bonus=ribbon?(wide?[24,180,158,45]:[208,end+8,132,46]):null;
+  const w=wide?556:364,h=wide?322:end+(prize?47:90)+(ribbon?72:0);
   const k=Math.min(1.32,(W-14)/w,(room-12)/h);
   const x=(W-w*k)/2,y=top+(room-h*k)/2;
   const list=Array.from({length:count},(_,i)=>wide?[209,13+i*98,331,93]:[16,113+i*110,332,102]);
-  return {w,h,k,x,y,wide,list,swap:prize?null:wide?[17,212,174,45]:[92,h-88,180,46]};
+  const swap=prize?null:wide?[17,bonus?239:212,174,45]:[92,h-88,180,46];
+  return {w,h,k,x,y,wide,list,swap,ribbon,bonus};
 }
 
-export function drawBlessingSheet(c,{w,h,wide,swap}){
+function drawFeatherGift(c,ribbon,bonus,wide){
+  const [x,y,w,h]=ribbon,[bx,by,bw,bh]=bonus;
+  const btn=$('blessing-bonus');
+  c.save();c.translate(x,y);
+  strip(c,2,3,w-4,h-2,'#996126');
+  paper(c,shade(c,0,0,w,h,'#ffcf67','#fff1bb','#f6bb4b'),0,4,5,0,w-6,0,w,5,w,h-6,w-5,h-2,6,h-2,0,h-6);
+  grain(c,w,h,130);
+  c.strokeStyle='#9b591f';c.lineWidth=1;c.strokeRect(3,3,w-6,h-8);
+  const ty=wide?17:19;
+  c.save();c.translate(25,ty+1);
+  for(const side of [-1,1]){
+    c.save();c.scale(side,1);
+    paper(c,'#a95319',0,9,1,-3,15,-11,12,-2,8,0,10,1,7,5);
+    paper(c,white,0,9,1,-3,14,-10);
+    c.restore();
+  }
+  twinkle(c,0,-6,3.6,red);c.restore();
+  print(c,twinFeather.name,46,ty,18,tea,84,'left',true);
+  strip(c,133,ty-9,34,17,red);
+  print(c,'稀世',150,ty,12,white,31,'center',true);
+  print(c,twinFeather.desc,wide?88:94,wide?38:44,13.5,tea,wide?158:168,'center');
+  c.restore();
+  strip(c,bx+1,by+3,bw-2,bh-3,'#644423');
+  paper(c,btn.disabled?'#847351':jade,bx+3,by,bx+bw,by+1,bx+bw-2,by+bh-4,bx,by+bh-3);
+  c.strokeStyle=gold;c.lineWidth=.8;c.strokeRect(bx+6,by+5,bw-12,bh-14);
+  const cy=by+bh/2-1;
+  paper(c,gold,bx+14,cy-6,bx+14,cy+6,bx+23,cy);
+  print(c,btn.textContent,bx+bw/2+8,cy,14,white,bw-37,'center',true);
+}
+
+export function drawBlessingSheet(c,{w,h,wide,swap,ribbon,bonus}){
   const side=wide?208:w,mid=side/2;
   // 绿色封皮、叠纸断面和露在外面的红书签。
   strip(c,2,4,w-3,h-4,'#321e15');strip(c,0,1,w-2,h-4,jade);
@@ -106,11 +143,16 @@ export function drawBlessingSheet(c,{w,h,wide,swap}){
   grain(c,w-8,h-14,870);
   paper(c,red,w-51,h-24,w-32,h-24,w-32,h,w-41,h-5,w-51,h);
   if(wide)strip(c,197,4,8,h-17,shade(c,197,0,8,0,'#a6632411','#91582660','#fff2c473'));
-  grove(c,side,wide?190:105,wide);
-  const ty=wide?49:41,sy=wide?81:72;
+  const folded=wide&&!!bonus;
+  if(folded){
+    c.save();c.translate(2,44);c.scale(.65,.65);
+    grove(c,(side-4)/.65,126,true);c.restore();
+  }else grove(c,side,wide?190:105,wide);
+  const ty=folded?34:wide?49:41,sy=folded?63:wide?81:72;
   print(c,$('upgrade-title').textContent,mid,ty,32,tea,150,'center',true);
   for(const sign of [-1,1])twinkle(c,mid+sign*78,ty,4,red);
-  print(c,$('upgrade-level').textContent,mid,sy,13,'#7c4022',186,'center');
+  print(c,$('upgrade-level').textContent,mid,sy,13.5,'#7c4022',wide?182:196,'center');
+  if(bonus)drawFeatherGift(c,ribbon,bonus,wide);
   if(swap){
     const [x,y,bw,bh]=swap,btn=$('reroll-ad');
     strip(c,x,y+4,bw,bh-4,'#79391d');
@@ -120,14 +162,15 @@ export function drawBlessingSheet(c,{w,h,wide,swap}){
     print(c,btn.textContent,mid,y+21,15,white,bw-43,'center',true);
   }
   const note=swap?'同系祝福达 3、6 层，解锁额外效果':'本册生效 · 灯器会替换同部位装备';
-  if(wide){
+  if(folded)print(c,'同系达 3、6 层解锁额外效果',mid,296,12,tea,175,'center');
+  else if(wide){
     const lines=note.split(swap?'，':' · ');
     lines.forEach((line,i)=>print(c,line,mid,swap?274+i*17:232+i*20,13,tea,175,'center'));
   }else print(c,note,mid,h-27,12.5,tea,w-116,'center');
 }
 
 // 折纸纹样从左侧色纸上铺开。保留流派颜色，品质另用小印和星数标明。
-function emblem(c,key){
+export function emblem(c,key){
   if(key==='飞羽'){
     paper(c,'#f8b44f',-25,-15,-6,-8,1,6,-8,10);
     paper(c,white,-25,-15,-5,-1,23,-17,8,6,-5,10,-17,18,-11,7);

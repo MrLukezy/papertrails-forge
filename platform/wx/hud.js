@@ -189,6 +189,7 @@ export function wrapCanvas(id, realCanvas) {
 }
 // 预建带子结构的节点
 (function preset() {
+  el('blessing-bonus').hidden=true;
   const pointer = el('pointer');
   pointer.appendChild(new El('b'));
   pointer.appendChild(new El('i'));
@@ -523,7 +524,9 @@ function drawPause(W,H) {
   y=c.y+159;
   for (const line of el('build-info').textContent.split('\n')) { txt(line,x,y,12,'#3e6557','left',600); y+=20; }
   for (const line of wrapText(el('loadout').textContent,w-36,12)) { txt(line,x,y,12,INK); y+=17; }
-  button(el('resume-btn'),'继续旅程',x,c.y+280,w-36,44);
+  const back=el('return-book'),bw=back.hidden?w-36:(w-44)/2;
+  button(el('resume-btn'),'继续旅程',x,c.y+280,bw,44);
+  if(!back.hidden)button(back,'回到选关',x+bw+8,c.y+280,bw,44,true);
   const options=[el('music-btn'),el('haptics-btn'),el('rank-pause')].filter(b=>!b.hidden);
   const width=(w-36-6*(options.length-1))/options.length;
   options.forEach((b,i)=>button(b,b.id==='rank-pause'?'好友榜':b.textContent,x+i*(width+6),c.y+328,width,36,true));
@@ -558,16 +561,19 @@ function drawEnd(W, H, kind) {
 function drawUpgrade(W, H) {
   const box=el('upgrade-list');
   if(box.blessings){
-    const btn=el('reroll-ad');
-    const sheet=blessingLayout(W,H,safeTop,safeBottom,box.children.length,btn.hidden);
+    const btn=el('reroll-ad'),bonus=el('blessing-bonus');
+    const sheet=blessingLayout(W,H,safeTop,safeBottom,box.children.length,btn.hidden,!bonus.hidden);
     const {x,y,k}=sheet;
     ctx.save();ctx.translate(x,y);ctx.scale(k,k);drawBlessingSheet(ctx,sheet);
-    const bind=(b,[u,v,w,h])=>hit(b,x+k*u,y+k*v,w*k,h*k);
+    const bind=(b,[u,v,w,h])=>{
+      if(!b.disabled)hit(b,x+k*u,y+k*v,w*k,h*k);
+    };
     sheet.list.forEach((rect,i)=>{
       const b=box.children[i];
       drawSkillCard(ctx,...rect,b.card,box.reveal??1);bind(b,rect);
     });
-    if(sheet.swap&&!btn.disabled)bind(btn,sheet.swap);
+    if(sheet.swap)bind(btn,sheet.swap);
+    if(sheet.bonus)bind(bonus,sheet.bonus);
     ctx.restore();
     return;
   }

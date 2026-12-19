@@ -180,6 +180,7 @@ export class AudioSys {
         this.timer=setTimeout(tick,this.g.hidden?300:55);
         return;
       }
+      this.score?.stop();
       const boss=!!this.g.boss, battle=boss||this.g.rogue.stage==='waves';
       const stop=this.g.world.local;
       const listening=stop?.tasks && Math.abs(stop.ford.z-this.g.player.z)<stop.ford.half+4;

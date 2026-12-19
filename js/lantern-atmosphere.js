@@ -1,9 +1,10 @@
 import * as T from 'three';
 import {rng,clamp} from './util.js';
 import {print} from './lantern-print.js';
+import {FieldLife,canopyWind} from './lantern-breeze.js';
 
 // 地图纸张只有一张。小幅纤维版平铺叠印，近景保留颗粒，不扩大整张地形的纹理。
-function fibres(stage,clock){
+function fibres(stage,clouds){
   const r=rng(124);
   const tile=print(({c,line,poly,dot})=>{
     c.fillStyle='#b9b9b9';c.fillRect(0,0,256,256);
@@ -34,23 +35,38 @@ function fibres(stage,clock){
   },512);
   tile.wrapS=tile.wrapT=T.RepeatWrapping;
   stage.maps.set('ground-detail',tile);
+  // 云影用一张可平铺的低分辨率遮片。云缝之间透出一束暖光，夜晚和雨天减弱。
+  const veil=print(({c,dot})=>{
+    for(const [x,y,r] of [[33,41,41],[72,40,35],[84,19,29],[144,164,39],[181,152,55],[210,143,27],[11,247,32],[238,11,26],[20,124,19]]){
+      for(const i of [-256,0,256])for(const j of [-256,0,256]){
+        const ink=c.createRadialGradient(x+i,y+j,0,x+i,y+j,r);
+        ink.addColorStop(0,'#ffffffde');ink.addColorStop(.53,'#ffffffc7');ink.addColorStop(1,'#ffffff00');
+        dot(x+i,y+j,r,ink);
+      }
+    }
+  },128);
+  veil.wrapS=veil.wrapT=T.RepeatWrapping;
+  stage.maps.set('cloud-shadow',veil);
   const mat=stage.floor.material;
   mat.onBeforeCompile=shader=>{
-    shader.uniforms.fibreMap={value:tile};shader.uniforms.breeze=clock;
-    shader.fragmentShader='uniform sampler2D fibreMap;uniform float breeze;\n'+
+    shader.uniforms.fibreMap={value:tile};shader.uniforms.veilMap={value:veil};shader.uniforms.clouds=clouds;
+    shader.fragmentShader='uniform sampler2D fibreMap,veilMap;uniform vec2 clouds;\n'+
       shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       vec2 trailUv=vMapUv*${stage.floor.geometry.parameters.width.toFixed(1)};
       vec3 stock=texture2D(fibreMap,trailUv*.106).rgb;
       float grain=stock.g-.475;
-      float cloud=sin(dot(trailUv,vec2(.61,.45))+breeze*.24)+sin(dot(trailUv,vec2(.17,-.92))-breeze*.15);
+      vec2 drift=(trailUv-vec2(.71,.23)*clouds.x)*vec2(.031,.049);
+      float cloud=texture2D(veilMap,drift).a;
+      float sunbeam=texture2D(veilMap,drift*1.48+vec2(.26,.59)).a;
       // 用缓慢起伏和短纤维剪路缘，取景拉近时仍保持一条清楚的边线。
       float paperEdge=diffuseColor.a+.099*sin(dot(trailUv,vec2(4.3,-4.8)))
         +.054*sin(dot(trailUv,vec2(8.9,13.1)))+.092*grain;
       float grass=smoothstep(.42,.54,paperEdge);
       vec3 meadow=diffuseColor.rgb*(1.+grain*1.08)+max(0.,grain-.285)*vec3(2.,1.8,1.26);
       vec3 path=vec3(1.,.818,.516)*(1.+.187*grain);
-      diffuseColor.rgb=mix(path,meadow,grass)*(1.+.043*cloud);
+      vec3 sunlit=vec3(.14,.09,.022)*sunbeam;
+      diffuseColor.rgb=mix(path,meadow,grass)*(1.+clouds.y*(sunlit-cloud*vec3(.31,.23,.115)));
       diffuseColor.a=1.;
       `);
   };
@@ -245,10 +261,15 @@ export function climate(t,world){
 export class Atmosphere{
   constructor(stage,land){
     this.stage=stage;this.land=land;this.flow=riverSurface(stage,land);
-    fibres(stage,this.flow.clock);
+    this.clouds={value:new T.Vector2()};
+    fibres(stage,this.clouds);
     this.focus=new T.Vector3();this.fox=new T.Vector3();
     this.foes={points:{value:Array.from({length:6},()=>new T.Vector3())},count:{value:0}};
-    for(const mat of new Set([stage.paper,...stage.scenery.map(o=>o.material)]))sightLine(mat,this.focus,this.fox,this.foes);
+    this.field=new FieldLife(stage,land);
+    for(const mat of new Set([stage.paper,stage.canopy,this.field.mesh.material,...stage.scenery.map(o=>o.material)]))
+      sightLine(mat,this.focus,this.fox,this.foes);
+    canopyWind(stage.canopy,this.field.wind);
+    canopyWind(stage.gardenCast.material,this.field.wind);
     const random=rng(land.id),data=this.drops=[];
     for(let i=0;i<165;i++)data.push([random()*29-14.5,random()*28-14,random()*10]);
     const geo=new T.BufferGeometry();
@@ -274,11 +295,13 @@ export class Atmosphere{
     const light=(1-dark*.68)*(1-shower*.17);
     const dusk=(1-Math.abs(2*dark-1))*.46;
     g.world.night=dark;
-    g.sun.position.set(p.x-6.7*Math.cos(phase*Math.PI*2),14.5-dusk*8,p.z-4.9);g.sun.target.position.set(p.x,0,p.z);
+    this.clouds.value.set(g.reducedMotion?0:t,(1-dark*.76)*(1-shower*.6));
+    const angle=phase*Math.PI*2;
+    g.sun.position.set(p.x-6.7*Math.cos(angle),14.5-dusk*8,p.z-4.9-3.3*Math.sin(angle));g.sun.target.position.set(p.x,0,p.z);
     const cast=s.gardenCast;
     cast.matrix.set(1,(p.x-g.sun.position.x)/g.sun.position.y,0,0, 0,0,0,.018, 0,(p.z-g.sun.position.z)/g.sun.position.y,1,0, 0,0,0,1);
     cast.matrixWorldNeedsUpdate=true;
-    cast.material.opacity=.165*light;
+    cast.material.opacity=(.205+.055*dusk)*light*(1-.36*shower);
     g.sun.intensity=light*(1.52-.32*shower);g.hemi.intensity=light*1.73+.36;
     g.sun.color.set(0xfff2dd).lerp(this.sunset??=new T.Color(0xff9864),dusk*1.67).lerp(this.moon??=new T.Color(0x87baff),dark);
     g.hemi.color.set(0xfafaff).lerp(this.cool??=new T.Color(0x9abafd),dark);
@@ -292,7 +315,13 @@ export class Atmosphere{
     g.scene.fog.color.set(0xf4d09b).lerp(this.mist??=new T.Color(0xaddaca),shower*.72)
       .lerp(this.sunset,dusk).lerp(this.nightFog??=new T.Color(0x213066),dark);
     g.scene.background.copy(g.scene.fog.color);
-    s.paper.color.set(0xfffcf5).lerp(this.nightTint??=new T.Color(0x9eb3f4),dark);
+    s.paper.color.set(0xfffcf5).lerp(this.eveningTint??=new T.Color(0xffd197),dusk*1.45)
+      .lerp(this.nightTint??=new T.Color(0x9eb3f4),dark);
+    s.canopy.color.copy(s.paper.color);
+    // 屏外营地亮起警戒箭头时仍可观鸟，近身和起手时给战斗让出视野。
+    const fighting=g.enemies.some(e=>!e.dead&&!e.resting&&!e.hidden&&e.inView&&
+      (e.plan||e.leader||(p.x-e.x)**2+(p.z-e.z)**2<49));
+    this.field.update(g,t,dark,rain,cycle===2,fighting);
     s.shadow.opacity=.64+.08*dark;
     for(const item of s.scenery){
       const tint=item.material.color.copy(s.paper.color).multiplyScalar(1.04-shower*.1);

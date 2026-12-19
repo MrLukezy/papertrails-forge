@@ -92,7 +92,7 @@ const images=new Map();
 const files=__PT_STORY_ASSETS__;
 if(Object.keys(files).length){
   let onReady=null,pending=false;
-  const book=PT_FLAGS.__PT_LANTERN__={ready:false,dirty:hud.dirty,open(fn){
+  const book=PT_FLAGS.__PT_LANTERN__={ready:false,dirty:hud.dirty,image:id=>images.get(id),open(fn){
     onReady=fn;
     wx.showLoading({title:'展开引灯画册',mask:true});
     if(!pending)loadPictures();
@@ -107,7 +107,7 @@ if(Object.keys(files).length){
         image.onerror=()=>reject(new Error('画册加载失败 '+id));
         image.src=path;
       })));
-      book.ready=true;
+      book.ready=true;hud.dirty();
     }catch(err){
       console.warn(err);
     }finally{pending=false;}

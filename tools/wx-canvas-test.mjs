@@ -6,10 +6,17 @@ import esbuild from 'esbuild';
 import path from 'node:path';
 import {newWorld,readWorld} from '../js/world-plan.js';
 import {freshPoint} from '../js/gm-route-data.js';
+import {blessingLayout} from '../js/lantern-blessing-art.js';
 
 // 只在宿主模拟测试内存中注入本地组件名。正式包永远不包含模拟广告。
-const testAds=process.argv.includes('--ads');
-const bundledPreview=process.argv.includes('--bundled-preview');
+const blessingAds=process.argv.includes('--blessing-ads');
+const testAds=blessingAds||process.argv.includes('--ads');
+const bundledPreview=blessingAds||process.argv.includes('--bundled-preview');
+const storyImages=blessingAds?Object.fromEntries(
+  JSON.parse(fs.readFileSync('dist/wechat/project.config.json','utf8')).packOptions.include
+    .filter(p=>p.value.startsWith('lantern/')).map(p=>[path.parse(p.value).name,p.value])
+):{};
+const slots=blessingAds?{reroll:'local-reroll',blessing:'local-blessing'}:{chapter:'local-chapter'};
 function publishedWorld(seed,revision){
   const world=newWorld(seed);
   world.custom=[1,2];
@@ -31,9 +38,112 @@ const cloud=process.argv.includes('--cloud')?{
 const js=testAds?(await esbuild.build({
   entryPoints:['platform/wx/entry.js'],bundle:true,platform:'browser',format:'iife',write:false,
   target:'es2018',minify:true,alias:{three:path.resolve('vendor/three.module.js')},
-  define:{__PT_STORY_ASSETS__:'{}',__PT_AD_UNITS__:JSON.stringify({chapter:'local-chapter'}),__PT_SELFTEST__:'false',__BUILD_ID__:'"test"'}
+  define:{__PT_STORY_ASSETS__:JSON.stringify(storyImages),__PT_AD_UNITS__:JSON.stringify(slots),
+    __PT_BUNDLED_PREVIEW__:JSON.stringify(bundledPreview),__PT_SELFTEST__:'false',__BUILD_ID__:'"test"'}
 })).outputFiles[0].text:fs.readFileSync('dist/wechat/game.js','utf8');
 const subdomain=process.argv.includes('--rank')?fs.readFileSync('dist/wechat/open-data/index.js','utf8'):'';
+
+async function checkBlessingAds(page,w,h,top,bottom,snap){
+  await page.waitForFunction(()=>!!pt.game());
+  await page.evaluate(()=>pt.game().start(0,true));
+  await page.waitForFunction(()=>pt.game().story?.page===1&&pt.game().story.stage?.spirit.visible,{timeout:10000});
+  await page.evaluate(()=>{
+    const g=pt.game(),b=g.story;
+    while(b.talk)b.nextLine();
+    g.rogue.level=3;
+    b.bankLevels(2);
+  });
+  await page.waitForFunction(()=>pt.game().story.t>.3&&pt.game().story.tip==='blessing'&&ads.ready(),{timeout:6000});
+  // 宽屏点书签，窄屏直接点引导纸签。
+  await page.evaluate(([x,y])=>tap(x,y+125),[w>350?66:163,top]);
+  await page.evaluate(()=>{
+    const g=pt.game();
+    if(g.state!=='pick'||!g.story.blessing)throw Error('点击书签没有打开草甸祝福');
+    // 从真实书签打开后检查概率边界，再固定本次抽签命中，测试不依赖运气。
+    g.story.blessing.roll=.001;
+    g.renderUpgrade();
+    if(!ads.el('blessing-bonus').hidden)throw Error('天赐出现概率超过边界');
+    g.story.blessing.roll=0;
+    g.renderUpgrade();
+  });
+  const hand=()=>page.evaluate(()=>{
+    const g=pt.game();
+    return {ids:g.offer.map(u=>u.id),remaining:g.story.rewards.length,bonus:!ads.el('blessing-bonus').hidden,
+      taken:g.story.build,arrows:g.rogue.stats.count,pierce:g.rogue.stats.pierce};
+  });
+  const press=async key=>{
+    await page.waitForFunction(()=>!pt.game().hidden&&ads.el('upgrade-list').reveal===1&&ads.ready(),{timeout:6000});
+    const info=await hand();
+    const sheet=blessingLayout(w,h,top,bottom,info.ids.length,false,info.bonus);
+    const [x,y,width,height]=typeof key==='number'?sheet.list[key]:sheet[key];
+    const cx=sheet.x+(x+width/2)*sheet.k,cy=sheet.y+(y+height/2)*sheet.k;
+    assert.ok(cx>0&&cx<w&&cy>top&&cy<h-bottom,'可点选的祝福热区 '+key);
+    await page.evaluate(([x,y])=>tap(x,y),[cx,cy]);
+  };
+  const video=async(key,slot,ended,n)=>{
+    await press(key);
+    assert.deepEqual(await page.evaluate(()=>[ads.id,ads.shows,pt.game().hidden,
+      ads.el('upgrade-list').children.every(b=>b.disabled)]),['local-'+slot,n,true,true]);
+    await page.evaluate(isEnded=>{
+      events.Show();
+      ads.finish({isEnded});
+      ads.finish({isEnded:true}); // 宿主重复通知，已取消的奖励也不能补发。
+    },ended);
+    assert.equal(await page.evaluate(()=>pt.game().state),'pick');
+    return hand();
+  };
+  await snap('blessing-ads',900);
+  const initial=await hand();
+  assert.equal(initial.bonus,true);
+  assert.equal(initial.ids.length,3);
+  await press('ribbon');
+  assert.equal(await page.evaluate(()=>ads.shows),0,'点金签说明不能播放视频');
+  await press('swap');
+  const free=await hand();
+  assert.equal(await page.evaluate(()=>ads.shows),0,'首次免费换签不能播放视频');
+  assert.ok(free.ids.every(id=>!initial.ids.includes(id)));
+  await page.evaluate(()=>ads.failNext=true);
+  await press('swap');
+  await page.waitForFunction(()=>!pt.game().story.videoHand&&!ads.el('reroll-ad').disabled,{timeout:4000});
+  assert.deepEqual(await hand(),free,'加载出错仍能选原来的祝福，也能再次尝试');
+  assert.deepEqual(await video('swap','reroll',false,1),free,'中途关闭不换签');
+  const paid=await video('swap','reroll',true,2);
+  assert.ok(paid.ids.length===3&&paid.ids.every(id=>![...initial.ids,...free.ids].includes(id)));
+  assert.equal(await page.evaluate(()=>ads.el('reroll-ad').disabled),true,'看完视频后本次不能再换签');
+  assert.equal(paid.remaining,2);
+  assert.equal(paid.bonus,true);
+  assert.deepEqual(await video('bonus','blessing',false,3),paid,'中途关闭不发天赐祝福');
+  const gifted=await video('bonus','blessing',true,4);
+  assert.deepEqual(gifted,{...paid,bonus:false,taken:{twinFeather:1},arrows:paid.arrows+2,pierce:paid.pierce+1},
+    '天赐只发一次，保留原三张签和两次普通领取');
+  const bookmark=()=>page.evaluate(()=>JSON.parse(ads.storage['papertrails.yindeng.1']));
+  const saved=await bookmark();
+  assert.deepEqual([saved.build,saved.rewards,saved.blessing.ids,saved.blessing.swaps,saved.blessing.roll],
+    [gifted.taken,[0,0],gifted.ids,2,0],'微信书签保留金签效果、普通奖励、候选项和换签记录');
+  // 清空当前选择，从微信本地书签重进第一册。
+  await page.evaluate(()=>{
+    const g=pt.game(),b=g.story;
+    g.state='play';g.offer=[];b.rewards=[];b.blessing=null;b.build={};
+    b.start();
+  });
+  await page.waitForFunction(()=>pt.game().story.rewards.length===2&&pt.game().state==='play');
+  await page.evaluate(()=>pt.game().story.openReward());
+  assert.deepEqual(await hand(),gifted,'续读复原天赐效果，不重复发放或重抽候选项');
+  assert.equal(await page.evaluate(()=>ads.el('reroll-ad').disabled),true);
+  await press(0);
+  const next=await hand();
+  assert.equal(await page.evaluate(()=>pt.game().state),'pick','立即打开下一份');
+  assert.ok(!next.bonus&&next.remaining===1&&next.taken[paid.ids[0]]===1);
+  assert.match(await page.evaluate(()=>ads.el('reroll-ad').textContent),/免费/,'下一份恢复免费换签');
+  await press(1);
+  assert.deepEqual(await page.evaluate(()=>[pt.game().state,pt.game().story.rewards.length,ads.shows,blockedRequests]),['play',0,4,0]);
+  const expected={...next.taken};
+  expected[next.ids[1]]=(expected[next.ids[1]]||0)+1;
+  assert.deepEqual(await page.evaluate(()=>pt.game().story.build),expected);
+  const complete=await bookmark();
+  assert.deepEqual([complete.build,complete.rewards,complete.blessing],[expected,[],null]);
+}
+
 fs.mkdirSync('logs',{recursive:true});
 const browser = await puppeteer.launch({headless:true,executablePath:process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe'});
 try {
@@ -50,10 +160,10 @@ try {
       images['lantern/'+file]='data:image/'+mime+';base64,'+fs.readFileSync('dist/wechat/lantern/'+file,'base64');
     }
     page.on('console',m=>{if(m.type()==='warning'&&m.text().includes('texImage'))errors.push(m.text().slice(0,140));});
-    await page.evaluate(({js,w,h,top,bottom,level,subdomain,testAds,images,cloud,bundledPreview})=>{
+    await page.evaluate(({js,w,h,top,bottom,level,subdomain,testAds,images,cloud,bundledPreview,blessingAds})=>{
       document.body.replaceChildren();
       document.body.style.margin='0';
-      const host={location:{search:'?test=1'}};
+      const host={location:{search:blessingAds?'?test=1&chapter=1':'?test=1'}};
       host.globalThis=host;
       let main;
       const events={}, data = {};
@@ -124,13 +234,12 @@ try {
         };
       }
       if(testAds){
-        window.ads={shows:0};
+        window.ads={shows:0,storage:data,el:id=>host.document.getElementById(id),ready:()=>!host.__wxAdapter.hud.isDirty()};
         wx.createRewardedVideoAd=opts=>{
-          ads.id=opts.adUnitId;
           return {
-            load:()=>Promise.resolve(),onError(){},offError(){},
+            load:async()=>{if(ads.failNext){ads.failNext=false;throw Error('模拟加载失败');}},onError(){},offError(){},
             onClose:f=>ads.finish=f,offClose(){},
-            show:async()=>{ads.shows++;events.Hide();},
+            show:async()=>{ads.id=opts.adUnitId;ads.shows++;events.Hide();},
           };
         };
       }
@@ -164,11 +273,13 @@ try {
       }
       new Function('wx','host','with(host){'+js+'\n}')(wx,host);
       window.pt=host.window.__pt;
+      window.hudReady=()=>!host.__wxAdapter.hud.isDirty();
+      window.coverModel=()=>host.__wxAdapter.hud.el('title').model;
       window.events=events;
       window.send=(type,x,y,id=1)=>events['Touch'+type]({changedTouches:[{clientX:x,clientY:y,identifier:id}]});
       window.tap=(x,y)=>{send('Start',x,y,2);send('End',x,y,2);};
       if (!pt) throw Error(host.window.__bootError || '未加载自检接口');
-    },{js,w,h,top,bottom,level,subdomain,testAds,images,cloud,bundledPreview});
+    },{js,w,h,top,bottom,level,subdomain,testAds,images,cloud,bundledPreview,blessingAds});
     if(process.argv.includes('--perf')){
       // 和交互测试共用小游戏宿主、真打包文件和 Canvas HUD。只测连续活动帧。
       await page.waitForFunction(()=>!!pt.game());
@@ -395,6 +506,13 @@ try {
       await page.close();
       continue;
     }
+    if(blessingAds){
+      await checkBlessingAds(page,w,h,bookTop,bottom,snap);
+      assert.deepEqual(errors,[]);
+      console.log('WX BLESSING ADS PASS',w,h,'免费换签 / 视频换签 / 取消 / 额外天赐 / 重复回调 / 连续领取');
+      await page.close();
+      continue;
+    }
     if(testAds){
       await page.waitForFunction(()=>!!pt.game());
       const initial=await page.evaluate(()=>{
@@ -432,19 +550,27 @@ try {
     assert.equal(await state(),'title');
     await page.evaluate(([x,y])=>tap(x,y),[w-(w<350?120:136),bookTop+21]);
     await snap('shelf');
-    const row=Math.min(55,(bookHeight-84)/10);
-    await page.evaluate(y=>tap(innerWidth/2,y),bookTop+bookHeight/2-4.5*row+18);
+    const storyCover=!!(await page.evaluate(()=>pt.game().records));
+    const row=Math.min(55,(bookHeight-84)/(storyCover?11:10));
+    await page.evaluate(y=>tap(innerWidth/2,y),bookTop+bookHeight/2-(storyCover?4:4.5)*row+18);
     await page.waitForFunction(()=>pt.game().book.index===0&&pt.game().book.near,{timeout:6000});
     await snap('back',310);
     if(process.argv.includes('--lantern')||bundledPreview){
-      await tapCover(w/2,.844);
+      await tapCover(w/2,.813);
       await page.waitForFunction(()=>pt.game().story?.talk?.index===0,{timeout:6000});
       await snap('prologue');
       await page.evaluate(()=>tap(147,365));
       await page.waitForFunction(()=>pt.game().story.talk.index===1,{timeout:3500});
       await page.evaluate(()=>pt.game().story.enter(1));
-      await page.waitForFunction(()=>pt.game().story.talk?.last&&pt.game().story.stage.spirit.visible,{timeout:3500});
+      await page.waitForFunction(()=>pt.game().story.talk?.index===0&&pt.game().story.stage.spirit.visible,{timeout:3500});
       await snap('spirit',300);
+      // 每次触摸后 HUD 会清掉上一页热区，等下一张纸签真正画好再点。
+      for(let i=0;i<12;i++){
+        await page.waitForFunction(i=>hudReady()&&pt.game().story.talk?.index===i,{timeout:4000},i);
+        if(await page.evaluate(()=>pt.game().story.talk.last))break;
+        await page.evaluate(()=>tap(151,390));
+      }
+      assert.ok(await page.evaluate(()=>pt.game().story.talk.index>=5&&pt.game().story.talk.last),'灯灵介绍与操作');
       await page.evaluate(()=>tap(151,390));
       await page.waitForFunction(()=>!pt.game().story.talk&&pt.game().story.t>.5,{timeout:3500});
       await snap('outskirts');
@@ -502,9 +628,40 @@ try {
       await page.evaluate(y=>tap(66,y+125),bookTop);
       await snap('choose');
       assert.equal(await state(),'pick');
+      await page.evaluate(()=>pt.game().chooseUpgrade(0));
+      await page.waitForFunction(()=>hudReady()&&pt.game().state==='play');
+      await page.evaluate(([x,y])=>tap(x,y),[w-33,bookTop+32]);
+      await page.waitForFunction(()=>hudReady()&&pt.game().state==='pause',{timeout:3500});
+      await snap('story-pause');
+      await page.evaluate(([x,y])=>tap(x,y),[w*.72,h/2+114]);
+      await page.waitForFunction(()=>hudReady()&&pt.game().state==='title',{timeout:5000});
+      const scale=Math.min(1.16,w/360,bookHeight/578);
+      await page.evaluate(([x,y])=>tap(x,y),[w/2-111*scale,h-bottom-65*scale]);
+      await page.waitForFunction(()=>hudReady()&&coverModel().library?.kind===0,{timeout:4500});
+      assert.ok(await page.evaluate(()=>coverModel().library.pages.some(o=>o.name==='阿拾')));
+      await snap('biography');
+      await page.evaluate(()=>{send('Start',240,310);send('Move',124,310);send('End',71,310);});
+      await page.waitForFunction(()=>hudReady()&&coverModel().library.index===1&&!coverModel().library.turn,{timeout:4000});
+      const rs=Math.min(1.32,(w-22)/336,(bookHeight-16)/579),ry=bookTop+(bookHeight-579*rs)/2+64*rs;
+      for(const i of [1,2]){
+        await page.evaluate(([x,y])=>tap(x,y),[w/2+(i-1)*111*rs,ry-38*rs]);
+        await page.waitForFunction(kind=>hudReady()&&coverModel().library.kind===kind,{timeout:3500},i);
+        assert.ok(await page.evaluate(()=>coverModel().library.pages.length>0));
+        await snap(i===1?'creatures':'skills');
+      }
+      await page.evaluate(([x,y])=>tap(x,y),[w/2+140*rs,ry+27*rs]);
+      await page.waitForFunction(()=>hudReady()&&!coverModel().library,{timeout:3500});
+      await page.evaluate(([x,y])=>tap(x,y),[w-138*scale,bookTop+24*scale]);
+      await page.waitForFunction(()=>hudReady()&&coverModel().shelf,{timeout:3500});
+      await page.evaluate(y=>tap(innerWidth/2,y),bookTop+bookHeight/2-5*row+18);
+      await page.waitForFunction(()=>pt.game().book.index===-1&&pt.game().book.near,{timeout:6000});
+      await snap('snow');
+      await tapCover(w/2,.813);
+      await page.waitForFunction(()=>pt.game().story?.talk?.index===0&&pt.game().story.page===0,{timeout:6000});
+      assert.equal(await page.evaluate(()=>pt.game().story.resumeAt),1);
       if(bundledPreview)assert.equal(await page.evaluate(()=>window.blockedRequests),0,'随包预览不依赖联网关卡');
       assert.deepEqual(errors,[]);
-      console.log('PASS 微信画布引灯',w,h,bundledPreview?'随包预览 · 零关卡请求':'','outskirts / dialogue / safe town / warning / fight / retreat / manual choice');
+      console.log('PASS 微信画布引灯',w,h,bundledPreview?'随包预览 · 零关卡请求':'','outskirts / dialogue / fight / choice / return / library / snow / replay');
       await page.close();continue;
     }
     await page.evaluate(()=>pt.start());

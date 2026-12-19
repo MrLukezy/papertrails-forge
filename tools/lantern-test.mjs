@@ -27,7 +27,13 @@ try{
  await switchAway();
  await page.click('#lantern-talk button');
  assert.equal(await page.evaluate(()=>__pt.game().story.talk.index),1,'切回序章后单击继续');
- for(let i=1;i<4;i++)await page.tap('#lantern-talk button');
+ const opening=[];
+ while(!await page.evaluate(()=>__pt.game().story.talk.last)){
+   opening.push(await page.$eval('#lantern-talk p',o=>o.innerText));
+   await page.tap('#lantern-talk button');
+ }
+ assert.match(opening.join(''),/落灯.*蓝线.*门环/s);
+ assert.doesNotMatch(opening.join(''),/燃灯|纸鹤|翻滚/);
  assert.match(await page.$eval('#lantern-talk p',o=>o.innerText),/走位/);
  await page.tap('#lantern-talk button');
  await page.waitForFunction('window.__pt.game().story?.t>.93',{timeout:5000});
@@ -145,10 +151,14 @@ try{
  });
  if(process.env.SHOTS)await page.screenshot({path:'logs/lantern-home.png'});
  await switchAway();
- assert.match(await page.$eval('#lantern-talk p',o=>o.innerText),/拾灯人.*初灯草甸[\s\S]*选祝福/);
- assert.ok(await page.evaluate(()=>book.talk.last&&book.stage.spirit.visible));
- await page.tap('#lantern-talk button');
- assert.ok(await page.evaluate(()=>!book.talk&&!book.stage.spirit.visible),'灯灵说完一句离开');
+ const greeting=[];
+ while(await page.evaluate(()=>!!book.talk)){
+   assert.ok(await page.evaluate(()=>book.stage.spirit.visible));
+   greeting.push(await page.$eval('#lantern-talk p',o=>o.innerText));
+   await page.tap('#lantern-talk button');
+ }
+ assert.match(greeting.join(''),/拾灯人.*初灯草甸.*引灯.*萤火虫.*走位.*选祝福/s);
+ assert.ok(await page.evaluate(()=>!book.talk&&!book.stage.spirit.visible),'灯灵对话后离开');
  await page.evaluate(()=>{
    check(game.rogue.stats.cd>.55&&game.rogue.stats.range===2.6,'novice shot profile');
    step(.9);check(book.warning?.members.length===1&&!game.enemies.length&&!book.sheltered,'single foe approaching');
@@ -183,7 +193,7 @@ try{
    if(process.env.SHOTS)await page.screenshot({path:'logs/page'+n+'.png'});
    console.log(await page.evaluate(async n=>{
      const g=game,s=book,p=g.player,skins=new Set(),phases=new Set(),legs=[new Set(),new Set(),new Set()];
-     let foxStart=null,foxMoved=false;
+     let foxStart=null,foxMoved=false,chief=false;
      let retried=false,dialogues=new Set(),stage=s.stage,land=s.land,gotLight=false;
      const end=s.center,party=s.pet;
      let choiceCount=0,warnings=0,approaches=0;
@@ -248,6 +258,10 @@ try{
          }
        }
        for(const e of g.enemies)if(!seen.has(e)){
+         if(e.meadowElite){
+           check(n===2&&s.leg===2&&e.skin==='cap'&&e.wildRank===6&&e.maxHp===57,'sixth encounter elite');
+           chief=true;
+         }
          seen.add(e);
          check(s.t-lastTalk>=3.14,'insufficient time to react');
          check(Math.hypot(e.home.x-p.x,e.home.z-p.z)>=7.6,'spawned too close');
@@ -289,6 +303,7 @@ try{
      else check(approaches>=10&&warnings>=3,'encounters missing '+[approaches,warnings]);
      if(n===1)check(approaches===21&&warnings===6&&legs.every(group=>group.size===1&&group.has('cap'))&&choiceCount>=1,'woodland progression and blessing');
      if(n===2){
+       check(chief,'missing red umbrella king');
        check(approaches===30&&warnings===12,'three distinct lamp approaches '+[approaches,warnings]);
        check(legs[0].size===1&&legs[0].has('cap')&&legs[1].size===1&&legs[1].has('reed')&&legs[2].size===3,'three lamp lessons');
        check(gotLight&&party.hits===0,'solo light pickup '+JSON.stringify([gotLight,party.hits]));

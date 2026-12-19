@@ -6,10 +6,12 @@ import { ZONES } from './zones.js';
 import { Cards,paperHouse,travellerBody } from './paper-craft.js';
 import { paperAtlas } from './book-print.js';
 import { coverLeaf, leafShadow, turnLeaf } from './book-leaf.js';
+import { bookCast, foxZ } from './book-cast.js';
+import { snowPass } from './book-snow.js';
 
 const STEP=8.4, LAST=(ZONES.length-1)*STEP, D=9;
 const {cos,sin,PI}=Math;
-const papers=['#c2b06e','#a6ac70','#e8bd79','#c6d3ce','#ecb89a','#d9a455','#88ad85','#d69656','#a2bbca','#ae94a2'];
+const papers=['#c6bf71','#a6ac70','#e8bd79','#c6d3ce','#ecb89a','#d9a455','#88ad85','#d69656','#a2bbca','#ae94a2'];
 const way=i=>i*STEP;
 
 // 路与折痕印在纸上。所有折使用相同的左右接缝和不同的地色。
@@ -42,15 +44,15 @@ function printGround(){
 
 
 
-function village(i,uv,mats,passed){
+function village(i,uv,mats,passed,legacy){
   const group=new THREE.Group(),cards=new Cards(uv),shadow=new Cards(uv),print=new Cards(uv),floor=new Cards({ground:[0,0,1,1]});
-  const home=new Cards(uv);
+  const home=new Cards(uv),light=new Cards(uv);
   group.position.x=way(i);
-  const r=rng(700+i),winter=i===3||i===8,dry=i===2||i===7;
+  const r=rng(700+i),winter=i<0||i===3||i===8,dry=i===2||i===7;
   const main=['maple','pine','cactus','snow','peach','ochre','jade','maple','snow','peach'][i];
   const alt=['ochre','jade','rock','pine','maple','maple','pine','cactus','snow','jade'][i];
   const half=STEP/2;
-  floor.quad('ground',[-half,0,D],[half,0,D],[half,0,-D],[-half,0,-D],papers[i]);
+  floor.quad('ground',[-half,0,D],[half,0,D],[half,0,-D],[-half,0,-D],i<0?'#94bbcf':papers[i]);
   group.add(floor.mesh(mats.ground));
   const contact=(x,z,w,h)=>shadow.flat('shade',x,.045,z,w,h,'#522712');
   function prop(key,x,z,w,h,a=0,cross=false){
@@ -73,8 +75,9 @@ function village(i,uv,mats,passed){
       pair=next;
     }
   }
-  strip(-half,half,t=>.9+sin(t*TAU)*.34,.62,.012,'#ffe3ae');
-  strip(-4,8.7,t=>sin(t*TAU)*.26,.54,.016,'#ffe3ae',false);
+  const road=i<0?'#edf9ff':'#ffe3ae';
+  strip(-half,half,t=>.9+sin(t*TAU)*.34,.62,.012,road);
+  strip(i<0?-8.7:-4,8.7,t=>sin(t*TAU)*.26,.54,.016,road,false);
   strip(-half,half,t=>-6.5+sin(t*TAU)*.3,.79,.012,'#ffe7b3');
   strip(-half,half,t=>-6.5+sin(t*TAU)*.3,.67,.016,winter?'#a7d9dc':'#429b91');
   for(let j=0;j<25;j++){
@@ -94,39 +97,55 @@ function village(i,uv,mats,passed){
     print.flat('white',x,.027,z,.083,.028,'#fff9bf');
     print.flat('white',x,.028,z,.028,.083,'#fff9bf');
   }
-  group.add(print.mesh(mats.print));
   // 山墙、墙面和屋顶分别是实体折面，各折的屋脊颜色和尺寸随地貌变化。
   function house(sheet,x,z,s,a){
     paperHouse(sheet,x,z,s,a,winter?'frozen':i%3===1?'slate':'roof');
     contact(x+.2,z,4.5*s,3.8*s);
   }
-  house(home,-.35,-2.84,1.18,i%2?.4:-.48);
-  if(passed)house(cards,2.58,-7.73,.68,-.43);
-  for(let j=0;j<6;j++){
-    const x=-3.68+j*1.41;
-    if(x>.25&&x<1.86)continue;
-    tree(j%2?alt:main,x,-8.32+r()*.4,1.7+r()*2.1);
-  }
-  for(const d of [-1,1]){
-    tree(main,d*3.2,-3.1+r(),2.7+r()*.74);
-    tree(alt,d*2.45,-4.5,2.28);
-    tree(main,d*3.12,5.81+r()*.56,2.41+r()*.77);
-    tree(alt,d*1.98,6.87,2.22);
-    for(let j=0;j<4;j++){
-      hedge(d*(1.18+j*.86),-4.93,r()+.9);
-      hedge(d*(1.04+j*.78),6.32+r(),r()+1.06);
+  if(i<0)snowPass({cards,home,light,print,contact,prop,r});
+  else{
+    house(home,-.35,-2.84,1.18,i%2?.4:-.48);
+    if(passed)house(cards,2.58,-7.73,.68,-.43);
+    for(let j=0;j<6;j++){
+      const x=-3.68+j*1.41;
+      if(x>.25&&x<1.86)continue;
+      tree(j%2?alt:main,x,-8.32+r()*.4,1.7+r()*2.1);
     }
-    hedge(d*3.5,-.66,1.38);hedge(d*2.39,-1.13,1.33);
-    hedge(d*3.43,3.15,1.3);hedge(d*2.37,3.32,1.21);
-    prop('rail',d*2.06,5.1,1.78,.88,.15*d);
-    prop('rock',d*2.19,1.93,.52,.37,-d*.17);
-    prop(dry?'cactus':'cap',d*3.16,2.53,.52,.81);
-    prop('rock',d*1.73,-.52,.46,.37);
-    prop('wild',d*1.2,4.61,1.15,.9);
+    for(const d of [-1,1]){
+      tree(main,d*3.2,-3.1+r(),2.7+r()*.74);
+      tree(alt,d*2.45,-4.5,2.28);
+      tree(main,d*3.12,5.81+r()*.56,2.41+r()*.77);
+      tree(alt,d*1.98,6.87,2.22);
+      for(let j=0;j<4;j++){
+        hedge(d*(1.18+j*.86),-4.93,r()+.9);
+        hedge(d*(1.04+j*.78),6.32+r(),r()+1.06);
+      }
+      hedge(d*3.5,-.66,1.38);hedge(d*2.39,-1.13,1.33);
+      hedge(d*3.43,3.15,1.3);hedge(d*2.37,3.32,1.21);
+      prop('rail',d*2.06,5.1,1.78,.88,.15*d);
+      prop('rock',d*2.19,1.93,.52,.37,-d*.17);
+      prop(dry?'cactus':'cap',d*3.16,2.53,.52,.81);
+      prop('rock',d*1.73,-.52,.46,.37);
+      prop('wild',d*1.2,4.61,1.15,.9);
+    }
+    prop('lamp',-1.51,-.53,1.01,1.83,.06);
+    prop('sign'+i,1.37,-.6,1.76,1.86,-.09);
+    light.stand('shade',-1.31,-.44,1.64,1.64,0,'#ffad39',.08);
+    if(!winter&&!dry){
+      for(const d of [-1,1]){
+        for(let n=0;n<10;n++){
+          const z=-1.9+n*.97+r()*.34,x=d*(1.09+r()*2.54);
+          cards.flat('fallen',x,.006,z,.72*d,.68);
+          if(Math.abs(z-1)>.76&&n%2)cards.stand('daisies',x,z,.43,.5,r()*.55-.23);
+        }
+        cards.stand('daisies',d*1.86,3.54,.55,.61);
+      }
+      if(!i){contact(2.99,4.81,1.48,.87);contact(-2.66,-5.24,2.14,1.24);}
+    }
   }
-  prop('fox',i%2?1.34:-1.36,3.76,.91,.96,.18);
-  prop('lamp',-1.51,-.53,1.01,1.83,.06);
-  prop('sign'+i,1.37,-.6,1.76,1.86,-.09);
+  if(legacy)prop('fox',i%2?1.34:-1.36,3.76,.91,.96,.18);
+  else contact((i%2?1:-1)*1.46,foxZ(i),1.42,.77);
+  group.add(print.mesh(mats.print));
   const ao=shadow.mesh(mats.ao);
   ao.renderOrder=2;group.add(ao);
   // 先抬起两片山墙间的屋脊，花木随后撑开。折叠时收窄底面，避免房顶铺在驿路上。
@@ -146,8 +165,6 @@ function village(i,uv,mats,passed){
     };
   }
   const roof=layer(home,true),trees=layer(cards,false);
-  const light=new Cards(uv);
-  light.stand('shade',-1.31,-.44,1.64,1.64,0,'#ffad39',.08);
   const halo=light.mesh(mats.light);halo.renderOrder=3;group.add(halo);
   return {group,fold(t){
     roof(Math.min(1,t/.87));
@@ -174,8 +191,8 @@ function traveller(){
   }};
 }
 
-function binding(){
-  const a=[],left=-STEP/2,L=STEP*ZONES.length,x=left+L/2;
+function binding(first){
+  const a=[],left=way(first)-STEP/2,L=STEP*(ZONES.length-first),x=left+L/2;
   const box=(f,y,w,h,d,z=0,X=x)=>a.push(part(P.box,f,{x:X,y,z,sx:w,sy:h,sz:d}));
   box('#623923',-1.31,195,.4,140);
   const rand=rng(901);
@@ -193,7 +210,7 @@ function binding(){
   box('#eca946',-.786,L+.64,.055,D*2+.6);
   box('#8a3421',-.72,L+.62,.09,D*2+.57);
   for(let j=0;j<10;j++)box(j%2?'#ebc485':'#ffedba',-.648+j*.064,L+.025*(j%3),.065,D*2+.039*(j%3));
-  for(let i=0;i<ZONES.length;i++){
+  for(let i=first;i<ZONES.length;i++){
     const X=way(i)-STEP/2;
     box('#8c5928',.019,.046,.027,D*2,0,X);
     box('#ffeeae',.021,.022,.023,D*2,0,X+.047);
@@ -204,7 +221,7 @@ function binding(){
     box('#af2418',.042,.68,.026,1.04,D-.48,way(i)+2.12);
     box('#c42f19',-.46,.68,1.0,.048,D+.053,way(i)+2.12);
     box('#eda94d',-.76,.68,.064,.051,D+.06,way(i)+2.12);
-    if(i>0){
+    if(i>first){
       for(const z of [-8.5,-7.8,6.94,7.58,8.25]){
         box('#6e381e',.032,.085,.024,.08,z,X-.17);
         box('#6e381e',.032,.085,.024,.08,z,X+.17);
@@ -227,13 +244,13 @@ function binding(){
 
 // 落叶和炊烟共用一次绘制。按世界位置摆放，移动镜头不牵动纸片。
 function air(){
-  const geo=new THREE.BufferGeometry(),count=72;
+  const geo=new THREE.BufferGeometry(),count=144;
   const xyz=new THREE.BufferAttribute(new Float32Array(count*3),3);
   const tones=new THREE.BufferAttribute(new Float32Array(count*3),3);
   geo.setAttribute('position',xyz);geo.setAttribute('color',tones);
   const r=rng(319),seeds=[];
   for(let j=0;j<count;j++){
-    const f=new THREE.Color(j<30?'#fff5d8':j>=54?'#ffdf76':j%2?'#ea7324':'#f7ba44');
+    const f=new THREE.Color(j>=72?'#ddf8ff':j<30?'#fff5d8':j>=54?'#ffdf76':j%2?'#ea7324':'#f7ba44');
     tones.setXYZ(j,f.r,f.g,f.b);seeds.push(r()*TAU);
   }
   const material=new THREE.ShaderMaterial({
@@ -244,21 +261,23 @@ function air(){
         tint=color;mist=step(.53,color.b);
         glint=step(.64,color.g)*(1.-mist);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-        gl_PointSize=unit*(.13+mist*max(0.,position.y-2.9)*.23+.18*glint);
+        gl_PointSize=unit*mix(.13+mist*max(0.,position.y-2.9)*.23+.18*glint,.14+.05*sin(position.x*6.),step(.94,tint.b));
       }`,
     fragmentShader:`varying vec3 tint; varying float mist,glint;
       void main(){
         vec2 uv=gl_PointCoord*2.-1.;
         float d=mix(length(vec2(uv.x+uv.y,uv.x-uv.y)*vec2(.78,1.7)),length(uv),mist);
         d=mix(d,abs(uv.x)+abs(uv.y)+5.*abs(uv.x*uv.y),glint);
-        gl_FragColor=vec4(tint+.53*glint*(1.-smoothstep(0.,.8,d)),(1.-smoothstep(.33,1.,d))*(.95-.64*mist));
+        gl_FragColor=vec4(tint+.53*glint*(1.-smoothstep(0.,.8,d)),(1.-smoothstep(.33,1.,d))*(.95-.64*mist+.57*step(.94,tint.b)));
         #include <colorspace_fragment>
       }`
   });
   const points=new THREE.Points(geo,material);points.frustumCulled=false;
   return {points,material,update(t,scale,open){
     material.uniforms.unit.value=scale;
-    for(let j=0;j<count;j++){
+    const n=open<-.68?count:72;
+    geo.setDrawRange(0,n);
+    for(let j=0;j<n;j++){
       const a=seeds[j];
       if(j<30){
         const u=(t*.39+j/3)%1;
@@ -267,6 +286,9 @@ function air(){
       }else if(j<54){
         const u=(t*.15+a)%1;
         xyz.setXYZ(j,(j-30)*LAST/24+sin(t*1.3+a)*.6,.13+3.65*(1-u),sin(a*11)*5+cos(a+t));
+      }else if(j>=72){
+        const u=(t*.148+a)%1;
+        xyz.setXYZ(j,-STEP+sin(a)*3.63+.35*cos(t*1.52+a),.23+4.47*(1-u),cos(a*9)*7.6+sin(t+a));
       }else{
         // 金屑沿装订线散开，掉头时沿原路径回落。
         const hinge=Math.floor(open),lift=sin(PI*(open-hinge));
@@ -324,17 +346,22 @@ export class BookScene {
       light:mat(tex,{vertexColors:true,transparent:true,depthWrite:false,opacity:.59,blending:THREE.AdditiveBlending})
     };
     this.pages=new Map();this.elapsed=0;this.step=0;
+    this.first=m.story?-1:0;
     this.open=m.firstPage?0:m.previewForest?1:m.current;
     this.lift=0;this.fast=0;
     this.shadow=leafShadow(STEP,D);
     this.scene.add(this.shadow.mesh);
     const arrival=way(this.open);
-    this.actor=traveller();this.actor.g.position.set(arrival,.071,m.firstPage||this.open ? .84 : 3.16);
+    // 无图集的开发者自检包仍可用几何纸偶测试输入。
+    const legacy=window.__PT_MOBILE__&&!window.__PT_LANTERN__;
+    this.cast=legacy?null:bookCast(this.scene,uv,this.mats.light);
+    this.actor=legacy?traveller():{g:new THREE.Group()};
+    this.actor.g.position.set(arrival,.071,m.firstPage||this.open ? .84 : 3.16);
     this.air=air();this.scene.add(this.air.points);
-    this.camX=arrival;this.camZ=.2;this.yaw=-.19;
+    this.camX=arrival;this.camZ=.2;this.yaw=.46;
     this.floorRay=new THREE.Raycaster();this.floorPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
     this.point=new THREE.Vector3();this.screen=new THREE.Vector2();
-    this.scene.add(binding(),this.actor.g,new THREE.HemisphereLight('#fff2db','#f2b477',2.12));
+    this.scene.add(binding(this.first),this.actor.g,new THREE.HemisphereLight('#fff2db','#f2b477',2.12));
     const sun=new THREE.DirectionalLight('#fff1d9',2.1);sun.position.set(-5,9,4);this.scene.add(sun);
     const feet=new Cards(uv);
     feet.flat('shade',0,0,0,1.4,.86,'#351705');
@@ -359,10 +386,16 @@ export class BookScene {
   view(){
     const intro=this.m.reduced?0:Math.pow(Math.max(0,1-this.elapsed/1.12),2);
     const cam=this.camera,pitch=.863+intro*.12+this.lift*.09;
-    const dist=this.height*(1+.2*intro+.075*this.lift)/(2*Math.tan(cam.fov*PI/360));
-    const x=clamp(this.camX,Math.min(8,Math.max(0,this.width*.39-3.95)),LAST-Math.min(8,Math.max(0,this.width*.39-3.95)));
-    cam.position.set(x+.063*dist,.45+dist*sin(pitch),this.camZ+dist*cos(pitch));
-    cam.lookAt(x,.45,this.camZ);cam.updateMatrixWorld();
+    // 雪山高出纸屋。短屏和微信胶囊下留出月轮的位置，平滑跟随走位，不改变纸页曲面。
+    const summit=clamp(-this.camX/STEP,0,1);
+    const top=(window.__PT_TOP__||0)+50;
+    const room=clamp(9.4-this.height*(.5-top/window.innerHeight),0,5.1)*summit;
+    const aimZ=this.camZ-room*.8;
+    const dist=(this.height+room*.92)*(1+.2*intro+.075*this.lift)/(2*Math.tan(cam.fov*PI/360));
+    const edge=Math.min(8,Math.max(0,this.width*.39-3.95));
+    const x=clamp(this.camX,way(this.first)+edge,LAST-edge);
+    cam.position.set(x+.063*dist,.45+dist*sin(pitch),aimZ+dist*cos(pitch));
+    cam.lookAt(x,.45,aimZ);cam.updateMatrixWorld();
   }
   go(i){
     this.goal={x:way(i),z:.28};this.m.destination=i;
@@ -372,16 +405,16 @@ export class BookScene {
     this.floorRay.setFromCamera(s,this.camera);
     const hit=this.floorRay.ray.intersectPlane(this.floorPlane,this.point);
     if(!hit)return;
-    const i=clamp(Math.round(hit.x/STEP),0,ZONES.length-1);
+    const i=clamp(Math.round(hit.x/STEP),this.first,ZONES.length-1);
     if((i!==this.m.index&&Math.abs(hit.z)<D&&Math.abs(hit.x-way(i))<STEP/2)||
        (hit.z<0&&Math.abs(hit.x-way(i))<2.45)){this.go(i);return;}
     this.m.destination=null;
-    this.goal={x:clamp(hit.x,-3.3,LAST+3.3),z:clamp(hit.z,-1.04,3.98)};
+    this.goal={x:clamp(hit.x,way(this.first)-3.3,LAST+3.3),z:clamp(hit.z,-1.04,3.98)};
   }
   stop(){this.goal=null;this.m.destination=null;}
   // 横向移动牵住纸角，松手后靠向脚下那一折。中途掉头可直接沿原弧线翻回。
   flip(x,dx,dt,index){
-    const q=clamp(x/STEP,0,ZONES.length-1),base=Math.floor(q);
+    const q=clamp(x/STEP,this.first,ZONES.length-1),base=Math.floor(q);
     const target=base+clamp((q-base-.18)/.64,0,1);
     const prev=this.open,limit=Math.max(dt*1.84,Math.abs(dx)/(.64*STEP));
     const goal=!dx?index:(target-prev)*dx<0?prev:target;
@@ -413,14 +446,14 @@ export class BookScene {
     }
     const x=p.x,z=p.z;
     if(amount>.03){
-      p.x=clamp(p.x+mx/amount*speed*dt,-3.32,LAST+3.32);
+      p.x=clamp(p.x+mx/amount*speed*dt,way(this.first)-3.32,LAST+3.32);
       p.z=clamp(p.z+mz/amount*speed*dt,-1.04,3.98);
       this.yaw=angleDamp(this.yaw,Math.atan2(mx,mz),18,dt);
     }
     const moved=Math.hypot(x-p.x,z-p.z);
     this.step+=Math.min(moved*3.15,21*dt);
-    hero.rotation.y=this.yaw;this.actor.pose(this.elapsed,moved>.001,this.step);
-    const i=Math.max(0,Math.min(Math.round(p.x/STEP),ZONES.length-1));
+    if(!this.cast){hero.rotation.y=this.yaw;this.actor.pose(this.elapsed,moved>.001,this.step);}
+    const i=clamp(Math.round(p.x/STEP),this.first,ZONES.length-1);
     const {left,t}=this.flip(p.x,p.x-x,dt,i);
     this.footprint.position.set(p.x,.071,p.z);
     this.footprint.scale.setScalar(1-.28*this.lift);
@@ -431,10 +464,10 @@ export class BookScene {
     this.camX=damp(this.camX,p.x,speed>9?16:10,dt);
     this.camZ=damp(this.camZ,p.z*.48-.23,8,dt);this.view();
     const count=Math.min(4,Math.max(1,Math.ceil(this.width*.62/STEP)));
-    for(let j=Math.max(0,i-count);j<=Math.min(i+count,ZONES.length-1);j++){
+    for(let j=Math.max(this.first,i-count);j<=Math.min(i+count,ZONES.length-1);j++){
       let page=this.pages.get(j);
       if(!page){
-        page=village(j,this.uv,this.mats,this.m.restored>j);
+        page=village(j,this.uv,this.mats,this.m.restored>j,!this.cast);
         page.leaf=coverLeaf(j,this.mats.card.map,this.uv,this.low,STEP,D);
         page.group.add(page.leaf.mesh);
         this.pages.set(j,page);this.scene.add(page.group);
@@ -453,6 +486,7 @@ export class BookScene {
         page.last=k;
       }
     }
+    this.cast?.pose(p,model.reduced?0:this.elapsed,this.step,moved>.001,this.yaw,i,this.pages.get(i).last,way(i));
     if(t>0)turnLeaf(this.pages.get(left).leaf,this.pages.get(left+1).leaf,t);
     for(const [j,page] of this.pages)if(Math.abs(j-i)>count+1){
       this.scene.remove(page.group);page.leaf.dispose();this.free(page.group);this.pages.delete(j);
@@ -471,6 +505,7 @@ export class BookScene {
     for(const g of geo)g.dispose();
   }
   dispose(){
+    this.cast?.dispose();
     this.free(this.scene);this.free(this.fx.scene);
     for(const page of this.pages.values())page.leaf.dispose();
     this.shadow.mesh.material.dispose();

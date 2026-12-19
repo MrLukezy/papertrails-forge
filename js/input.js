@@ -117,6 +117,7 @@ export function bindInput(g) {
   for(const id of ['fold-btn','interrupt'])if($(id))bindSkill(id,()=>g.folds.press(id==='interrupt'));
   $('pause-btn').addEventListener('click', () => g.togglePause());
   $('resume-btn').addEventListener('click', () => g.togglePause());
+  $('return-book').addEventListener('click', () => {if(g.state==='pause')g.returnToBook();});
   $('music-btn').addEventListener('click', () => {
     g.toggleMusic();
     $('music-btn').textContent = g.musicOn ? '关闭音乐' : '开启音乐';
@@ -148,6 +149,7 @@ export function bindInput(g) {
   $('ad-supply').addEventListener('click',()=>g.rescuePack());
   $('halve-revive').addEventListener('click', () => g.revive(false));
   $('reroll-ad').addEventListener('click', () => g.rerollUpgradeAd());
+  $('blessing-bonus').addEventListener('click',()=>g.story?.watchBlessing('blessing'));
 }
 
 export function toggleMap(g, on) {

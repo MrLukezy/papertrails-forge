@@ -1,6 +1,6 @@
 // 只维护两个标记之间的表格，战术意图和编排理由保留人工编辑。
 import {readFileSync,writeFileSync} from 'node:fs';
-import {species} from '../js/lantern-enemies.js';
+import {species,wildRanks} from '../js/lantern-enemies.js';
 import {tideAttacks} from '../js/lantern-tide.js';
 
 const file=new URL('../docs/小怪战斗设计.md',import.meta.url);
@@ -36,6 +36,9 @@ const output=[
   '### 序章群体调度',
   table([...roles,'最早起手','起手距离','前摇','同类间隔','特殊参数'],tide.map(([k,s])=>[
     ...identity(k,s),s.first,s.min+'–'+s.max,s.wind,s.interval,notes(s,[...shared,'first','min','max','interval'])])),
+  '### 第一册正篇野怪等级',
+  table(['战斗等级','基础生命倍率','普攻伤害','特色技能伤害','花印伤害'],
+    wildRanks.map((s,i)=>[i+1,s.health+'%',1,s.skill,s.burst||'—'])),
   '### 第一册招式',
   table([...roles,'基础体型','特殊参数'],wild.map(([k,s])=>[...identity(k,s),s.base,
     notes(s,[...shared,'base','speed','reach','radius','travel','recover','cooldown'])])),

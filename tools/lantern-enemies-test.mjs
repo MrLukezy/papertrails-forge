@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {build} from 'esbuild';
-import {species} from '../js/lantern-enemies.js';
+import {species,rankWild,wildRanks} from '../js/lantern-enemies.js';
 import {Motion} from '../js/lantern-motion.js';
 import {makeLand} from '../js/lantern-land.js';
 import {impact} from '../js/impact.js';
@@ -59,8 +59,13 @@ function near(actual,expected){
   assert.ok(Math.abs(actual-expected)<1e-6,actual+' ≠ '+expected);
 }
 
-function attack(skin,fps,dodge){
+function attack(skin,fps,dodge,level){
   const {s,e,p,g,b,hits,dt,wind,until}=encounter(skin,fps);
+  if(level){
+    rankWild(b,e,level);
+    b.nextBloom=99; // 单独验证此等级的原有技能，另测花印。
+  }
+  const damage=level?wildRanks[level-1].skill:1;
   const plan=wind();
   if(dodge)p.x=skin==='silk'?s.radius+1:2.5;
   duration(until(()=>e.state!=='wind'),s.wind,dt);
@@ -85,6 +90,7 @@ function attack(skin,fps,dodge){
   assert.equal(g.bullets.inks.length,skin==='lotus'?1:0);
   if(skin==='lotus'){
     const ink=g.bullets.inks[0];
+    assert.equal(ink.dmg,damage);
     near(ink.vz,-s.bulletSpeed);near(ink.life,s.reach/s.bulletSpeed);
     // 独立推进实弹至过期，测量轨迹与玩家的最近距离。
     let closest=Infinity;
@@ -113,13 +119,68 @@ function attack(skin,fps,dodge){
     }
     assert.equal(b.pools.length,0);
     assert.equal(hits.length>0,!dodge);
+    assert.ok(hits.every(hit=>hit.n===damage));
   }else{
     assert.equal(hits.length,dodge?0:skin==='crow'?2:1);
-    for(const hit of hits)assert.deepEqual(hit,{n:1,source:s.name});
+    for(const hit of hits)assert.deepEqual(hit,{n:damage,source:s.name});
   }
   duration(until(()=>e.state==='chase'),s.recover,dt);
   assert.equal(e.cool,s.cooldown);
   assert.equal(e.plan,null);
+}
+
+function ranked(skin,fps){
+  const ranged=['silk','lotus','pot'].includes(skin);
+  for(const dodge of [true,false]){
+    const {s,e,p,g,b,hits,tick,until}=encounter(skin,fps);
+    rankWild(b,e,4);
+    e.motion.enter('recover');e.motion.age=s.recover;
+    p.z=ranged?0:2;
+    tick();until(()=>e.plan);
+    assert.equal(e.plan.move,ranged?'pellet':'jab');
+    assert.equal(e.plan.objective,undefined);
+    const a=e.plan;
+    if(dodge)p.x=2;
+    until(()=>e.state==='spit');
+    if(ranged){
+      const [ink]=g.bullets.inks;
+      assert.equal(ink.dmg,1);
+      near(ink.vx,4.8*(a.tx-a.x)/5.2);
+      near(ink.vz,4.8*(a.tz-a.z)/5.2);
+    }else assert.deepEqual(hits,dodge?[]:[{n:1,source:s.name+'轻击'}]);
+    assert.equal(e.basicReady,false);
+  }
+  for(const level of [5,6,7,8]){
+    for(const dodge of [false,true]){
+      const {e,p,b,hits,tick,until}=encounter(skin,fps);
+      e.meadowElite=skin==='cap'&&level===6;
+      rankWild(b,e,level);tick();
+      assert.equal(e.plan.move,'bloom');
+      const {points,radius}=e.plan;
+      const crown=level>6||e.meadowElite;
+      assert.equal(points.length,crown?5:['wheat','cap','silk'].includes(skin)?4:3);
+      const first=points[1];
+      const angle=Math.atan2(first.x,first.z)+(dodge?Math.PI/(points.length-1):0);
+      p.x=2.64*Math.sin(angle);p.z=2.64*Math.cos(angle);
+      assert.equal(points.some(o=>Math.hypot(p.x-o.x,p.z-o.z)<=radius),!dodge);
+      until(()=>e.state==='spit');
+      assert.deepEqual(hits,dodge?[]:[{n:wildRanks[level-1].burst,source:'墨花落印'}]);
+      assert.ok(e.bloomAt>b.t&&b.nextBloom>b.t);
+    }
+  }
+}
+
+function progression(){
+  const {b,e}=encounter('cap',60);
+  for(const [page,leg,rank] of [[1,2,1],[2,0,1],[2,1,2],[2,2,3],[4,0,3],[5,0,4],[6,1,5],[8,1,6],[9,2,7],[10,2,8]]){
+    b.page=page;b.leg=leg;e.maxHp=100;
+    rankWild(b,e);
+    assert.deepEqual([e.wildRank,e.hp],[rank,wildRanks[rank-1].health]);
+  }
+  for(const excluded of [{page:0},{land:{gmLegs:[]}},{g:{gm:{}}},{regions:{current:{}}}]){
+    const foe={maxHp:11};
+    rankWild({...b,...excluded},foe);assert.deepEqual(foe,{maxHp:11});
+  }
 }
 
 function interrupt(skin,fps){
@@ -255,12 +316,14 @@ function chasePastHouse(fps){
   }
 }
 assert.equal(Object.keys(species).length,9);
+progression();
 for(const fps of [20,30,60]){
   for(const skin of Object.keys(species)){
     try{
       attack(skin,fps,false);attack(skin,fps,true);interrupt(skin,fps);
+      attack(skin,fps,false,4);attack(skin,fps,false,8);ranked(skin,fps);
     }catch(err){err.message=skin+' '+fps+'fps '+err.message;throw err;}
   }
   protect(fps);counters(fps);chasePastHouse(fps);
-  console.log('Nine enemy attacks, counters and objectives PASS @ '+fps+' fps');
+  console.log('Nine monster skills, basic attacks, levels, seals, counters and objectives PASS @ '+fps+' fps');
 }

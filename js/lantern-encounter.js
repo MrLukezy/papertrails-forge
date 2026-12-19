@@ -119,6 +119,6 @@ export function inbound(b,e,dt){
   e.y=flying?.68+.14*Math.sin(e.age*8):e.skin==='cap'?.36*Math.abs(Math.sin(e.age*7)):0;
   b.clamp(e);
   e.group.position.set(e.x,e.y,e.z);
-  e.group.scale.setScalar((e.elite?1.35:1)*Math.min(1,e.age*4));
+  e.group.scale.setScalar((e.meadowElite?1.68:e.elite?1.35:1)*Math.min(1,e.age*4));
   return true;
 }

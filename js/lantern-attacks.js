@@ -1,13 +1,54 @@
-import {species,objective} from './lantern-enemies.js';
+import {species,objective,wildRanks} from './lantern-enemies.js';
 
 const {hypot,sin,cos,min,max,PI}=Math;
 const dist=(a,b)=>hypot(a.x-b.x,a.z-b.z);
 const flight=e=>species[e.skin].base==='moth';
 
+// 以本次锁点为中心。直冲类把副印排在前后，远射类封两翼，近战类排成花冠。
+// 每次只在同一拍落印一次，印间留出可穿过的缝隙。
+function blossom(e,b){
+  const p=b.g.player,elite=e.meadowElite;
+  const points=[{x:p.x,z:p.z}];
+  const crown=elite||e.wildRank>=7;
+  const fan=['pot','lotus','crow'].includes(e.skin);
+  const count=crown?4:['wheat','cap','silk'].includes(e.skin)?3:2;
+  const start=Math.atan2(e.x-p.x,e.z-p.z)+(fan?PI/2:0);
+  for(let i=0;i<count;i++){
+    const angle=start+i*2*PI/count;
+    const x=p.x+sin(angle)*2.64,z=p.z+cos(angle)*2.64;
+    if(!b.land.safe(x,z)&&!b.land.water(x,z))points.push({x,z});
+  }
+  e.plan={move:'bloom',x:e.x,z:e.z,tx:p.x,tz:p.z,points,
+    radius:crown?1.07:.96,wind:crown?1.12:.94,damage:wildRanks[e.wildRank-1].burst,
+    answer:'离开花印，穿过空隙'};
+  e.knock=0;e.motion.enter('wind');
+  e.bloomAt=b.g.time+(elite?4.8:7.6);
+  b.nextBloom=b.g.time+3.2;
+}
+
+// 特色招式收招后，趁冷却补一次普通攻击。敌人追不上时不等，照常施放下一招。
+function basic(e,b){
+  const p=b.g.player,ranged=['lotus','pot','silk'].includes(e.skin);
+  if(dist(e,p)>(ranged?5.2:1.62))return false;
+  const plan=e.plan={move:ranged?'pellet':'jab',x:e.x,z:e.z,tx:p.x,tz:p.z,
+    radius:ranged?.64:.84,wind:ranged?.42:.36,answer:ranged?'横移躲开墨珠':'避开小红圈'};
+  if(ranged){
+    const d=dist(e,p)||1;
+    const dx=(p.x-e.x)/d,dz=(p.z-e.z)/d;
+    for(let i=1;i<=26;i++){
+      const x=e.x+dx*i*.2,z=e.z+dz*i*.2;
+      if(b.land.safe(x,z)||b.land.water(x,z))break;
+      plan.tx=x;plan.tz=z;
+    }
+  }
+  e.knock=0;e.motion.enter('wind');e.basicReady=false;
+  return true;
+}
+
 // 把本次锁定的起点、方向、判定宽度和结束位置一起交给动作与地面预警。
 function lock(e,b,target,dt,back=false){
   const k=e.skin,s=species[k],p=b.g.player;
-  const a=e.plan={x:e.x,z:e.z,tx:target.x,tz:target.z,back,
+  const a=e.plan={x:e.x,z:e.z,tx:target.x,tz:target.z,back,damage:wildRanks[e.wildRank-1]?.skill??1,
     radius:s.radius,wind:back?s.returnWind:s.wind,objective:!back&&target!==p?target:null};
   if(k==='pot'&&p.moving&&dt>0){
     const vx=p.x-p.prevX,vz=p.z-p.prevZ;
@@ -57,22 +98,38 @@ export function hitObjective(b,target,loss){
 function release(e,b,s){
   const {g}=b,a=e.plan;
   b.stage.ink.hit(e.x,e.z);
-  if(e.skin==='lotus'){
+  if(a.move==='bloom'){
+    let hit=false;
+    for(const o of a.points){
+      g.fx.wave(o.x,o.z,a.radius,e.meadowElite?0xffba31:0xf54265);
+      b.stage.ink.hit(o.x,o.z);
+      g.sparks?.burst(o.x,o.z,0xffcc52,e.meadowElite?6:3);
+      if(dist(o,g.player)<=a.radius)hit=true;
+    }
+    if(hit)g.hurtPlayer(a.damage,'墨花落印');
+    g.sfx('ring');recover(e,'spit');
+  }else if(a.move==='jab'){
+    g.fx.wave(a.tx,a.tz,a.radius,0xff7331);
+    if(hypot(g.player.x-a.tx,g.player.z-a.tz)<=a.radius)g.hurtPlayer(1,s.name+'轻击');
+    g.sfx('swing');recover(e,'spit');
+  }else if(a.move==='pellet'||e.skin==='lotus'){
     const d=hypot(a.tx-a.x,a.tz-a.z);
     if(d>.1){
-      const ink=g.bullets.fireInk(a.x,.74,a.z,(a.tx-a.x)/d,(a.tz-a.z)/d,s.bulletSpeed);
-      if(ink)ink.life=d/s.bulletSpeed;
+      const speed=a.move?4.8:s.bulletSpeed;
+      const ink=g.bullets.fireInk(a.x,.74,a.z,(a.tx-a.x)/d,(a.tz-a.z)/d,speed,a.damage??1);
+      if(ink)ink.life=d/speed;
     }
     g.sfx('spit');recover(e,'spit');
   }else if(e.skin==='pot'){
-    b.pool(a.tx,a.tz,s.radius,s.travel,'lob',{fromX:a.x,fromZ:a.z,linger:s.linger});
+    b.pool(a.tx,a.tz,s.radius,s.travel,'lob',{fromX:a.x,fromZ:a.z,linger:s.linger,damage:a.damage});
     g.sfx('spit');recover(e,'spit');
   }else if(e.skin==='silk'){
-    b.pool(a.x,a.z,s.radius,s.travel,'moon',{band:s.band,objective:a.objective,loss:s.structure});
+    b.pool(a.x,a.z,s.radius,s.travel,'moon',{band:s.band,objective:a.objective,loss:s.structure,damage:a.damage});
     g.sfx('ring');recover(e,'spit');
   }else{
     e.motion.enter('dash');g.sfx('swing');
   }
+  e.quickRecovery=!!a.move;
 }
 
 // 扫过本帧线段，低帧率时也能截住扑灯蜓。一次冲锋只结算一次。
@@ -93,7 +150,7 @@ function travel(e,b,s){
     a.spots??=0;
     while(a.spots<Math.floor(u*s.stains)){
       const v=++a.spots/s.stains;
-      b.pool(a.x+(a.tx-a.x)*v,a.z+(a.tz-a.z)*v,s.radius,s.linger,'ink');
+      b.pool(a.x+(a.tx-a.x)*v,a.z+(a.tz-a.z)*v,s.radius,s.linger,'ink',{damage:a.damage});
     }
   }
   if(k==='reed'||k==='beetle'||k==='crow'){
@@ -102,7 +159,7 @@ function travel(e,b,s){
       if(k==='reed'&&a.objective){
         stagger(e,s.intercept);b.g.fx.wave(p.x,p.z,1.12,0x6bffec);b.g.sfx('ward');return;
       }
-      b.g.hurtPlayer(1,s.name);
+      b.g.hurtPlayer(a.damage,s.name);
     }
     if(a.objective&&crosses(x,z,e,a.objective,s.radius)){
       hitObjective(b,a.objective,s.structure);a.objective=null;
@@ -111,9 +168,9 @@ function travel(e,b,s){
   if(t<1)return;
   if(k==='cap'){
     b.g.fx.wave(a.tx,a.tz,a.radius,0xff9241);
-    if(hypot(p.x-a.tx,p.z-a.tz)<=a.radius)b.g.hurtPlayer(1,s.name);
+    if(hypot(p.x-a.tx,p.z-a.tz)<=a.radius)b.g.hurtPlayer(a.damage,s.name);
   }else if(k==='wheat'){
-    b.pool(a.tx,a.tz,a.radius,s.fuse,'burst');
+    b.pool(a.tx,a.tz,a.radius,s.fuse,'burst',{damage:a.damage});
   }else if(k==='crow'&&!a.back){
     lock(e,b,a,0,true);return;
   }
@@ -131,9 +188,21 @@ function seek(e,b,s,dt,frameDt){
   const dx=target.x-e.x,dz=target.z-e.z,d=hypot(dx,dz)||.01;
   const ux=dx/d,uz=dz/d,sign=e.id%2?1:-1;
   // 一般蓄力错开起拍，折返另有独立的回扑预告。屏外小怪必须先飞入视野。
-  if(e.inView&&d<=s.reach&&e.cool<=0&&b.t>=(b.nextWind||0)){
-    // 敌方减速只影响自身动作，预测玩家速度用真实帧长。
-    lock(e,b,target,frameDt);b.nextWind=b.t+.19;return;
+  if(e.inView&&b.t>=(b.nextWind||0)){
+    // 让月轮先越过最远判定半径，避免同时用墨珠封死同一只怪的反制窗口。
+    const pause=k==='silk'?s.travel-s.recover+.15:.15;
+    if(e.basicReady&&e.cool>0&&e.cool<=s.cooldown-pause&&basic(e,b)){
+      b.nextWind=b.t+.19;return;
+    }
+    if(e.cool<=0&&e.wildRank>=5&&b.g.time>=(e.bloomAt||0)&&b.g.time>=(b.nextBloom||0)&&
+      dist(e,p)<=5.35&&(target===p||e.meadowElite||e.hasCast)){
+      blossom(e,b);b.nextWind=b.t+.33;return;
+    }
+    if(d<=s.reach&&e.cool<=0){
+      // 敌方减速只影响自身动作，预测玩家速度用真实帧长。
+      e.hasCast=true;e.basicReady=false;
+      lock(e,b,target,frameDt);b.nextWind=b.t+.19;return;
+    }
   }
   let forward=s.speed,side=0;
   if(k==='lotus'||k==='pot'){
@@ -172,17 +241,23 @@ export function wildStep(e,dt,b){
   }else if(m.name==='emerge'&&m.age<.28){
     e.y=.31*sin(m.age*PI/.28);
   }else if(m.name==='wind'){
-    if(k==='lotus'&&dist(e,p)<s.interrupt){
+    if(k==='lotus'&&!e.plan.move&&dist(e,p)<s.interrupt){
       stagger(e,s.stagger);g.fx.wave(e.x,e.z,s.interrupt,0x83ffde);g.sfx('break');
     }else if(m.age>=e.plan.wind)release(e,b,s);
   }else if(m.name==='dash')travel(e,b,s);
   else if(m.name==='recover'||m.name==='spit'){
     e.y=max(0,e.y-step*3);
-    if(m.age>=s.recover){m.enter('chase');e.cool=s.cooldown;}
+    if(m.age>=(e.quickRecovery?.26:s.recover)){
+      m.enter('chase');
+      e.basicReady=!!e.wildRank&&!e.quickRecovery;
+      if(!e.quickRecovery)e.cool=s.cooldown;
+      else e.cool=max(e.cool,.25);
+      e.quickRecovery=false;
+    }
   }else seek(e,b,s,step,dt);
   e.wind=+(m.name==='wind');e.swoop=m.name==='dash'?.2:0;e.state=m.name;
   b.clamp(e);
   e.group.position.set(e.x,e.y,e.z);
-  e.group.scale.setScalar((e.elite?1.35:1)*min(1,e.age*4));
-  if(e.hp<e.maxHp&&!e.hidden)g.bars.push(e.x,e.y+1.29,e.z,.81,e.hp/e.maxHp,g.camera.quaternion);
+  e.group.scale.setScalar((e.meadowElite?1.68:e.elite?1.35:1)*min(1,e.age*4));
+  if(e.hp<e.maxHp&&!e.hidden&&!e.meadowElite)g.bars.push(e.x,e.y+1.29,e.z,.81,e.hp/e.maxHp,g.camera.quaternion);
 }

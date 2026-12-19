@@ -4,10 +4,19 @@ import {makeLand} from '../js/lantern-land.js';
 import {Motion} from '../js/lantern-motion.js';
 
 const routes=new Set();
+let distance=0,repeated=0,visits=0;
 const signature=land=>JSON.stringify(land.paths.map(path=>path.map(({x,z})=>[x,z])));
 for(let seed=1;seed<=120;seed++){
  const l=makeLand(seed,1),p={...l.home};
  routes.add(signature(l));
+ // 对照玩家实际经过的正篇主路，不把可选的回村休整和主动折返算入主线。
+ const used=new Set([l.home]);
+ for(const path of [l.paths[0],l.woodland,...l.paths.slice(3,30)])for(let i=1;i<path.length;i++){
+   const prev=path[i-1],node=path[i];
+   distance+=Math.hypot(node.x-prev.x,node.z-prev.z);
+   if(used.has(node))repeated++;
+   visits++;used.add(node);
+ }
  assert.ok(!l.safe(l.home.x,l.home.z)&&!l.safe(l.gate.x,l.gate.z),'outdoor spawn and clue');
  assert.ok(l.inTown(l.cottage.x,l.cottage.z)&&l.inTown(l.master.x,l.master.z),'family home and teacher inside the village');
  assert.equal(l.master,l.field);
@@ -133,6 +142,8 @@ for(let seed=1;seed<=120;seed++){
 }
 }
 assert.equal(routes.size,120);
+assert.ok(repeated/visits<.01&&distance/routes.size<810,'main route backtracks or exceeds length budget');
+console.log('120 main routes · mean steps',Math.round(distance/routes.size),'reused road nodes',repeated,'of',visits);
 // 原地图之外的树干跨越碰撞网格边界时，两侧都要生效。
 const field=makeLand(14567,1);
 field.trees.push({x:128.1,z:-95.9},{x:-128.1,z:95.9});

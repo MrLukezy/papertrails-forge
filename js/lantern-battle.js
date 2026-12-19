@@ -40,5 +40,10 @@ export function advanceBattle(b,dt){
   if(!b.warning)return;
   if(forest)b.warning.duration=1.15;
   Object.assign(b.warning,{members:group,encounter:fight,label:forest?'林间赤伞':id==='second'?'扑灯蜓':'墨怪'});
+  // 第六处遭遇的最后一队，预告与实际入场共用同一只赤伞。
+  if(id==='third'&&next===groups.length-1&&!b.g.gm&&!b.land.gmLegs&&!b.routed&&group.includes('cap')){
+    b.warning.chiefIndex=group.indexOf('cap');
+    b.warning.label='精英 · 赤伞王来袭';
+  }
   fight.next++;
 }

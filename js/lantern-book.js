@@ -2,27 +2,31 @@ import {WorldRegions} from './world-regions.js';
 import {beat,follow,settle} from './lantern-feel.js';
 import {announce,advanceWarning,inbound} from './lantern-encounter.js';
 import {updateWarnings} from './lantern-warning.js';
+import {resetGuidance,updateGuidance,learnBlessing} from './lantern-guidance.js';
 import {updateReward,special} from './lantern-trail.js';
+import {drawBlessing,selectBlessingAction} from './lantern-blessings.js';
 import {initVisits,visits,interact} from './lantern-stops.js';
 import {progress,Fox,Sparks,guideLights} from './lantern-field.js';
 import {frame} from './lantern-film.js';
 import {LanternStage} from './lantern-stage.js';
 import {NightFlight,ShadowEntrance} from './night-flight.js';
 import {ShadowDuel} from './lantern-shadow.js';
+import {StreetBeast,streetHp} from './lantern-beast.js';
 import {beginBattle,advanceBattle} from './lantern-battle.js';
+import {prepareReturnSites,rearmPatrols,revisit} from './lantern-return.js';
 import {InkTide} from './lantern-tide.js';
 import {mountainPass} from './lantern-mountain.js';
-import {mountBook,portrait,showLeaf,gauge,lineAt} from './lantern-ui.js';
+import {mountBook,portrait,showLeaf,gauge,lineAt,dialogue} from './lantern-ui.js';
 import {resetActions} from './actions.js';
 import {UPGRADES,PATHS} from './upgrades.js';
 import {itemStatLine} from './gear.js';
 
 import {P} from './geo.js';
 import {Motion} from './lantern-motion.js';
-import {species,objective} from './lantern-enemies.js';
+import {species,objective,rankWild} from './lantern-enemies.js';
 import {wildStep,hitObjective,reveal} from './lantern-attacks.js';
 import {makeLand} from './lantern-land.js';
-import {chapters as pages,cast,clues,lines,stops,foxMeeting} from './lantern-story.js';
+import {chapters as pages,cast,clues,lines,stops,foxMeeting,homecoming,trailVoices} from './lantern-story.js';
 import {routeUI,roadLine,paintMap} from './lantern-route.js';
 
 // 工具随册内书签保留。每次带出后可以偏向追击，也可以留出防护余量。
@@ -47,6 +51,7 @@ function read(){
   try{return JSON.parse(typeof wx!=='undefined'?wx.getStorageSync(checkpoint):localStorage.getItem(checkpoint))||{};}catch{return {};}
 }
 export function lanternPage(){return read().page||0;}
+export {read as lanternSave};
 function save(data){
   try{
     const value=JSON.stringify(data);
@@ -59,7 +64,8 @@ export class LanternBook {
     this.atlas=atlas;
     g.playerGroup.visible=false;
     this.g=g;
-    mountBook();routeUI(this);
+    this.records=g.gm?null:g.records;
+    mountBook(g);routeUI(this);
     $('lantern-talk').onclick=()=>this.nextLine();
     this.head=$('lantern-head');
     if(window.__PT_MOBILE__)this.head.model=this;
@@ -82,6 +88,7 @@ export class LanternBook {
     }else if(Number.isInteger(s.page)&&pages[s.page]&&s.page>0){
       this.build=s.build||{};this.xp=s.xp||0;this.gear=s.gear||{};
       this.rewards=(s.rewards||[]).filter(id=>id===0||equipment[id]);
+      if(this.rewards[0]===0)this.blessing=s.blessing;
       this.introduced=!!s.introduced;
       this.enter(s.page);
     }else this.enter(0);
@@ -103,9 +110,12 @@ export class LanternBook {
   enterLoaded(n,retry=false,joining=false,designedLand=null){
     const g=this.g,r=g.rogue,p=g.player;
     this.page=n;this.nearby=null;
+    if(n)this.records?.person('阿拾');
     this.encounter=null;this.warning=null;this.incoming=[];this.readyAt=3.4;updateWarnings(this);
     if(!joining){this.lastWords='';this.sheltered=false;}
     if(!n){this.rewards=[];this.introduced=false;}
+    this.videoHand=null;
+    if(this.rewards[0]!==0)this.blessing=null;
     $('visit').hidden=true;
     portrait(!!n);document.body.classList.toggle('journey',!!n);
     this.talk=null;this.launch=null;this.forming=false;this.tide=null;
@@ -143,7 +153,7 @@ export class LanternBook {
       h.o.removeFromParent();h.o.geometry.dispose();h.o.material.dispose();
     }
     this.completing=false;this.trials=new Set();this.pools=[];this.roam=new Set();
-    this.lesson=null;this.prize=null;this.leg=0;
+    this.lesson=null;this.prize=null;this.leg=0;this.meadowElite=null;
     this.active=false;this.working=false;this.escorting=false;
     this.t=this.count=this.repair=this.spawnT=this.ringT=this.hits=0;
     this.ending=this.fallen=0;
@@ -198,6 +208,8 @@ export class LanternBook {
       $('trail-gift').hidden=true;
       paintMap(this);
     }
+    prepareReturnSites(this);
+    resetGuidance(this);
     if(!joining)this.camera();
     if(n){
       this.checkBoundary(0);paintMap(this);
@@ -223,6 +235,7 @@ export class LanternBook {
     r.recalc();
     const st=r.stats;
     if(!this.page){st.range+=2;st.sealCd=3;st.cd=.165;st.lightRadius=6;return;}
+    if(r.taken.twinFeather){st.count+=2;st.pierce++;}
     // 纸钉由短、慢起步。装备和选牌的加成继续叠加在等级成长上。
     const mastery=Math.min(1,Math.max(0,r.level-1)/10);
     st.range=+(st.range+1.6*mastery).toFixed(2);
@@ -235,6 +248,8 @@ export class LanternBook {
     g.rogue.stage='clear';g.keys.clear();g.stick.release();
     document.body.classList.add('cutting');
     this.talk={t:0,index:0,last:lineAt(this.page,0)};
+    this.records?.person(this.page?'阿拾':'阿绫');
+    this.recordLine();
     this.forming=false;
     if(this.page){
       this.teacher.visible=false;
@@ -245,6 +260,11 @@ export class LanternBook {
       s.spirit.visible=true;
     }
     this.dialogueFrame(0);
+  }
+  recordLine(){
+    const q=this.talk;
+    const name=(q.scene||dialogue[this.page])[q.index][0].split('　')[0];
+    this.records?.person(name);
   }
   dialogueFrame(dt){
     const {g,stage:s,talk:q}=this,c=g.camera;
@@ -292,8 +312,9 @@ export class LanternBook {
     if(!q||g.state!=='play')return;
     g.sfx('paper');
     if(!q.last){
-      if(q.scene){q.index++;roadLine(q);return;}
+      if(q.scene){q.index++;roadLine(q);this.recordLine();return;}
       q.last=lineAt(this.page,++q.index);
+      this.recordLine();
       if(q.last)this.dialogueFrame(0);
       return;
     }
@@ -358,7 +379,9 @@ export class LanternBook {
     this.mapT=0;this.person=this.ally=this.speaker=null;
     this.sites=n===1?[l.home,l.gate,l.end]:[l.gate,l.field,l.end];
     this.destination=this.sites[0];
-    this.items=this.sites.slice(0,2).map((o,i)=>{
+    // 最后一盏同样在真实的防守点放灯芯，路边的灯架只是布景。
+    const guardLamp=!g.gm&&!l.gmLegs&&(this.type==='guard'||n===10);
+    this.items=this.sites.slice(0,guardLamp?3:2).map((o,i)=>{
       const key=this.type==='search'?'crate':'flame';
       if(n===1&&i===1){
         // 把红穗系到路边的纸灯上，清空路中央的拾取标记。
@@ -375,6 +398,7 @@ export class LanternBook {
       if(key==='flame'){
         mesh.scale.setScalar(.72);mesh.add(s.glow(0,.54,0,1.47,0xffc758));
       }
+      if(i===2)mesh.visible=false;
       return mesh;
     });
     if(!this.sister||!s.people.includes(this.sister)){
@@ -416,7 +440,7 @@ export class LanternBook {
     if(this.reunion)place(this.stage.fox,-side*1.45,.33);
     this.talk={t:0,index:0,scene:lines,actor,after,spots,offset:actor?side*.29:0};
     document.body.classList.add('cutting');
-    roadLine(this.talk);this.dialogueFrame(0);
+    roadLine(this.talk);this.recordLine();this.dialogueFrame(0);
   }
   leaveScene(q){
     const g=this.g;
@@ -447,6 +471,7 @@ export class LanternBook {
   }
   clearAttacks(){
     const {g,stage:s}=this;
+    this.leader?.beast?.cancel(this);
     g.shots.clear();g.bullets.clearInk();g.pools.clear();g.fx.clear();
     g.sparks.clear();g.confetti.update(2);g.hurtFlash=g.sealFlash=0;
     settle(this);
@@ -463,6 +488,10 @@ export class LanternBook {
     this.village=village;
     const town=l.inTown(p.x,p.z);
     this.teacher.visible=this.sister.visible=town;
+    if(town){
+      if(dist(p,this.teacher.position)<4)this.records?.person('师父');
+      if(dist(p,this.sister.position)<4)this.records?.person('阿笺');
+    }
     if(town!==this.inTown){
       this.inTown=town;
       this.mapT=0;
@@ -526,7 +555,8 @@ export class LanternBook {
   deploy(w){
     const {members,spots,origin,camp}=w;
     for(const [i,skin] of members.entries()){
-      const o=spots[i],e=this.spawn(species[skin].base,o.x,o.z,w.elite&&i===0);
+      const elite=i===w.chiefIndex;
+      const o=spots[i],e=this.spawn(species[skin].base,o.x,o.z,elite||w.elite&&i===0);
       e.anchor=origin;e.arriving=true;
       if(camp)e.camp=camp;
       // 初学纸钉时让每只赤伞有一次扑击机会，第一轮纸鹤可瓦解一对来敌。
@@ -535,6 +565,11 @@ export class LanternBook {
       if(w.encounter)e.encounter=w.encounter;
       e.maxHp=e.hp=Math.ceil(hp*(e.elite?1.65:1));
       e.skin=skin;e.motion=new Motion(skin);e.motion.enter('chase');e.cool=.4;
+      if(elite){
+        this.meadowElite=e;e.meadowElite=true;e.r*=1.24;
+        e.hp=e.maxHp=38;
+      }
+      if(!this.routed)rankWild(this,e,elite?6:undefined);
       if(skin==='wheat'&&this.page===5){
         e.hidden=true;e.arriving=false;e.disguise=this.stage.stand('rock',e.x,e.z,1.06,.93);
       }else this.incoming.push(e);
@@ -593,23 +628,25 @@ export class LanternBook {
     const e=this.leader=this.spawn('slime',from.x,from.z);
     e.leader=true;e.r=1.12;e.undying=!this.page;
     if(this.page){e.anchor=this.center;this.incoming.push(e);}
-    e.hp=e.maxHp=this.page?780:12240;
+    if(this.page===10&&!this.routed)e.beast=new StreetBeast(this);
+    e.hp=e.maxHp=e.beast?streetHp:this.page?780:12240;
     e.shell=6;e.exposed=0;e.plates=this.page?2:0;e.diving=false;
     this.body=this.stage.monster(!this.page);
+    if(e.beast)e.beast.mount(this.body);
     this.body.position.set(e.x,0,e.z);
     if(!this.page){
       if(this.routed)return;
       this.entrance=new ShadowEntrance(this);
       return;
     }
-    this.bossTime=this.t;this.attack=4;
+    this.bossTime=this.t;this.attack=e.beast ? .65 : 4;
     this.g.sfx('wave');
   }
   strike(e,n){
     if(this.entrance||this.cut||this.sheltered||e.resting||e.diving)return 0;
     if(e.skin==='beetle'){
       const p=this.g.player,s=species.beetle;
-      if(e.state==='wind'&&e.plan){
+      if(e.state==='wind'&&e.plan&&!e.plan.move){
         const front=(p.x-e.x)*Math.sin(e.rushAngle)+(p.z-e.z)*Math.cos(e.rushAngle);
         if(front>dist(p,e)*s.front)n*=s.guard;
       }else if(e.state==='recover')n*=s.exposed;
@@ -647,11 +684,18 @@ export class LanternBook {
         }
       }
       n*=e.exposed>this.t?1.5:.22;
+      if(e.beast?.cast&&!e.beast.index){
+        // 每相首招起手后锁住最后 1 点墨甲，强力齐射也能看到完整的预警和命中。
+        const spare=e.hp-e.maxHp*e.plates/3-1;
+        return e.beast.clip(e,n,spare)??n;
+      }
       if(e.plates){
         // 每层壳脱落时，街灯兽先退到场边蓄力，再扑向街灯。
-        const left=e.hp-e.maxHp*e.plates/3;
-        if(n>=left){
-          n=Math.max(0,left);
+        const remaining=e.hp-e.maxHp*e.plates/3;
+        const clipped=e.beast?e.beast.clip(e,n,remaining):n>=remaining?remaining:null;
+        if(clipped!==null){
+          n=Math.max(0,clipped);
+          e.beast?.cancel(this);
           e.diving=true;e.exposed=0;e.shell=6;
           this.attack=3.6;
           this.flank=at(this.center.x+(e.plates===2?-4:4),this.center.z-3);
@@ -666,7 +710,8 @@ export class LanternBook {
     const g=this.g;
     e.plan=null;
     if(!e.leader)this.stage.ink.fall(e);
-    if(e.camp&&!g.enemies.some(a=>a!==e&&!a.dead&&a.camp===e.camp))e.camp.readyAt=g.time+38;
+    if(e.camp&&!g.enemies.some(a=>a!==e&&!a.dead&&a.camp===e.camp))
+      e.camp.readyAt=g.time+(g.gm||this.land.gmLegs?38:0);
     g.kills++;g.sfx('hit');g.fx.stain(e.x,e.z);
     if(e.disguise)e.disguise.visible=false;
     g.confetti.burst(e.x,.6,e.z,10,['#fff0a4','#313454'],4);
@@ -697,13 +742,14 @@ export class LanternBook {
     if(e.leader){
       e.age+=dt;e.t+=dt;
       e.hitT=Math.max(0,e.hitT-dt);e.flashCd=Math.max(0,e.flashCd-dt);
-      this.body.material.color.set(e.hitT>0?'#ffb6a0':'#ffffff');
-      const target=this.page&&this.attack<1.3?this.center:p;
+      this.body.material.color.set(e.hitT>0?'#ffb6a0':e.beast?.color??'#ffffff');
+      if(e.beast)e.beast.reveal(this,dt);
+      const target=this.page&&!e.beast&&this.attack<1.3?this.center:p;
       if(e.diving)approach(e,this.attack>1.25?this.flank:this.center,dt*5.2);
-      else if(!this.duel&&e.exposed<this.t&&dist(e,target)>(target===p?1.18:.65))approach(e,target,dt*(target===p?(this.page&&dist(e,p)>5.6?3.85:1.38):5));
+      else if(!this.duel&&!e.beast?.motion&&e.exposed<this.t&&dist(e,target)>(target===p?1.18:.65))approach(e,target,dt*(target===p?(this.page&&dist(e,p)>5.6?3.85:1.38):5));
       this.clamp(e);
       const m=this.body.userData.motion;
-      m.tick(dt,this.duel?.motion||(e.diving?(this.attack>1.25?'retreat':'pounce'):e.exposed>this.t?'broken':this.attack<.64?'charge':this.ringT&&this.ringT<.44?'release':e.hitT?'hurt':'stalk'));
+      m.tick(dt,this.duel?.motion||e.beast?.motion||(e.diving?(this.attack>1.25?'retreat':'pounce'):e.exposed>this.t?'broken':!e.beast&&this.attack<.64?'charge':this.ringT&&this.ringT<.44?'release':e.hitT?'hurt':'stalk'));
       if(this.page)frame(this.body,this.stage.maps,'party-reel',12+(e.diving?3:m.name==='charge'?2:m.name==='release'?3:Math.floor(m.age*3)%2));
       const jump=m.name==='pounce'?Math.sin(this.attack*2.51):0;
       const bent=m.name==='broken'?.45:m.name==='charge'?-.23:m.name==='release'?.15:0;
@@ -745,10 +791,8 @@ export class LanternBook {
         return;
       }
     }
+    if(revisit(this))return;
     if(!i&&dist(p,l.home)<4)return;
-    for(const camp of l.camps){
-      if(camp.readyAt&&g.time>=camp.readyAt&&dist(camp,p)>10)camp.readyAt=0;
-    }
     const camp=l.camps.find(o=>dist(o,p)<7.5&&!o.readyAt
       &&!g.enemies.some(e=>e.camp===o&&!e.dead));
     if(camp){
@@ -767,11 +811,11 @@ export class LanternBook {
     // 自由探索时才会惊动歇脚灯旁的巡游小队，主线保留完整的教学节奏。
     const pool={4:['crow','cap'],5:['wheat','beetle'],6:['snail','lotus'],8:['reed','silk'],9:['pot','beetle'],10:['crow','silk']}[n];
     if(!pool)return;
-    const side=l.forks.findIndex((spot,j)=>!this.roam.has(j)&&!this.explored.includes(forkKey(j))&&dist(p,spot)<6);
+    const side=l.forks.findIndex((spot,j)=>!this.roam.has(j)&&(!this.explored.includes(forkKey(j))||spot.visited)&&dist(p,spot)<6);
     if(side<0)return;
     const spot=l.forks[side];
     if(spot.z*p.z<0||l.safe(spot.x,spot.z))return;
-    this.roam.add(side);
+    this.roam.add(side);spot.visited=true;
     this.pack(spot,2,pool,false,true);
     this.lesson=({4:'回身截住绕后的枫鸦',5:'当心麦穗 · 靠近会惊醒刺团',6:'绕开墨迹 · 贴近莲蛙打断吐息',8:'穿过月蛾的光环 · 别离灯太远',9:'从甲虫侧后方下手',10:'当心枫鸦回扑'})[n];
   }
@@ -798,12 +842,12 @@ export class LanternBook {
       }
       if(h.type==='lob'&&h.left<=0){
         this.stage.ink.hit(h.x,h.z);
-        this.pool(h.x,h.z,h.radius,h.linger,'ink');
+        this.pool(h.x,h.z,h.radius,h.linger,'ink',{damage:h.damage});
       }
       const hit=h.type==='ink'?d<h.radius:h.type==='moon'?Math.abs(d-k*h.radius)<=h.band:
         h.type==='burst'&&h.left<=0&&d<h.radius;
       if(h.type==='burst'&&h.left<=0)this.g.fx.wave(h.x,h.z,h.radius,0xff7833);
-      if(hit&&!this.land.safe(p.x,p.z))this.g.hurtPlayer(1,h.type==='moon'?'月轮':h.type==='burst'?'散刺':'墨迹');
+      if(hit&&!this.land.safe(p.x,p.z))this.g.hurtPlayer(h.damage||1,h.type==='moon'?'月轮':h.type==='burst'?'散刺':'墨迹');
       if(h.left<=0){
         h.o.removeFromParent();h.o.geometry.dispose();h.o.material.dispose();
         this.pools.splice(i,1);
@@ -812,7 +856,7 @@ export class LanternBook {
   }
   tick(dt){
     if(this.g.gm?.sandbox)return this.g.gm.tick(this,dt);
-    if(this.regions?.tick(dt))return;
+    if(this.regions?.tick(dt)){updateGuidance(this);return;}
     if(this.journey?.run)return this.journey.tick(this,dt);
     const g=this.g,r=g.rogue,p=g.player,s=this.stage,n=this.page;
     this.t+=dt;if(!this.sheltered)this.spawnT-=dt;
@@ -843,7 +887,7 @@ export class LanternBook {
       this.head.querySelector('p').textContent='小狐同行 · 带它回家见阿笺';
       if((this.mapT-=dt)<=0){paintMap(this);this.mapT=.14;}
       if(dist(p,this.destination)<2&&!this.collecting&&!g.roll){
-        this.scene([['阿笺','哥！我听见两串脚步声，还以为……'],['阿拾','是只小狐狸。它认得娘的灯。明早，我跟它一起去松林。'],['阿笺','那我再添一只碗。灯我照旧给你们留着。']],this.sister,()=>this.finish());
+        this.scene(homecoming,this.sister,()=>this.finish());
       }
       return;
     }
@@ -861,10 +905,14 @@ export class LanternBook {
       const l=this.land;
       this.working=false;
       this.collectForks();
+      rearmPatrols(this);
+      if(!g.gm&&!l.gmLegs)for(const j of this.roam)if(dist(p,l.forks[j])>10)this.roam.delete(j);
       if(this.active&&l.peaceful)this.patrol(this.center);
       if(!this.active){
         goal=this.sites[this.leg];text=clues[n][this.leg];
-        if(n!==1&&!this.leg&&this.t<5)text+=' · 跟随流萤';
+        const aside=trailVoices[n]?.[Math.floor(this.t/3.2)];
+        if(aside&&!this.leg&&!this.sheltered&&!g.gm&&!l.gmLegs)text=aside;
+        else if(n!==1&&!this.leg&&this.t<5)text+=' · 跟随流萤';
         this.patrol(goal);alive=g.enemies.filter(e=>!e.dead).length;
         if(!alive&&!this.warning)this.lesson=null;
         // 路标不能在交战中抢走镜头。回到村界后，撤退中的怪不阻塞对白。
@@ -876,7 +924,7 @@ export class LanternBook {
           const focus=hostiles.find(e=>e.plan)||hostiles.find(e=>e.skin&&e.inView);
           if(focus){
             const rule=species[focus.skin];
-            text=rule.name+' · '+(focus.skin==='reed'&&!objective(this,focus)?'侧闪避开直冲':rule.answer);
+            text=rule.name+' · '+(focus.plan?.answer||(focus.skin==='reed'&&!objective(this,focus)?'侧闪避开直冲':rule.answer));
           }else text=this.lesson||'清出灯路 · '+hostiles.length+' 只';
           goal=focus||hostiles[0];
         }else if(this.encounter){
@@ -916,7 +964,9 @@ export class LanternBook {
             const stop=g.enemies.some(e=>e.skin==='reed'&&e.plan?.objective);
             const frog=g.enemies.find(e=>!e.dead&&e.skin==='lotus'&&e.inView&&!e.resting);
             if(!stop&&frog?.plan)goal=frog;
-            if(stop||frog)text='灯 '+Math.ceil(this.durability)+'% · '+(stop?'站进青线截停扑灯蜓':'莲蛙'+species.lotus.answer);
+            if(stop||frog)text='灯 '+Math.ceil(this.durability)+'% · '+(stop?'站进青线截停扑灯蜓':'莲蛙'+(frog.plan?.answer||species.lotus.answer));
+            const chief=this.meadowElite;
+            if(chief&&!chief.dead&&!stop)text='赤伞王 · '+(chief.plan?.answer||'避开落点，收伞时反击');
           }
           if(!alive&&!this.encounter&&this.count>0&&(n===2||this.repair>=3)&&this.durability>0){
             text='靠近灯座 · 交还落灯';
@@ -954,18 +1004,18 @@ export class LanternBook {
               if(dist(p,this.center)<2.3)return this.finish();
               text='走近草甸尽头的脚印';goal=this.center;
             }else{
-            goal=this.meadow[this.count];
-            text=this.count===1?'循着伏倒的麦穗走':'去草甸尽头找脚印';
-            if(dist(p,goal)<4.5)this.pack(goal,4,['beetle','wheat','crow','cap'],this.count===2);
+              goal=this.meadow[this.count];
+              text=this.count===1?'循着伏倒的麦穗走':'去草甸尽头找脚印';
+              if(dist(p,goal)<4.5)this.pack(goal,4,['beetle','wheat','crow','cap'],this.count===2);
+              else revisit(this);
             }
           }
         }else{
           if(this.leader.dead)return this.lightStreet();
-          this.fight(dt);
-          text=this.leader.diving?'街灯兽扑灯 · 快回灯圈！':(this.leader.exposed>this.t?'核心显露，追击！':'连击破壳 '+this.leader.shell)+' · 灯 '+Math.ceil(this.durability)+'%';
+          text=this.leader.beast.tick(this,dt)+' · 灯 '+Math.max(0,Math.ceil(this.durability))+'%';
         }
       }
-      if(this.warning?.visible){
+      if(this.warning?.visible&&!this.leader?.diving){
         const w=this.warning;
         text=w.label+(w.members.length>1?' ×'+w.members.length:'')+' · 留意来路';
       }
@@ -988,10 +1038,14 @@ export class LanternBook {
     if(hint.textContent!==text)hint.textContent=text;
     const meter=this.head.querySelector('meter');
     if(this.leader&&!this.leader.dead&&!this.entrance&&!this.sheltered){
-      gauge('foe-life',n?'墨壳 · 街灯兽':'夜市长影',this.leader.hp,this.leader.maxHp);
+      gauge('foe-life',this.leader.beast?.title??(n?'墨壳 · 街灯兽':'夜市长影'),this.leader.hp,this.leader.maxHp);
       bar=null;
+    }else if(this.meadowElite&&!this.meadowElite.dead&&!this.meadowElite.resting&&!this.sheltered){
+      const e=this.meadowElite;
+      gauge('foe-life','精英 · 赤伞王  Lv.'+e.wildRank,e.hp,e.maxHp);
     }else $('foe-life').hidden=true;
     meter.hidden=bar===null;meter.value=bar||0;
+    updateGuidance(this);
   }
   siphon(damage){
     if(!this.cut&&!this.entrance&&this.t>=this.drainAt&&this.g.player.hp>0&&this.g.player.hp<this.g.rogue.stats.maxHp)
@@ -1048,12 +1102,14 @@ export class LanternBook {
   }
   lightStreet(){
     const g=this.g,s=this.stage;
+    resetGuidance(this);
     this.warning=null;this.incoming.length=0;updateWarnings(this);
     this.ending=.001;this.clearAttacks();resetActions(g);
     $('foe-life').hidden=true;
     g.rogue.stage='clear';g.stick.release();g.keys.clear();
     g.enemies.length=0;g.bullets.clearInk();g.shots.clear();
     this.body.visible=false;s.dim(g,0);s.wave.visible=false;
+    if(this.items?.[2])this.items[2].visible=false;
     this.guide(null);
     const center=this.center;
     this.speaker.position.set(center.x-1.6,0,center.z);this.speaker.visible=true;
@@ -1061,6 +1117,7 @@ export class LanternBook {
     // 小满举灯看街灯复明，然后循路回家，给新来的小狐留下画面空间。
     this.pupil=s.people.find(o=>o.userData.motion.role==='child')||s.person(center.x,center.z,true);
     this.pupil.position.set(center.x+1.33,0,center.z+1.68);this.pupil.visible=true;
+    this.records?.person('小满');this.records?.person('阿远');
     $('night-caption').hidden=false;$('night-caption').textContent='阿远　“爹，往后我来修。”';
     s.spirit.visible=true;
     this.head.querySelector('p').textContent='阿远　“爹，往后我来修。”';
@@ -1122,6 +1179,7 @@ export class LanternBook {
         this.destination=this.land.cottage;this.lastWords='';
         const p=g.player;
         s.fox.visible=true;s.fox.position.set(p.x-4.3,0,p.z-1.44);
+        this.records?.person('小狐');
         this.head.querySelector('b').textContent='10 / 10　小狐同行';
         this.speaker.position.set(p.x+1.76,0,p.z-.42);
         s.fox.userData.motion.enter('listen');
@@ -1150,7 +1208,8 @@ export class LanternBook {
     showLeaf(this.g,reason,'灯火还在。已选祝福保留。',[
       [this.type==='guard'?'重试守灯':'重试本页',pages[this.page][0],()=>{
         this.enter(this.page,true);
-      }]
+      }],
+      ...(!this.g.gm?[['回到选关','保留本页书签',()=>this.g.returnToBook()]]:[])
     ]);
   }
   finish(){
@@ -1164,7 +1223,7 @@ export class LanternBook {
       this.art=true;this.seed=this.newSeed();if(!g.gm)save({art:true,page:1,seed:this.seed});
       showLeaf(g,'识灯 · 刻入家灯',pages[n][2]+'\n永久灯艺「识灯」一阶已习得。',[
         ['重读第一册','重置本册祝福',()=>{this.rewards=[];this.build={};this.gear={};this.xp=0;this.explored=[];this.elapsed=0;g.rogue.gold=0;this.introduced=false;this.enter(1);}],
-        ...(!window.__PT_MOBILE__ ? [['回到书封','',()=>location.reload()]] : [])
+        ...(!g.gm ? [['回到选关','',()=>g.returnToBook(false)]] : [])
       ]);
       return;
     }
@@ -1174,8 +1233,9 @@ export class LanternBook {
   bookmark(){
     if(this.g.gm)return;
     const {page,seed,build,xp,art,gear,explored,introduced,rewards}=this;
+    if(page)this.records?.acquired(build);
     if(!page||this.resumeAt&&page<=this.resumeAt)return;
-    save({page,seed,build,xp,art,gear,explored,introduced,rewards,
+    save({page,seed,build,xp,art,gear,explored,introduced,rewards,blessing:this.blessing,
       elapsed:this.stage.atmosphere.time,gold:this.g.rogue.gold});
   }
   bankLevels(count){
@@ -1186,24 +1246,47 @@ export class LanternBook {
     const g=this.g,n=this.rewards[0];
     if(n===undefined||g.state!=='play'||this.talk||this.ending||this.entrance||this.cut||this.fallen)return;
     g.keys.clear();g.stick.release();
-    if(!n){
-      g.offerUpgrade();
-      if(g.state!=='pick'){this.rewards.shift();this.bookmark();updateReward(this);}
-      return;
+    this.nextReward();
+  }
+  nextReward(){
+    const g=this.g;
+    while(this.rewards.length){
+      const n=this.rewards[0];
+      if(n){
+        const options=equipment[n].map((item,i)=>({name:item.name,id:'gear'+i,max:1,desc:itemStatLine(item),item}));
+        options.push({...special[[1,3,6,9].indexOf(n)],max:1});
+        g.offer=this.prize=options;
+      }else{
+        this.prize=null;
+        g.offer=drawBlessing(this);
+        if(!g.offer.length){
+          g.rogue.addGold(25);
+          this.rewards.shift();this.bookmark();updateReward(this);
+          continue;
+        }
+      }
+      g.rerolled=!!this.blessing?.swaps;
+      g.state='pick';g.stateT=0;g.pageReward=null;g.opening=false;
+      g.renderUpgrade();g.sfx('pick');
+      return true;
     }
-    const options=equipment[n].map((item,i)=>({name:item.name,id:'gear'+i,max:1,desc:itemStatLine(item),item}));
-    options.push({...special[[1,3,6,9].indexOf(n)],max:1});
-    this.prize=options;
-    g.state='pick';g.stateT=0;g.offer=options;g.pageReward=null;g.opening=false;g.renderUpgrade();g.sfx('pick');
+    return false;
+  }
+  watchBlessing(slot){
+    selectBlessingAction(this,slot);
   }
   claimReward(u){
     const r=this.g.rogue;
     if(this.prize){
       if(u.item)this.gear[u.item.slot]=r.equipped[u.item.slot]=u.item;
       else r.taken[u.id]=1;
-    }else r.pick(u);
+    }else{
+      r.pick(u);
+      learnBlessing(this);
+    }
     this.build={...r.taken};this.stats();
     this.g.player.hp=Math.min(this.g.player.hp,r.stats.maxHp);
-    this.prize=null;this.rewards.shift();this.bookmark();updateReward(this);
+    this.prize=this.blessing=null;
+    this.rewards.shift();this.bookmark();updateReward(this);
   }
 }

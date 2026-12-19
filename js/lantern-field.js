@@ -129,7 +129,6 @@ export class Sparks{
 
 export function guideLights(b,to){
   const {stage:s,g,land:l}=b,p=g.player;
-  s.goal.visible=false;
   s.pointer.visible=!!to&&!b.talk;
   if(!s.pointer.visible)return;
   const total=dist(p,to);
